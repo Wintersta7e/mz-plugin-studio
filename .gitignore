@@ -25,7 +25,6 @@ Desktop.ini
 # Claude Code
 .claude/
 CLAUDE.md
-.serena/
 
 # PNGs (except resources/ and the visual baselines)
 *.png
