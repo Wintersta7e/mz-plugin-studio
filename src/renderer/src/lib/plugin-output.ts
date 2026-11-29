@@ -6,7 +6,8 @@ import {
   generatePlugin,
   generateRawMode,
   hasMainBlock,
-  scriptParseError
+  scriptParseError,
+  sourceParseError
 } from './generator'
 import { escapeJSDoubleQuote, escapeJSString } from './generator/escape'
 
@@ -135,7 +136,7 @@ export function generatePluginOutput(
   // still written as edited
   if (code !== rawSource) {
     const problem = scriptParseError(code)
-    if (problem !== undefined && scriptParseError(rawSource) === undefined) {
+    if (problem !== undefined && sourceParseError(rawSource) === undefined) {
       return {
         ok: false,
         refusal: 'invalid-output',

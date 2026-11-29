@@ -51,7 +51,7 @@
         "src/renderer/src/lib/generator/index.ts": 100,
         "src/renderer/src/lib/generator/body.ts": 98,
         "src/renderer/src/lib/generator/header.ts": 100,
-        "src/renderer/src/lib/generator/parse.ts": 85,
+        "src/renderer/src/lib/generator/parse.ts": 100,
         "src/renderer/src/lib/generator/raw-mode.ts": 98,
         "src/renderer/src/lib/generator/validate.ts": 92,
         "src/renderer/src/lib/generator/escape.ts": 97,

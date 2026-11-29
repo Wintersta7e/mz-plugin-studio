@@ -1,5 +1,5 @@
 export { generateCommandSkeleton, generateParameterComment, generatePlugin } from './body'
 export { generateHeaderOnly } from './header'
 export { scriptParseError } from './parse'
-export { RawModeParseError, generateRawMode, hasMainBlock } from './raw-mode'
+export { RawModeParseError, generateRawMode, hasMainBlock, sourceParseError } from './raw-mode'
 export { duplicateStructNames, validatePlugin } from './validate'
