@@ -1,23 +1,5 @@
-import {
-  useState,
-  useLayoutEffect,
-  useRef,
-  useMemo,
-  useCallback,
-  memo,
-  useId,
-  useSyncExternalStore
-} from 'react'
+import { useState, useLayoutEffect, useRef, useMemo, useCallback, memo, useId } from 'react'
 import { motion } from 'framer-motion'
-import {
-  defaultRangeExtractor,
-  elementScroll,
-  observeElementOffset,
-  observeElementRect,
-  Virtualizer,
-  type Range,
-  type VirtualizerOptions
-} from '@tanstack/virtual-core'
 import {
   Plus,
   Trash2,
@@ -61,9 +43,16 @@ import { RAW_MODE_HEADER_READ_ONLY_NOTICE, useIsHeaderReadOnly } from '../../lib
 import { cn, userMessage } from '../../lib/utilities'
 import { PARAM_TYPE_GROUPS, toLimit } from './param-types'
 import { TypeFields } from './TypeFields'
-import { ExpandingContent, FieldDefaultInput } from './EditorParts'
+import {
+  ExpandingContent,
+  FieldDefaultInput,
+  useFocusedRow,
+  useListWindow,
+  type RowSizes,
+  type WindowedRowProps
+} from './EditorParts'
 import { isIdentifierName } from '../../lib/generator/naming'
-import { LIST_OVERSCAN, PINNED_ROWS_MAX, VIRTUALIZE_ABOVE } from '../../lib/list-window'
+import { VIRTUALIZE_ABOVE } from '../../lib/list-window'
 
 const paramCardSpring = { type: 'spring' as const, stiffness: 400, damping: 35 }
 
@@ -859,151 +848,7 @@ function useParamMove(
 const ROW_ESTIMATE_PX = 58
 // The space between two rows, as `space-y-2` leaves it in a short list
 const ROW_GAP_PX = 8
-
-interface PinnedRows {
-  expandedId: string | null
-  draggedId: string | null
-  dropTargetId: string | null
-  focusedId: string | null
-}
-
-/**
-What a windowed list renders from: the rows in view (none before the viewport is laid out), each
-row's offset from the top by position, and the height of the whole list. A new object only when
-one of them changes
-*/
-interface WindowSnapshot {
-  readonly range: { readonly startIndex: number; readonly endIndex: number } | null
-  readonly starts: readonly number[]
-  readonly totalSize: number
-}
-
-const NO_WINDOW: WindowSnapshot = { range: null, starts: [], totalSize: 0 }
-
-const isSameWindow = (a: WindowSnapshot, b: WindowSnapshot): boolean =>
-  a.totalSize === b.totalSize &&
-  a.range?.startIndex === b.range?.startIndex &&
-  a.range?.endIndex === b.range?.endIndex &&
-  a.starts.length === b.starts.length &&
-  a.starts.every((start, index) => start === b.starts[index])
-
-/**
-The virtualizer of a windowed list, kept out of render: it measures and follows the scroll, and
-each change it makes reaches the list as a new plain snapshot read through `getSnapshot`. Its
-methods return new values without changing identity, so render reading them directly could
-show stale rows
-*/
-function createListWindow() {
-  type ListOptions = Pick<
-    VirtualizerOptions<HTMLDivElement, HTMLDivElement>,
-    'count' | 'enabled' | 'getScrollElement' | 'getItemKey'
-  >
-  let snapshot = NO_WINDOW
-  const listeners = new Set<() => void>()
-  const refresh = (virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement>): void => {
-    let next = NO_WINDOW
-    if (virtualizer.options.enabled) {
-      const range = virtualizer.calculateRange()
-      next = {
-        range: range === null ? null : { startIndex: range.startIndex, endIndex: range.endIndex },
-        starts: virtualizer.measurementsCache.map((item) => item.start),
-        totalSize: virtualizer.getTotalSize()
-      }
-    }
-    if (isSameWindow(snapshot, next)) return
-    snapshot = next
-    for (const listener of listeners) listener()
-  }
-  const fixed = {
-    estimateSize: () => ROW_ESTIMATE_PX,
-    gap: ROW_GAP_PX,
-    overscan: LIST_OVERSCAN,
-    scrollToFn: elementScroll,
-    observeElementRect,
-    observeElementOffset,
-    onChange: refresh
-  }
-  const virtualizer = new Virtualizer<HTMLDivElement, HTMLDivElement>({
-    ...fixed,
-    count: 0,
-    enabled: false,
-    getScrollElement: () => null
-  })
-  return {
-    subscribe: (listener: () => void) => {
-      listeners.add(listener)
-      return () => {
-        listeners.delete(listener)
-      }
-    },
-    getSnapshot: () => snapshot,
-    mount: () => virtualizer._didMount(),
-    update: (options: ListOptions) => {
-      virtualizer.setOptions({ ...fixed, ...options })
-      virtualizer._willUpdate()
-      refresh(virtualizer)
-    },
-    measureRef: (node: HTMLDivElement | null) => {
-      virtualizer.measureElement(node)
-    },
-    reveal: (index: number) => {
-      if (index !== -1 && virtualizer.options.enabled) virtualizer.scrollToIndex(index)
-    }
-  }
-}
-
-/**
-The indexes to mount: those in view and `LIST_OVERSCAN` on each side, with the pinned ones
-*/
-const windowIndexes = (range: Range, pinned: readonly number[]): number[] =>
-  [...new Set([...defaultRangeExtractor(range), ...pinned])].toSorted(byNumber)
-
-/**
-Above `VIRTUALIZE_ABOVE` rows, the rows to mount: those in the viewport and `LIST_OVERSCAN` on
-each side, and the pinned rows wherever they sit, so an open card, a drag and the focus survive a
-scroll. `reveal` scrolls a row into the viewport. At or below the threshold nothing is windowed.
-*/
-function useParamWindow(
-  parameters: readonly PluginParameter[],
-  viewportRef: React.RefObject<HTMLDivElement | null>,
-  { expandedId, draggedId, dropTargetId, focusedId }: PinnedRows
-) {
-  const isWindowed = parameters.length > VIRTUALIZE_ABOVE
-  const [listWindow] = useState(createListWindow)
-  const snapshot = useSyncExternalStore(listWindow.subscribe, listWindow.getSnapshot)
-  useLayoutEffect(() => listWindow.mount(), [listWindow])
-  useLayoutEffect(() => {
-    listWindow.update({
-      count: parameters.length,
-      enabled: isWindowed,
-      getScrollElement: () => viewportRef.current,
-      getItemKey: (index) => parameters[index]?.id ?? index
-    })
-  }, [listWindow, parameters, isWindowed, viewportRef])
-  const pinned = useMemo(() => {
-    const ids = new Set([expandedId, draggedId, dropTargetId, focusedId].slice(0, PINNED_ROWS_MAX))
-    const indexes: number[] = []
-    if (!isWindowed) return indexes
-    for (const [index, param] of parameters.entries()) if (ids.has(param.id)) indexes.push(index)
-    return indexes
-  }, [isWindowed, parameters, expandedId, draggedId, dropTargetId, focusedId])
-  const { measureRef, reveal } = listWindow
-  if (!isWindowed) return { rows: [], totalSize: 0, measureRef, reveal }
-  // A viewport not laid out yet (or hidden) gives no range: the rows at the top of the list and
-  // the pinned ones mount, as they would with the list scrolled to its start
-  const inView = snapshot.range ?? { startIndex: 0, endIndex: 0 }
-  const rows = windowIndexes(
-    { ...inView, overscan: LIST_OVERSCAN, count: parameters.length },
-    pinned
-  ).map((index) => ({
-    index,
-    // Until the virtualizer has seen a new order or length, a row sits where its estimate puts it
-    start: snapshot.starts[index] ?? index * (ROW_ESTIMATE_PX + ROW_GAP_PX)
-  }))
-  return { rows, totalSize: snapshot.totalSize, measureRef, reveal }
-}
-
-const byNumber = (a: number, b: number): number => a - b
+const ROW_SIZES: RowSizes = { estimate: ROW_ESTIMATE_PX, gap: ROW_GAP_PX }
 
 interface ParamListProps {
   parameters: PluginParameter[]
@@ -1061,18 +906,6 @@ function useSharedRowProps() {
   return { structs, structNames, updateParameter, removeParameter, setCustomCode, gameData }
 }
 
-/**
-The row of a windowed list that holds focus, so it stays mounted, and the callback a row calls
-when focus enters (true) or leaves (false) it
-*/
-function useFocusedRow() {
-  const [focusedId, setFocusedId] = useState<string | null>(null)
-  const focusRow = useCallback((id: string, isFocused: boolean) => {
-    setFocusedId(isFocused ? id : (previous) => (previous === id ? null : previous))
-  }, [])
-  return { focusedId, focusRow }
-}
-
 function ParamList({
   parameters,
   expandedId,
@@ -1087,12 +920,13 @@ function ParamList({
   const names = useMemo(() => nameCounts(parameters), [parameters])
   const drag = useParamDrag(readOnly)
   const { focusedId, focusRow } = useFocusedRow()
-  const listWindow = useParamWindow(parameters, viewportRef, {
-    expandedId,
-    draggedId: drag.draggedId,
-    dropTargetId: drag.dropTargetId,
-    focusedId
-  })
+  // Pinned: the expanded row, the dragged one, the drop target and the one holding focus
+  const listWindow = useListWindow(
+    parameters,
+    viewportRef,
+    [expandedId, drag.draggedId, drag.dropTargetId, focusedId],
+    ROW_SIZES
+  )
   const handleMove = useParamMove(parameters, readOnly, listWindow.reveal)
 
   if (parameters.length === 0) {
@@ -1119,6 +953,7 @@ function ParamList({
     onDragLeave: drag.handleDragLeave,
     handleDrop: drag.handleDrop,
     handleMove,
+    focusRow,
     isNameShared: (names.get(param.name) ?? 0) > 1
   })
   if (parameters.length <= VIRTUALIZE_ABOVE) {
@@ -1147,7 +982,6 @@ function ParamList({
             setSize={parameters.length}
             offset={start}
             measureRef={listWindow.measureRef}
-            focusRow={focusRow}
           />
         )
       })}
@@ -1186,20 +1020,23 @@ function useParamUpdate(
   )
 }
 
-interface ParamRowProps extends Pick<
-  ParameterCardProps,
-  | 'param'
-  | 'isSelected'
-  | 'readOnly'
-  | 'isDragging'
-  | 'isDropTarget'
-  | 'onDragEnd'
-  | 'onDragLeave'
-  | 'structNames'
-  | 'structs'
-  | 'isNameShared'
-  | 'gameData'
-> {
+interface ParamRowProps
+  extends
+    WindowedRowProps,
+    Pick<
+      ParameterCardProps,
+      | 'param'
+      | 'isSelected'
+      | 'readOnly'
+      | 'isDragging'
+      | 'isDropTarget'
+      | 'onDragEnd'
+      | 'onDragLeave'
+      | 'structNames'
+      | 'structs'
+      | 'isNameShared'
+      | 'gameData'
+    > {
   isExpanded: boolean
   anyDragging: boolean
   toggleSelect: (id: string) => void
@@ -1212,26 +1049,6 @@ interface ParamRowProps extends Pick<
   handleDragOver: (event: React.DragEvent, id: string) => void
   handleDrop: (event: React.DragEvent, id: string) => void
   handleMove: (id: string, offset: -1 | 1, control: HTMLElement) => void
-  /**
-  In a windowed list: the row's place in the whole list, from 1
-  */
-  position?: number | undefined
-  /**
-  In a windowed list: how many rows the whole list holds
-  */
-  setSize?: number | undefined
-  /**
-  In a windowed list: the row's distance from the top of the list, in px
-  */
-  offset?: number | undefined
-  /**
-  In a windowed list: measures the row's height once mounted
-  */
-  measureRef?: ((node: HTMLDivElement | null) => void) | undefined
-  /**
-  In a windowed list: told when focus enters (true) or leaves (false) the row
-  */
-  focusRow?: ((id: string, isFocused: boolean) => void) | undefined
 }
 
 /**

@@ -3,7 +3,7 @@
 // Preset dialog takes focus in its name field and gives it back to the Presets menu button; the
 // template inserter is a named modal dialog that takes focus and gives it back when it closes.
 import { describe, it, expect, beforeEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { CodeEditor } from '../../src/renderer/src/components/plugin/CodeEditor'
 import { ParameterBuilder } from '../../src/renderer/src/components/plugin/ParameterBuilder'
@@ -40,7 +40,9 @@ describe('parameter move control', () => {
     expect.hasAssertions()
 
     const user = openParameterTab()
-    screen.getByRole('button', { name: 'Move a' }).focus()
+    act(() => {
+      screen.getByRole('button', { name: 'Move a' }).focus()
+    })
 
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
 
@@ -57,13 +59,17 @@ describe('parameter move control', () => {
     expect.hasAssertions()
 
     const user = openParameterTab()
-    screen.getByRole('button', { name: 'Move a' }).focus()
+    act(() => {
+      screen.getByRole('button', { name: 'Move a' }).focus()
+    })
     await user.keyboard('{Alt>}{ArrowUp}{/Alt}')
     await user.keyboard('{ArrowDown}')
 
     expect(order()).toStrictEqual(['a', 'b'])
 
-    screen.getByRole('button', { name: 'Move b' }).focus()
+    act(() => {
+      screen.getByRole('button', { name: 'Move b' }).focus()
+    })
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
 
     expect(order()).toStrictEqual(['a', 'b'])
@@ -76,7 +82,9 @@ describe('parameter move control', () => {
       importedFrom: 'NoHeader.js',
       rawSource: '// a file with no annotation block\n'
     })
-    screen.getByRole('button', { name: 'Move a' }).focus()
+    act(() => {
+      screen.getByRole('button', { name: 'Move a' }).focus()
+    })
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
 
     expect(order()).toStrictEqual(['a', 'b'])
@@ -95,7 +103,9 @@ describe('parameter move control', () => {
     expect.hasAssertions()
 
     const user = openParameterTab()
-    screen.getByRole('button', { name: 'Move a' }).focus()
+    act(() => {
+      screen.getByRole('button', { name: 'Move a' }).focus()
+    })
     await user.keyboard('{Enter}')
 
     expect(screen.getByRole('button', { name: 'a', expanded: false })).toBeInTheDocument()
