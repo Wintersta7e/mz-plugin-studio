@@ -1,8 +1,9 @@
 // The code preview checks that the code a save would write parses as MZ loads a plugin. Each
 // generation parses that code exactly once, in either mode; an imported file written back
-// unchanged is checked from what raw mode already read of it.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+// unchanged is checked from what raw mode already read of it. A very large imported file gets
+// its preview once typing pauses, so its keys generate nothing.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
 import type * as Acorn from 'acorn'
 import { PluginParser } from '../../src/main/services/plugin-parser'
 import { CodePreview } from '../../src/renderer/src/components/preview/CodePreview'
@@ -134,6 +135,116 @@ describe('code preview: parses of the generated code', () => {
     expect(code).toBe(source)
     expect(filled, 'parses of the file on its first generation').toBe(1)
     expect(again, 'parses of the file on its second generation').toBe(0)
+  })
+})
+
+// Comment lines that make an imported file very large: over 300,000 characters
+const PADDING = '// a line of a very large imported file, read and kept as it is\n'.repeat(5000)
+// The gap between two keys of someone typing, and a pause after the last
+const KEY_GAP_MS = 100
+const PAUSE_MS = 1000
+const NAMES = ['Ab', 'Abc', 'Abcd']
+
+function firstParameterId(plugin: PluginDefinition): string {
+  const [parameter] = plugin.parameters
+  if (parameter === undefined) throw new Error('the file has no parameter')
+  return parameter.id
+}
+
+/**
+Types each of `NAMES` into the first parameter's name, a key gap apart, and reports after each
+key whether the preview still shows `before`.
+*/
+function typeNames(id: string, before: string): boolean[] {
+  return NAMES.map((name) => {
+    act(() => {
+      usePluginStore.getState().updateParameter(id, { name })
+      vi.advanceTimersByTime(KEY_GAP_MS)
+    })
+    return previewCode() === before
+  })
+}
+
+describe('code preview: very large imported files', () => {
+  beforeEach(() => {
+    resetStores()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('follows each key typed into a small imported file', () => {
+    expect.hasAssertions()
+
+    const id = firstParameterId(openImported(freshSource(IIFE)))
+    render(<CodePreview />)
+    const shown = NAMES.map((name) => {
+      act(() => {
+        usePluginStore.getState().updateParameter(id, { name })
+      })
+      return previewCode().includes(` * @param ${name}\n`)
+    })
+
+    expect(shown, 'per key: whether the preview shows the typed name').toStrictEqual(
+      NAMES.map(() => true)
+    )
+  })
+
+  it('generates the preview of a very large imported file once, after typing pauses', () => {
+    expect.hasAssertions()
+
+    const id = firstParameterId(openImported(freshSource(PADDING + IIFE)))
+    render(<CodePreview />)
+    const before = previewCode()
+    parse.mockClear()
+    const unchangedPerKey = typeNames(id, before)
+    const whileTyping = parse.mock.calls.length
+    act(() => {
+      vi.advanceTimersByTime(PAUSE_MS)
+    })
+    const after = previewCode()
+
+    expect(
+      unchangedPerKey,
+      'per key: whether the preview still shows the code from before typing'
+    ).toStrictEqual(NAMES.map(() => true))
+    expect(whileTyping, 'parses while typing').toBe(0)
+    expect(after).toContain(` * @param ${NAMES.at(-1) ?? ''}\n`)
+    expect(parsesOf(after), 'parses of the generated code after the pause').toBe(1)
+  })
+
+  it('shows another very large imported file at once when its tab opens', () => {
+    expect.hasAssertions()
+
+    openImported(freshSource(PADDING + IIFE))
+    render(<CodePreview />)
+    const other = freshSource(PADDING + IIFE)
+    act(() => {
+      openImported(other)
+    })
+
+    expect(previewCode(), 'the preview shows the opened tab').toBe(other)
+  })
+
+  it('shows the refusal of a very large imported file once typing pauses', () => {
+    expect.hasAssertions()
+
+    const opened = openImported(freshSource(PADDING + STRUCT_IN_LITERAL))
+    const { structId, fieldId } = firstStructField(opened)
+    render(<CodePreview />)
+    act(() => {
+      usePluginStore.getState().updateStructParam(structId, fieldId, { desc: 'a`b' })
+      vi.advanceTimersByTime(KEY_GAP_MS)
+    })
+    const whileTyping = screen.queryByRole('alert')
+    act(() => {
+      vi.advanceTimersByTime(PAUSE_MS)
+    })
+
+    expect(whileTyping, 'refusal shown while typing').not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('is not valid JavaScript')
   })
 })
 

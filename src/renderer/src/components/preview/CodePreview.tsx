@@ -57,6 +57,34 @@ const baselineOf = (
 
 const plural = (count: number): string => (count === 1 ? '' : 's')
 
+// An imported file longer than this many characters gets its preview once typing pauses: a
+// file of about 370,000 characters measured about 22 ms of preview work per key, past the 16 ms
+// a key may take, and the work grows with the file
+const QUIET_PREVIEW_ABOVE = 200_000
+// How long typing pauses before such a file's preview follows
+const PREVIEW_QUIET_MS = 300
+
+const isQuietPreview = (plugin: PluginDefinition): boolean =>
+  (plugin.rawSource?.length ?? 0) > QUIET_PREVIEW_ABOVE
+
+// The plugin the preview is made from: the open one, or for a very large imported file the one
+// as it was when typing last paused. Another tab, or a file that just became that large, shows
+// at once.
+function useQuietPlugin(plugin: PluginDefinition): PluginDefinition {
+  const [quiet, setQuiet] = useState(plugin)
+  const isQuiet = isQuietPreview(plugin)
+  useEffect(() => {
+    if (!isQuiet) return
+    const timer = setTimeout(() => {
+      setQuiet(plugin)
+    }, PREVIEW_QUIET_MS)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [plugin, isQuiet])
+  return isQuiet && quiet.id === plugin.id && isQuietPreview(quiet) ? quiet : plugin
+}
+
 // The open diff belongs to the plugin it was opened for; another plugin's tab shows none
 interface OpenedDiff {
   pluginId: string
@@ -600,7 +628,7 @@ export function CodePreview() {
   const { diff, toggleDiff, chooseDiffFile } = usePreviewDiff(plugin, savedPath)
 
   // Defer expensive computations so keystrokes aren't blocked by code gen + validation
-  const deferredPlugin = useDeferredValue(plugin)
+  const deferredPlugin = useDeferredValue(useQuietPlugin(plugin))
   const { output, isRawMode: isOutputRawMode, baseline } = usePreviewOutput(deferredPlugin)
   const validation = useValidation(deferredPlugin)
   const isBouncing = useIsBadgeBouncing(validation.errors.length, validation.warnings.length)
