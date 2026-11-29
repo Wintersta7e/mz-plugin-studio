@@ -2,7 +2,9 @@
 import '../../lib/monaco-setup'
 import { useMemo, useCallback, useState, useRef, useEffect, useDeferredValue } from 'react'
 import { Editor } from '@monaco-editor/react'
+import type { editor } from 'monaco-editor'
 import { editorTheme } from '../../lib/editor-theme'
+import { previewHunks, toModelEdits } from '../../lib/preview-hunks'
 import { useEditorOptions } from '../../lib/editor-options'
 import { Copy, Download, Check, FileCode2, GitCompare } from 'lucide-react'
 import { Button } from '../ui/button'
@@ -66,8 +68,17 @@ interface OpenedDiff {
 
 type Validation = ReturnType<typeof validatePlugin>
 
-// The code a save would write, from the deferred plugin so keystrokes are not blocked
-function usePreviewOutput(deferredPlugin: PluginDefinition): PluginOutput {
+// The inputs a generation of the preview was made from: raw mode and the baseline
+interface PreviewInputs {
+  isRawMode: boolean
+  baseline: PluginBaseline | null
+}
+
+// The code a save would write, from the deferred plugin so keystrokes are not blocked, and the
+// inputs it was generated from
+function usePreviewOutput(
+  deferredPlugin: PluginDefinition
+): PreviewInputs & { output: PluginOutput } {
   // Derive raw mode from deferred plugin to keep code gen consistent (R3-02)
   const isDeferredRawMode = isRawMode(
     deferredPlugin,
@@ -77,7 +88,7 @@ function usePreviewOutput(deferredPlugin: PluginDefinition): PluginOutput {
     baselineOf(s.baselineByPluginId, deferredPlugin.id)
   )
 
-  return useMemo((): PluginOutput => {
+  const output = useMemo((): PluginOutput => {
     try {
       return generatePluginOutput(deferredPlugin, isDeferredRawMode, deferredBaseline)
     } catch (error) {
@@ -89,6 +100,7 @@ function usePreviewOutput(deferredPlugin: PluginDefinition): PluginOutput {
       }
     }
   }, [deferredPlugin, isDeferredRawMode, deferredBaseline])
+  return { output, isRawMode: isDeferredRawMode, baseline: deferredBaseline }
 }
 
 function useValidation(deferredPlugin: PluginDefinition): Validation {
@@ -391,15 +403,72 @@ function ChooseDiffFile({ chooseDiffFile }: Readonly<{ chooseDiffFile: () => Pro
   )
 }
 
+// The generated code in a read-only editor. A new generation reaches the editor's text as edits
+// of the lines that changed, kept out of its undo history; a raw mode switch, a new baseline or
+// a change too long to diff replaces the whole text in one edit.
+function PreviewEditor({ code, isRawMode, baseline }: Readonly<PreviewInputs & { code: string }>) {
+  const theme = useSettingsStore((s) => s.theme)
+  const previewOptions = useEditorOptions(true)
+  const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
+  // What the editor's text was last made from; null until the editor mounts
+  const appliedRef = useRef<(PreviewInputs & { code: string }) | null>(null)
+  const latestRef = useRef({ code, isRawMode, baseline })
+
+  const apply = useCallback(() => {
+    const model = editorRef.current?.getModel() ?? null
+    const applied = appliedRef.current
+    if (model === null || applied === null) return
+    const latest = latestRef.current
+    appliedRef.current = latest
+    if (latest.code === applied.code) return
+    const isSameInputs =
+      latest.isRawMode === applied.isRawMode && latest.baseline === applied.baseline
+    const hunks = isSameInputs ? previewHunks(applied.code, latest.code) : undefined
+    const lineCount = model.getLineCount()
+    model.applyEdits(
+      hunks === undefined
+        ? [{ range: model.getFullModelRange(), text: latest.code }]
+        : toModelEdits(hunks, lineCount, model.getLineMaxColumn(lineCount))
+    )
+  }, [])
+
+  useEffect(() => {
+    latestRef.current = { code, isRawMode, baseline }
+    apply()
+  }, [code, isRawMode, baseline, apply])
+
+  // The editor's text is the code it was created with, which a later generation may have passed
+  const handleMount = useCallback(
+    (mounted: editor.IStandaloneCodeEditor) => {
+      editorRef.current = mounted
+      appliedRef.current = { ...latestRef.current, code: mounted.getModel()?.getValue() ?? '' }
+      apply()
+    },
+    [apply]
+  )
+
+  return (
+    <Editor
+      height="100%"
+      language="javascript"
+      defaultValue={code}
+      onMount={handleMount}
+      theme={editorTheme(theme)}
+      options={previewOptions}
+    />
+  )
+}
+
 // The diff when one is open, else the generated code
 function PreviewBody({
   diff,
   code,
+  isRawMode,
+  baseline,
   chooseDiffFile
-}: Readonly<{ diff: OpenedDiff | null; code: string; chooseDiffFile: () => Promise<void> }>) {
-  const theme = useSettingsStore((s) => s.theme)
-  const previewOptions = useEditorOptions(true)
-
+}: Readonly<
+  PreviewInputs & { diff: OpenedDiff | null; code: string; chooseDiffFile: () => Promise<void> }
+>) {
   if (diff !== null && diff.original !== null) {
     if (diff.label === null) return <DiffView original={diff.original} modified={code} />
     return (
@@ -413,15 +482,10 @@ function PreviewBody({
       </div>
     )
   }
-  if (diff?.isFileNeeded === true) return <ChooseDiffFile chooseDiffFile={chooseDiffFile} />
-  return (
-    <Editor
-      height="100%"
-      language="javascript"
-      value={code}
-      theme={editorTheme(theme)}
-      options={previewOptions}
-    />
+  return diff?.isFileNeeded === true ? (
+    <ChooseDiffFile chooseDiffFile={chooseDiffFile} />
+  ) : (
+    <PreviewEditor code={code} isRawMode={isRawMode} baseline={baseline} />
   )
 }
 
@@ -536,7 +600,7 @@ export function CodePreview() {
 
   // Defer expensive computations so keystrokes aren't blocked by code gen + validation
   const deferredPlugin = useDeferredValue(plugin)
-  const output = usePreviewOutput(deferredPlugin)
+  const { output, isRawMode: isOutputRawMode, baseline } = usePreviewOutput(deferredPlugin)
   const validation = useValidation(deferredPlugin)
   const isBouncing = useIsBadgeBouncing(validation.errors.length, validation.warnings.length)
 
@@ -572,7 +636,13 @@ export function CodePreview() {
       )}
 
       <div className="flex-1">
-        <PreviewBody diff={diff} code={code} chooseDiffFile={chooseDiffFile} />
+        <PreviewBody
+          diff={diff}
+          code={code}
+          isRawMode={isOutputRawMode}
+          baseline={baseline}
+          chooseDiffFile={chooseDiffFile}
+        />
       </div>
     </div>
   )

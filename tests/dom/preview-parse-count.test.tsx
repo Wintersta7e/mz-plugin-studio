@@ -7,6 +7,7 @@ import type * as Acorn from 'acorn'
 import { PluginParser } from '../../src/main/services/plugin-parser'
 import { CodePreview } from '../../src/renderer/src/components/preview/CodePreview'
 import { generateRawMode, sourceParseError } from '../../src/renderer/src/lib/generator'
+import { generatePluginOutput } from '../../src/renderer/src/lib/plugin-output'
 import { usePluginStore } from '../../src/renderer/src/stores'
 import {
   createEmptyParameter,
@@ -133,5 +134,36 @@ describe('code preview: parses of the generated code', () => {
     expect(code).toBe(source)
     expect(filled, 'parses of the file on its first generation').toBe(1)
     expect(again, 'parses of the file on its second generation').toBe(0)
+  })
+})
+
+describe('code output: a parser failure that is not a syntax error', () => {
+  beforeEach(() => {
+    resetStores()
+  })
+
+  it('passes it on from reading the imported file', () => {
+    expect.hasAssertions()
+
+    const opened = openImported(freshSource(IIFE))
+    usePluginStore.getState().addParameter({ ...createEmptyParameter(), name: 'Added' })
+    parse.mockImplementationOnce(() => {
+      throw new TypeError('parser failed')
+    })
+
+    expect(() =>
+      generatePluginOutput(usePluginStore.getState().plugin, true, toBaseline(opened))
+    ).toThrow(TypeError)
+  })
+
+  it('passes it on from checking the generated code', () => {
+    expect.hasAssertions()
+
+    const plugin = createEmptyPlugin()
+    parse.mockImplementationOnce(() => {
+      throw new TypeError('parser failed')
+    })
+
+    expect(() => generatePluginOutput(plugin, false, toBaseline(plugin))).toThrow(TypeError)
   })
 })
