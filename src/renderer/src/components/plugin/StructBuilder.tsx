@@ -1,5 +1,6 @@
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { Plus } from 'lucide-react'
+import { useShallow } from 'zustand/react/shallow'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { GroupLabel, Label } from '../ui/label'
@@ -19,6 +20,7 @@ import {
   FieldRowHeader,
   FieldTextInput,
   NumberLimitInputs,
+  useFieldCallbacks,
   type FieldProps
 } from './EditorParts'
 import { GAME_DATA_TYPES } from './param-types'
@@ -44,6 +46,9 @@ const PARAM_TYPES: { value: ParamType; label: string }[] = [
 
 export function StructBuilder() {
   const structs = usePluginStore((s) => s.plugin.structs)
+  // Compared item by item: an edit inside a struct keeps the same array while no name changes,
+  // so the field rows it reaches stay unrendered
+  const structNames = usePluginStore(useShallow((s) => s.plugin.structs.map(({ name }) => name)))
   const addStruct = usePluginStore((s) => s.addStruct)
 
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -90,7 +95,7 @@ export function StructBuilder() {
                 onToggle={() => {
                   setExpandedId(expandedId === struct.id ? null : struct.id)
                 }}
-                allStructs={structs}
+                structNames={structNames}
               />
             ))
           )}
@@ -104,10 +109,11 @@ interface StructCardProps {
   struct: PluginStruct
   expanded: boolean
   onToggle: () => void
-  allStructs: PluginStruct[]
+  // The names of every struct of the plugin, for a field's struct type
+  structNames: string[]
 }
 
-function StructCard({ struct, expanded, onToggle, allStructs }: Readonly<StructCardProps>) {
+function StructCard({ struct, expanded, onToggle, structNames }: Readonly<StructCardProps>) {
   const removeStruct = usePluginStore((s) => s.removeStruct)
   const count = struct.parameters.length
   return (
@@ -120,15 +126,15 @@ function StructCard({ struct, expanded, onToggle, allStructs }: Readonly<StructC
         removeStruct(struct.id)
       }}
     >
-      <StructDetails struct={struct} allStructs={allStructs} />
+      <StructDetails struct={struct} structNames={structNames} />
     </ExpandableCard>
   )
 }
 
 function StructDetails({
   struct,
-  allStructs
-}: Readonly<Pick<StructCardProps, 'struct' | 'allStructs'>>) {
+  structNames
+}: Readonly<Pick<StructCardProps, 'struct' | 'structNames'>>) {
   const updateStruct = usePluginStore((s) => s.updateStruct)
   const addStructParam = usePluginStore((s) => s.addStructParam)
   const updateStructParam = usePluginStore((s) => s.updateStructParam)
@@ -171,14 +177,11 @@ function StructDetails({
             {struct.parameters.map((param) => (
               <StructParamRow
                 key={param.id}
+                structId={struct.id}
                 param={param}
-                onUpdate={(updates) => {
-                  updateStructParam(struct.id, param.id, updates)
-                }}
-                onRemove={() => {
-                  removeStructParam(struct.id, param.id)
-                }}
-                allStructs={allStructs}
+                structNames={structNames}
+                updateStructParam={updateStructParam}
+                removeStructParam={removeStructParam}
               />
             ))}
           </div>
@@ -188,14 +191,26 @@ function StructDetails({
   )
 }
 
-interface StructParamRowProps {
+interface StructParamRowProps extends Pick<StructCardProps, 'structNames'> {
+  structId: string
   param: PluginParameter
-  onUpdate: (updates: Partial<PluginParameter>) => void
-  onRemove: () => void
-  allStructs: PluginStruct[]
+  updateStructParam: (structId: string, paramId: string, param: Partial<PluginParameter>) => void
+  removeStructParam: (structId: string, paramId: string) => void
 }
 
-function StructParamRow({ param, onUpdate, onRemove, allStructs }: Readonly<StructParamRowProps>) {
+const StructParamRow = memo(function StructParamRow({
+  structId,
+  param,
+  structNames,
+  updateStructParam,
+  removeStructParam
+}: Readonly<StructParamRowProps>) {
+  const { onUpdate, onRemove } = useFieldCallbacks(
+    structId,
+    param.id,
+    updateStructParam,
+    removeStructParam
+  )
   const [expanded, setExpanded] = useState(false)
 
   return (
@@ -212,16 +227,18 @@ function StructParamRow({ param, onUpdate, onRemove, allStructs }: Readonly<Stru
         onRemove={onRemove}
       />
 
-      {expanded && <StructParamDetails param={param} onUpdate={onUpdate} allStructs={allStructs} />}
+      {expanded && (
+        <StructParamDetails param={param} onUpdate={onUpdate} structNames={structNames} />
+      )}
     </div>
   )
-}
+})
 
 function StructParamDetails({
   param,
   onUpdate,
-  allStructs
-}: FieldProps & Readonly<Pick<StructParamRowProps, 'allStructs'>>) {
+  structNames
+}: FieldProps & Readonly<Pick<StructParamRowProps, 'structNames'>>) {
   const defaultId = useId()
   return (
     <div className="mt-2 space-y-3 pl-8">
@@ -258,12 +275,7 @@ function StructParamDetails({
         </div>
       )}
 
-      <TypeFields
-        param={param}
-        onUpdate={onUpdate}
-        structNames={allStructs.map((s) => s.name)}
-        compact
-      />
+      <TypeFields param={param} onUpdate={onUpdate} structNames={structNames} compact />
 
       {/* File directory */}
       {param.type === 'file' && (

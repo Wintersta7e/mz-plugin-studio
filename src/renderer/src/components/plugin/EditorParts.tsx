@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { useCallback, useId, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Trash2, GripVertical, ChevronDown, ChevronRight } from 'lucide-react'
 import { Button } from '../ui/button'
@@ -103,6 +103,29 @@ export type FieldProps = Readonly<{
   param: PluginParameter
   onUpdate: (updates: Partial<PluginParameter>) => void
 }>
+
+/**
+The edit and remove callbacks of a field row inside a command or struct, bound to the owner's and
+the field's ids. Their identity holds while the ids and store actions do, so a memoized row whose
+field is unchanged skips the render an edit of another field causes.
+*/
+export function useFieldCallbacks(
+  ownerId: string,
+  fieldId: string,
+  update: (ownerId: string, fieldId: string, updates: Partial<PluginParameter>) => void,
+  remove: (ownerId: string, fieldId: string) => void
+): Readonly<{ onUpdate: FieldProps['onUpdate']; onRemove: () => void }> {
+  const onUpdate = useCallback(
+    (updates: Partial<PluginParameter>) => {
+      update(ownerId, fieldId, updates)
+    },
+    [ownerId, fieldId, update]
+  )
+  const onRemove = useCallback(() => {
+    remove(ownerId, fieldId)
+  }, [ownerId, fieldId, remove])
+  return { onUpdate, onRemove }
+}
 
 type FieldRowHeaderProps = FieldProps &
   Readonly<{

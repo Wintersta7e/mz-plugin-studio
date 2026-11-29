@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -19,6 +19,7 @@ import {
   FieldRowHeader,
   FieldTextInput,
   NumberLimitInputs,
+  useFieldCallbacks,
   type FieldProps
 } from './EditorParts'
 import { ARG_TYPES } from './param-types'
@@ -93,6 +94,10 @@ export function CommandBuilder() {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const isHeaderReadOnly = useIsHeaderReadOnly()
   const handleAddCommand = useAddCommand(setExpandedId)
+  // One callback for every card, so an edit leaves the cards it does not touch unrendered
+  const toggleCommand = useCallback((id: string) => {
+    setExpandedId((previous) => (previous === id ? null : id))
+  }, [])
 
   return (
     <fieldset
@@ -127,9 +132,7 @@ export function CommandBuilder() {
                 command={command}
                 expanded={expandedId === command.id}
                 structNames={structNames}
-                onToggle={() => {
-                  setExpandedId(expandedId === command.id ? null : command.id)
-                }}
+                onToggle={toggleCommand}
               />
             ))
           )}
@@ -143,18 +146,27 @@ interface CommandCardProps {
   command: PluginCommand
   expanded: boolean
   structNames: string[]
-  onToggle: () => void
+  // Opens or closes the card with this id
+  onToggle: (id: string) => void
 }
 
-function CommandCard({ command, expanded, structNames, onToggle }: Readonly<CommandCardProps>) {
+const CommandCard = memo(function CommandCard({
+  command,
+  expanded,
+  structNames,
+  onToggle
+}: Readonly<CommandCardProps>) {
   const removeCommand = usePluginStore((s) => s.removeCommand)
+  const toggle = useCallback(() => {
+    onToggle(command.id)
+  }, [command.id, onToggle])
   const count = command.args.length
   return (
     <ExpandableCard
       name={command.text || command.name}
       summary={`(${String(count)} arg${count === 1 ? '' : 's'})`}
       expanded={expanded}
-      onToggle={onToggle}
+      onToggle={toggle}
       onDelete={() => {
         removeCommand(command.id)
       }}
@@ -162,7 +174,7 @@ function CommandCard({ command, expanded, structNames, onToggle }: Readonly<Comm
       <CommandDetails command={command} structNames={structNames} />
     </ExpandableCard>
   )
-}
+})
 
 function CommandDetails({
   command,
@@ -245,14 +257,11 @@ function CommandArguments({
           {command.args.map((arg) => (
             <ArgumentRow
               key={arg.id}
+              commandId={command.id}
               arg={arg}
               structNames={structNames}
-              onUpdate={(updates) => {
-                updateCommandArg(command.id, arg.id, updates)
-              }}
-              onRemove={() => {
-                removeCommandArg(command.id, arg.id)
-              }}
+              updateCommandArg={updateCommandArg}
+              removeCommandArg={removeCommandArg}
             />
           ))}
         </div>
@@ -262,13 +271,26 @@ function CommandArguments({
 }
 
 interface ArgumentRowProps {
+  commandId: string
   arg: PluginParameter
   structNames: string[]
-  onUpdate: (updates: Partial<PluginParameter>) => void
-  onRemove: () => void
+  updateCommandArg: (commandId: string, argId: string, arg: Partial<PluginParameter>) => void
+  removeCommandArg: (commandId: string, argId: string) => void
 }
 
-function ArgumentRow({ arg, structNames, onUpdate, onRemove }: Readonly<ArgumentRowProps>) {
+const ArgumentRow = memo(function ArgumentRow({
+  commandId,
+  arg,
+  structNames,
+  updateCommandArg,
+  removeCommandArg
+}: Readonly<ArgumentRowProps>) {
+  const { onUpdate, onRemove } = useFieldCallbacks(
+    commandId,
+    arg.id,
+    updateCommandArg,
+    removeCommandArg
+  )
   const [expanded, setExpanded] = useState(false)
 
   return (
@@ -288,7 +310,7 @@ function ArgumentRow({ arg, structNames, onUpdate, onRemove }: Readonly<Argument
       {expanded && <ArgumentDetails param={arg} structNames={structNames} onUpdate={onUpdate} />}
     </div>
   )
-}
+})
 
 function ArgumentDetails({
   param,
