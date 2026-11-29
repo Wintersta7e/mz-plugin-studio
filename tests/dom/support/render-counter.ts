@@ -6,6 +6,7 @@ import { vi } from 'vitest'
 // The parts of a React fiber the count reads
 interface Fiber {
   readonly tag: number
+  readonly key: string | null
   readonly flags: number
   readonly type: unknown
   readonly child: Fiber | null
@@ -20,6 +21,18 @@ interface FiberRoot {
 export interface RenderCount {
   readonly total: number
   readonly byName: ReadonlyMap<string, number>
+  /**
+  The renders inside each `rowComponent` (the row's own render included), keyed by that row's
+  React key; a row nothing rendered in has no entry
+  */
+  readonly inRows: (rowComponent: string) => ReadonlyMap<string, number>
+}
+
+// A component a render sits in: its name and key, then the component around it
+interface Ancestor {
+  readonly name: string
+  readonly key: string | null
+  readonly parent: Ancestor | undefined
 }
 
 // Function, forwardRef and memo components
@@ -45,23 +58,42 @@ function nameOf(type: unknown): string {
     : component.name
 }
 
-// The renders counted so far, while a count runs
-const counting: { byName: Map<string, number> | undefined } = { byName: undefined }
+// The components rendered so far, each with the components around it, while a count runs
+const counting: { rendered: Ancestor[] | undefined } = { rendered: undefined }
 
 // Visits the fibers of a commit as the developer tools do: a subtree whose child did not change
 // was not rendered again
-function countFibers(parent: Fiber, byName: Map<string, number>): void {
+function countFibers(parent: Fiber, around: Ancestor | undefined, rendered: Ancestor[]): void {
   for (let child = parent.child; child !== null; child = child.sibling) {
     const previous = child.alternate
+    const self = COMPONENT_TAGS.has(child.tag)
+      ? { name: nameOf(child.type), key: child.key, parent: around }
+      : undefined
     if (
-      COMPONENT_TAGS.has(child.tag) &&
+      self !== undefined &&
       (previous === null || (child.flags & PERFORMED_WORK) === PERFORMED_WORK)
     ) {
-      const name = nameOf(child.type)
-      byName.set(name, (byName.get(name) ?? 0) + 1)
+      rendered.push(self)
     }
-    if (previous?.child !== child.child) countFibers(child, byName)
+    if (previous?.child !== child.child) countFibers(child, self ?? around, rendered)
   }
+}
+
+// The key of the nearest `rowComponent` at or around a render; undefined outside every row
+function rowKeyOf(render: Ancestor, rowComponent: string): string | undefined {
+  for (let at: Ancestor | undefined = render; at !== undefined; at = at.parent) {
+    if (at.name === rowComponent) return at.key ?? '(no key)'
+  }
+  return undefined
+}
+
+function rowsOf(rendered: readonly Ancestor[], rowComponent: string): ReadonlyMap<string, number> {
+  const rows = new Map<string, number>()
+  for (const render of rendered) {
+    const key = rowKeyOf(render, rowComponent)
+    if (key !== undefined) rows.set(key, (rows.get(key) ?? 0) + 1)
+  }
+  return rows
 }
 
 vi.stubGlobal('__REACT_DEVTOOLS_GLOBAL_HOOK__', {
@@ -71,7 +103,7 @@ vi.stubGlobal('__REACT_DEVTOOLS_GLOBAL_HOOK__', {
   // The id of the one renderer the tests load
   inject: (): number => 1,
   onCommitFiberRoot(_rendererId: number, root: FiberRoot): void {
-    if (counting.byName !== undefined) countFibers(root.current, counting.byName)
+    if (counting.rendered !== undefined) countFibers(root.current, undefined, counting.rendered)
   },
   onCommitFiberUnmount(): void {
     // unmounts are not counted
@@ -82,17 +114,22 @@ vi.stubGlobal('__REACT_DEVTOOLS_GLOBAL_HOOK__', {
 })
 
 /**
-Counts the components rendered in the commits `action` causes, by component name.
+Counts the components rendered in the commits `action` causes, by component name and by the row
+each sits in.
 */
 export async function countRenders(action: () => Promise<void>): Promise<RenderCount> {
-  const byName = new Map<string, number>()
-  counting.byName = byName
+  const rendered: Ancestor[] = []
+  counting.rendered = rendered
   try {
     await action()
   } finally {
-    counting.byName = undefined
+    counting.rendered = undefined
   }
-  let total = 0
-  for (const count of byName.values()) total += count
-  return { total, byName }
+  const byName = new Map<string, number>()
+  for (const { name } of rendered) byName.set(name, (byName.get(name) ?? 0) + 1)
+  return {
+    total: rendered.length,
+    byName,
+    inRows: (rowComponent) => rowsOf(rendered, rowComponent)
+  }
 }

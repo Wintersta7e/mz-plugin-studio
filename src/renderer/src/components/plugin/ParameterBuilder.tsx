@@ -48,11 +48,6 @@ import { isIdentifierName } from '../../lib/generator/naming'
 
 const paramCardSpring = { type: 'spring' as const, stiffness: 400, damping: 35 }
 
-/**
-Map from param id to param name — lightweight alternative to passing full array (R3-03)
-*/
-type ParamNameMap = ReadonlyMap<string, string>
-
 interface GameDataOption {
   id: number
   name: string
@@ -68,17 +63,21 @@ const NUMERIC_ID_TYPES: ReadonlySet<ParamType> = new Set(['icon', 'map'])
 
 type AddParameter = (param: PluginParameter) => void
 
-function getParamNameError(name: string, paramNames: ParamNameMap, selfId: string): string | null {
+function getParamNameError(name: string, isNameShared: boolean): string | null {
   if (!name.trim()) return 'Name is required'
   // Allow section dividers (--- or ===)
   if (/^-{3,}$/.test(name) || /^={3,}$/.test(name)) return null
   if (!isIdentifierName(name)) {
     return 'Must be a valid identifier (letters, numbers, _, $)'
   }
-  for (const [id, n] of paramNames) {
-    if (id !== selfId && n === name) return 'Duplicate parameter name'
-  }
-  return null
+  return isNameShared ? 'Duplicate parameter name' : null
+}
+
+// How many parameters carry each name
+function nameCounts(parameters: readonly PluginParameter[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>()
+  for (const { name } of parameters) counts.set(name, (counts.get(name) ?? 0) + 1)
+  return counts
 }
 
 const IMPORT_REFUSED: Record<Extract<ParamImportResult, { success: false }>['reason'], string> = {
@@ -861,11 +860,9 @@ function ParamList({
   const items = useProjectStore((s) => s.items)
 
   const structNames = useMemo(() => structs.map((s) => s.name), [structs])
-  // Lightweight map for duplicate name checking — stable ref when names don't change (R3-03)
-  const paramNameMap: ParamNameMap = useMemo(
-    () => new Map(parameters.map((p) => [p.id, p.name])),
-    [parameters]
-  )
+  // Each row gets a boolean, not the counts: a primitive prop changes only when that row's own
+  // name starts or stops being shared, so an edit leaves the other rows' props equal
+  const names = useMemo(() => nameCounts(parameters), [parameters])
   const gameData: GameData = useMemo(
     () =>
       new Map<ParamType, readonly GameDataOption[]>([
@@ -911,7 +908,7 @@ function ParamList({
           handleMove={handleMove}
           structNames={structNames}
           structs={structs}
-          paramNameMap={paramNameMap}
+          isNameShared={(names.get(param.name) ?? 0) > 1}
           gameData={gameData}
         />
       ))}
@@ -961,7 +958,7 @@ interface ParamRowProps extends Pick<
   | 'onDragLeave'
   | 'structNames'
   | 'structs'
-  | 'paramNameMap'
+  | 'isNameShared'
   | 'gameData'
 > {
   isExpanded: boolean
@@ -1084,7 +1081,10 @@ interface ParameterCardProps {
   isDropTarget: boolean
   structNames: string[]
   structs: PluginStruct[]
-  paramNameMap: ParamNameMap
+  /**
+  Another parameter carries this one's exact name
+  */
+  isNameShared: boolean
   gameData: GameData
 }
 
@@ -1272,21 +1272,21 @@ function ParamCardBody({
   onUpdate,
   structNames,
   structs,
-  paramNameMap,
+  isNameShared,
   gameData,
   showAdvanced,
   onToggleAdvanced
 }: Readonly<
   Pick<
     ParameterCardProps,
-    'param' | 'readOnly' | 'onUpdate' | 'structNames' | 'structs' | 'paramNameMap' | 'gameData'
+    'param' | 'readOnly' | 'onUpdate' | 'structNames' | 'structs' | 'isNameShared' | 'gameData'
   > & { showAdvanced: boolean; onToggleAdvanced: () => void }
 >) {
   const defaultId = useId()
   return (
     <fieldset {...lockProps(readOnly)} className="min-w-0 border-t border-border p-4 space-y-4">
       {/* Essential: Internal Name + Display Label */}
-      <ParamNameFields param={param} onUpdate={onUpdate} paramNameMap={paramNameMap} />
+      <ParamNameFields param={param} onUpdate={onUpdate} isNameShared={isNameShared} />
 
       {/* Essential: Type + Default Value */}
       <div className="grid grid-cols-2 gap-4">
@@ -1334,9 +1334,9 @@ function ParamCardBody({
 function ParamNameFields({
   param,
   onUpdate,
-  paramNameMap
-}: CardFieldProps & Readonly<{ paramNameMap: ParamNameMap }>) {
-  const nameError = getParamNameError(param.name, paramNameMap, param.id)
+  isNameShared
+}: CardFieldProps & Readonly<Pick<ParameterCardProps, 'isNameShared'>>) {
+  const nameError = getParamNameError(param.name, isNameShared)
   const id = useId()
   return (
     <div className="grid grid-cols-2 gap-4">

@@ -479,6 +479,10 @@ const row = (label: string): HTMLElement =>
       within(element).queryByText(label) !== null
   )
 
+// Whether the open row whose header reads `label` says its name is taken
+const isNameTaken = (label: string): boolean =>
+  within(row(label)).queryByText('Duplicate parameter name') !== null
+
 // Checks that a row reads each of `labels`
 function expectRows(...labels: string[]): void {
   for (const label of labels) expect(row(label)).toBeInTheDocument()
@@ -612,6 +616,28 @@ describe('parameter rows: name and label', () => {
 
     expect(screen.getByText('Duplicate parameter name')).toBeInTheDocument()
     expect(screen.queryByText(/^Must be a valid identifier/)).not.toBeInTheDocument()
+  })
+
+  it('marks both rows sharing a name as taken, and neither once one is renamed', async () => {
+    expect.hasAssertions()
+
+    const user = openTab([param('speed', 'First'), param('speed', 'Second')])
+    await user.click(screen.getByRole('button', { name: 'First' }))
+
+    expect(isNameTaken('First')).toBe(true)
+
+    await user.click(screen.getByRole('button', { name: 'Second' }))
+
+    expect(isNameTaken('Second')).toBe(true)
+
+    await user.type(within(row('Second')).getByPlaceholderText('paramName'), '2')
+
+    expect(within(row('Second')).getByPlaceholderText('paramName')).toHaveValue('speed2')
+    expect(isNameTaken('Second')).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: 'First' }))
+
+    expect(isNameTaken('First')).toBe(false)
   })
 
   it('takes a name in letters other than A-Z as an identifier', async () => {
