@@ -428,6 +428,19 @@ describe('app shell: welcome screen and views', APP_TIMEOUT, () => {
     expect(screen.getByRole('tab', { name: 'Metadata' })).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('the Code tab loads the code editor the first time it is shown', async () => {
+    expect.hasAssertions()
+
+    const user = await newPlugin()
+    await user.click(screen.getByRole('tab', { name: 'Code' }))
+    // The editor loads lazily and React reveals it after its suspense throttle; a cold import
+    // takes seconds on a loaded machine, too close to a find query's one-second default
+    const heading = await screen.findByRole('heading', { name: 'Custom Code' }, { timeout: 10_000 })
+
+    expect(heading).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Insert Template' })).toBeEnabled()
+  })
+
   it('opening a project names its game in the title bar and asks for a plugin', async () => {
     expect.hasAssertions()
 
