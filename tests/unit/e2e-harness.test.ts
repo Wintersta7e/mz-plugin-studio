@@ -145,6 +145,10 @@ function testCase(outcome: ReturnType<TestCase['outcome']>, runs = 1): TestCase 
 
 const WORKFLOWS = path.join(ROOT, '.github/workflows')
 const WORKFLOW_FILES = ['ci.yml', 'release.yml']
+const SCREENSHOTS = path.join(ROOT, 'e2e/__screenshots__')
+
+// Every workflow file on disk, so a rule every workflow must keep reaches one added later.
+const workflowFiles = (): string[] => readdirSync(WORKFLOWS).filter((f) => f.endsWith('.yml'))
 
 function jobIn(file: string, id: string): Job {
   const job = readJobs(path.join(WORKFLOWS, file)).find((each) => each.id === id)
@@ -311,9 +315,7 @@ describe('e2e harness', () => {
       valueAt(lock, 'packages', 'node_modules/@electron/fuses', 'version')
     ]).toStrictEqual(['1.64.1', '2.1.3', '1.64.1', '2.1.3'])
 
-    const workflows = readdirSync(path.join(ROOT, '.github/workflows')).filter((f) =>
-      f.endsWith('.yml')
-    )
+    const workflows = workflowFiles()
     const installs = [
       ...workflows.flatMap((file) => workflowLinesWith(file, 'playwright install')),
       ...stringEntries(valueAt(manifest, 'scripts'))
@@ -512,7 +514,8 @@ describe('e2e harness: Windows', () => {
       isPortableAfterSmoke: true
     })
 
-    const windowsJobs = WORKFLOW_FILES.flatMap((file) =>
+    const files = workflowFiles()
+    const windowsJobs = files.flatMap((file) =>
       readJobs(path.join(WORKFLOWS, file)).filter(
         (each) => each.keys.get('runs-on') === 'windows-2025'
       )
@@ -525,14 +528,27 @@ describe('e2e harness: Windows', () => {
         )
         .map((line) => `${each.id}: ${line}`)
     )
+    // A baseline folder for any platform but linux would mean a pixel comparison on it.
+    const platforms = readdirSync(SCREENSHOTS, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .toSorted(byCodeUnit)
     process.stdout.write(
       `e2e Windows jobs scanned ${String(windowsJobs.length)}, pixel steps ${String(pixelLines.length)}\n`
+    )
+    process.stdout.write(
+      `e2e workflow files scanned ${String(files.length)}; baseline platforms: ${platforms.join(', ')}\n`
     )
 
     expect({
       jobs: windowsJobs.map((each) => each.id).toSorted(byCodeUnit),
-      pixelLines
-    }).toStrictEqual({ jobs: ['build', 'package-win', 'unit-win'], pixelLines: [] })
+      pixelLines,
+      platforms
+    }).toStrictEqual({
+      jobs: ['build', 'package-win', 'unit-win'],
+      pixelLines: [],
+      platforms: ['linux']
+    })
 
     const needs = jobIn('ci.yml', 'test').keys.get('needs') ?? ''
 
