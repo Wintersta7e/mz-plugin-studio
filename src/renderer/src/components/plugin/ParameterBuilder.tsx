@@ -1,5 +1,23 @@
-import { useState, useLayoutEffect, useRef, useMemo, useCallback, memo, useId } from 'react'
+import {
+  useState,
+  useLayoutEffect,
+  useRef,
+  useMemo,
+  useCallback,
+  memo,
+  useId,
+  useSyncExternalStore
+} from 'react'
 import { motion } from 'framer-motion'
+import {
+  defaultRangeExtractor,
+  elementScroll,
+  observeElementOffset,
+  observeElementRect,
+  Virtualizer,
+  type Range,
+  type VirtualizerOptions
+} from '@tanstack/virtual-core'
 import {
   Plus,
   Trash2,
@@ -45,6 +63,7 @@ import { PARAM_TYPE_GROUPS, toLimit } from './param-types'
 import { TypeFields } from './TypeFields'
 import { ExpandingContent, FieldDefaultInput } from './EditorParts'
 import { isIdentifierName } from '../../lib/generator/naming'
+import { LIST_OVERSCAN, PINNED_ROWS_MAX, VIRTUALIZE_ABOVE } from '../../lib/list-window'
 
 const paramCardSpring = { type: 'spring' as const, stiffness: 400, damping: 35 }
 
@@ -383,19 +402,15 @@ export function ParameterBuilder() {
       </div>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <ScrollArea className="flex-1">
-          <div className="p-4">
-            <ParamList
-              parameters={parameters}
-              expandedId={expandedId}
-              setExpandedId={setExpandedId}
-              selectedIds={selectedIds}
-              setSelectedIds={setSelectedIds}
-              toggleSelect={toggleSelect}
-              readOnly={isHeaderReadOnly}
-            />
-          </div>
-        </ScrollArea>
+        <ParamListPane
+          parameters={parameters}
+          expandedId={expandedId}
+          setExpandedId={setExpandedId}
+          selectedIds={selectedIds}
+          setSelectedIds={setSelectedIds}
+          toggleSelect={toggleSelect}
+          readOnly={isHeaderReadOnly}
+        />
       </div>
 
       <PresetNameDialog dialog={presetDialog} count={selectedParams.length} />
@@ -811,9 +826,13 @@ function useParamDrag(isReadOnly: boolean) {
 
 // The keyboard path to the reorder a drop performs: one place up (-1) or down (+1). The control
 // that asked for the move gets focus back once the new order is rendered, since re-inserting a
-// moved card's node drops its focus.
-function useParamMove(parameters: PluginParameter[], isReadOnly: boolean) {
-  const movedControlRef = useRef<HTMLElement | null>(null)
+// moved card's node drops its focus; `reveal` first scrolls the moved row into view.
+function useParamMove(
+  parameters: PluginParameter[],
+  isReadOnly: boolean,
+  reveal: (index: number) => void
+) {
+  const movedRef = useRef<{ id: string; control: HTMLElement } | null>(null)
   const handleMove = useCallback(
     (id: string, offset: -1 | 1, control: HTMLElement) => {
       if (isReadOnly) return
@@ -821,17 +840,170 @@ function useParamMove(parameters: PluginParameter[], isReadOnly: boolean) {
       const fromIndex = params.findIndex((p) => p.id === id)
       const toIndex = fromIndex + offset
       if (fromIndex === -1 || toIndex < 0 || toIndex >= params.length) return
-      movedControlRef.current = control
+      movedRef.current = { id, control }
       usePluginStore.getState().reorderParameters(fromIndex, toIndex)
     },
     [isReadOnly]
   )
   useLayoutEffect(() => {
-    movedControlRef.current?.focus()
-    movedControlRef.current = null
-  }, [parameters])
+    const moved = movedRef.current
+    movedRef.current = null
+    if (moved === null) return
+    reveal(parameters.findIndex((p) => p.id === moved.id))
+    moved.control.focus()
+  }, [parameters, reveal])
   return handleMove
 }
+
+// A row's height before it is measured: a closed card
+const ROW_ESTIMATE_PX = 58
+// The space between two rows, as `space-y-2` leaves it in a short list
+const ROW_GAP_PX = 8
+
+interface PinnedRows {
+  expandedId: string | null
+  draggedId: string | null
+  dropTargetId: string | null
+  focusedId: string | null
+}
+
+/**
+What a windowed list renders from: the rows in view (none before the viewport is laid out), each
+row's offset from the top by position, and the height of the whole list. A new object only when
+one of them changes
+*/
+interface WindowSnapshot {
+  readonly range: { readonly startIndex: number; readonly endIndex: number } | null
+  readonly starts: readonly number[]
+  readonly totalSize: number
+}
+
+const NO_WINDOW: WindowSnapshot = { range: null, starts: [], totalSize: 0 }
+
+const isSameWindow = (a: WindowSnapshot, b: WindowSnapshot): boolean =>
+  a.totalSize === b.totalSize &&
+  a.range?.startIndex === b.range?.startIndex &&
+  a.range?.endIndex === b.range?.endIndex &&
+  a.starts.length === b.starts.length &&
+  a.starts.every((start, index) => start === b.starts[index])
+
+/**
+The virtualizer of a windowed list, kept out of render: it measures and follows the scroll, and
+each change it makes reaches the list as a new plain snapshot read through `getSnapshot`. Its
+methods return new values without changing identity, so render reading them directly could
+show stale rows
+*/
+function createListWindow() {
+  type ListOptions = Pick<
+    VirtualizerOptions<HTMLDivElement, HTMLDivElement>,
+    'count' | 'enabled' | 'getScrollElement' | 'getItemKey'
+  >
+  let snapshot = NO_WINDOW
+  const listeners = new Set<() => void>()
+  const refresh = (virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement>): void => {
+    let next = NO_WINDOW
+    if (virtualizer.options.enabled) {
+      const range = virtualizer.calculateRange()
+      next = {
+        range: range === null ? null : { startIndex: range.startIndex, endIndex: range.endIndex },
+        starts: virtualizer.measurementsCache.map((item) => item.start),
+        totalSize: virtualizer.getTotalSize()
+      }
+    }
+    if (isSameWindow(snapshot, next)) return
+    snapshot = next
+    for (const listener of listeners) listener()
+  }
+  const fixed = {
+    estimateSize: () => ROW_ESTIMATE_PX,
+    gap: ROW_GAP_PX,
+    overscan: LIST_OVERSCAN,
+    scrollToFn: elementScroll,
+    observeElementRect,
+    observeElementOffset,
+    onChange: refresh
+  }
+  const virtualizer = new Virtualizer<HTMLDivElement, HTMLDivElement>({
+    ...fixed,
+    count: 0,
+    enabled: false,
+    getScrollElement: () => null
+  })
+  return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    getSnapshot: () => snapshot,
+    mount: () => virtualizer._didMount(),
+    update: (options: ListOptions) => {
+      virtualizer.setOptions({ ...fixed, ...options })
+      virtualizer._willUpdate()
+      refresh(virtualizer)
+    },
+    measureRef: (node: HTMLDivElement | null) => {
+      virtualizer.measureElement(node)
+    },
+    reveal: (index: number) => {
+      if (index !== -1 && virtualizer.options.enabled) virtualizer.scrollToIndex(index)
+    }
+  }
+}
+
+/**
+The indexes to mount: those in view and `LIST_OVERSCAN` on each side, with the pinned ones
+*/
+const windowIndexes = (range: Range, pinned: readonly number[]): number[] =>
+  [...new Set([...defaultRangeExtractor(range), ...pinned])].toSorted(byNumber)
+
+/**
+Above `VIRTUALIZE_ABOVE` rows, the rows to mount: those in the viewport and `LIST_OVERSCAN` on
+each side, and the pinned rows wherever they sit, so an open card, a drag and the focus survive a
+scroll. `reveal` scrolls a row into the viewport. At or below the threshold nothing is windowed.
+*/
+function useParamWindow(
+  parameters: readonly PluginParameter[],
+  viewportRef: React.RefObject<HTMLDivElement | null>,
+  { expandedId, draggedId, dropTargetId, focusedId }: PinnedRows
+) {
+  const isWindowed = parameters.length > VIRTUALIZE_ABOVE
+  const [listWindow] = useState(createListWindow)
+  const snapshot = useSyncExternalStore(listWindow.subscribe, listWindow.getSnapshot)
+  useLayoutEffect(() => listWindow.mount(), [listWindow])
+  useLayoutEffect(() => {
+    listWindow.update({
+      count: parameters.length,
+      enabled: isWindowed,
+      getScrollElement: () => viewportRef.current,
+      getItemKey: (index) => parameters[index]?.id ?? index
+    })
+  }, [listWindow, parameters, isWindowed, viewportRef])
+  const pinned = useMemo(() => {
+    const ids = new Set([expandedId, draggedId, dropTargetId, focusedId].slice(0, PINNED_ROWS_MAX))
+    const indexes: number[] = []
+    if (!isWindowed) return indexes
+    for (const [index, param] of parameters.entries()) if (ids.has(param.id)) indexes.push(index)
+    return indexes
+  }, [isWindowed, parameters, expandedId, draggedId, dropTargetId, focusedId])
+  const { measureRef, reveal } = listWindow
+  if (!isWindowed) return { rows: [], totalSize: 0, measureRef, reveal }
+  // A viewport not laid out yet (or hidden) gives no range: the rows at the top of the list and
+  // the pinned ones mount, as they would with the list scrolled to its start
+  const inView = snapshot.range ?? { startIndex: 0, endIndex: 0 }
+  const rows = windowIndexes(
+    { ...inView, overscan: LIST_OVERSCAN, count: parameters.length },
+    pinned
+  ).map((index) => ({
+    index,
+    // Until the virtualizer has seen a new order or length, a row sits where its estimate puts it
+    start: snapshot.starts[index] ?? index * (ROW_ESTIMATE_PX + ROW_GAP_PX)
+  }))
+  return { rows, totalSize: snapshot.totalSize, measureRef, reveal }
+}
+
+const byNumber = (a: number, b: number): number => a - b
 
 interface ParamListProps {
   parameters: PluginParameter[]
@@ -841,15 +1013,31 @@ interface ParamListProps {
   setSelectedIds: React.Dispatch<React.SetStateAction<Set<string>>>
   toggleSelect: (id: string) => void
   readOnly: boolean
+  /**
+  The viewport the list scrolls in
+  */
+  viewportRef: React.RefObject<HTMLDivElement | null>
 }
 
-function ParamList({
-  parameters,
-  expandedId,
-  selectedIds,
-  readOnly,
-  ...rowCallbacks
-}: Readonly<ParamListProps>) {
+/**
+The scrolling pane around the parameter list, whose viewport a long list reads to mount only the
+rows in view
+*/
+function ParamListPane(props: Readonly<Omit<ParamListProps, 'viewportRef'>>) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  return (
+    <ScrollArea className="flex-1" viewportRef={viewportRef}>
+      <div className="p-4">
+        <ParamList viewportRef={viewportRef} {...props} />
+      </div>
+    </ScrollArea>
+  )
+}
+
+/**
+The store's edit actions and the lists every parameter row reads, the same for each row
+*/
+function useSharedRowProps() {
   const structs = usePluginStore((s) => s.plugin.structs)
   const updateParameter = usePluginStore((s) => s.updateParameter)
   const removeParameter = usePluginStore((s) => s.removeParameter)
@@ -860,9 +1048,6 @@ function ParamList({
   const items = useProjectStore((s) => s.items)
 
   const structNames = useMemo(() => structs.map((s) => s.name), [structs])
-  // Each row gets a boolean, not the counts: a primitive prop changes only when that row's own
-  // name starts or stops being shared, so an edit leaves the other rows' props equal
-  const names = useMemo(() => nameCounts(parameters), [parameters])
   const gameData: GameData = useMemo(
     () =>
       new Map<ParamType, readonly GameDataOption[]>([
@@ -873,8 +1058,42 @@ function ParamList({
       ]),
     [variables, switches, actors, items]
   )
+  return { structs, structNames, updateParameter, removeParameter, setCustomCode, gameData }
+}
+
+/**
+The row of a windowed list that holds focus, so it stays mounted, and the callback a row calls
+when focus enters (true) or leaves (false) it
+*/
+function useFocusedRow() {
+  const [focusedId, setFocusedId] = useState<string | null>(null)
+  const focusRow = useCallback((id: string, isFocused: boolean) => {
+    setFocusedId(isFocused ? id : (previous) => (previous === id ? null : previous))
+  }, [])
+  return { focusedId, focusRow }
+}
+
+function ParamList({
+  parameters,
+  expandedId,
+  selectedIds,
+  readOnly,
+  viewportRef,
+  ...rowCallbacks
+}: Readonly<ParamListProps>) {
+  const shared = useSharedRowProps()
+  // Each row gets a boolean, not the counts: a primitive prop changes only when that row's own
+  // name starts or stops being shared, so an edit leaves the other rows' props equal
+  const names = useMemo(() => nameCounts(parameters), [parameters])
   const drag = useParamDrag(readOnly)
-  const handleMove = useParamMove(parameters, readOnly)
+  const { focusedId, focusRow } = useFocusedRow()
+  const listWindow = useParamWindow(parameters, viewportRef, {
+    expandedId,
+    draggedId: drag.draggedId,
+    dropTargetId: drag.dropTargetId,
+    focusedId
+  })
+  const handleMove = useParamMove(parameters, readOnly, listWindow.reveal)
 
   if (parameters.length === 0) {
     return (
@@ -884,34 +1103,54 @@ function ParamList({
       </div>
     )
   }
+  const rowProps = (param: PluginParameter): ParamRowProps => ({
+    param,
+    isExpanded: expandedId === param.id,
+    isSelected: selectedIds.has(param.id),
+    readOnly,
+    isDragging: drag.draggedId === param.id,
+    isDropTarget: drag.dropTargetId === param.id,
+    anyDragging: drag.draggedId !== null,
+    ...rowCallbacks,
+    ...shared,
+    handleDragStart: drag.handleDragStart,
+    onDragEnd: drag.handleDragEnd,
+    handleDragOver: drag.handleDragOver,
+    onDragLeave: drag.handleDragLeave,
+    handleDrop: drag.handleDrop,
+    handleMove,
+    isNameShared: (names.get(param.name) ?? 0) > 1
+  })
+  if (parameters.length <= VIRTUALIZE_ABOVE) {
+    return (
+      <div role="list" aria-label="Parameters" className="space-y-2">
+        {parameters.map((param) => (
+          <ParamRow key={param.id} {...rowProps(param)} />
+        ))}
+      </div>
+    )
+  }
   return (
-    <div role="list" aria-label="Parameters" className="space-y-2">
-      {parameters.map((param) => (
-        <ParamRow
-          key={param.id}
-          param={param}
-          isExpanded={expandedId === param.id}
-          isSelected={selectedIds.has(param.id)}
-          readOnly={readOnly}
-          isDragging={drag.draggedId === param.id}
-          isDropTarget={drag.dropTargetId === param.id}
-          anyDragging={drag.draggedId !== null}
-          {...rowCallbacks}
-          updateParameter={updateParameter}
-          removeParameter={removeParameter}
-          setCustomCode={setCustomCode}
-          handleDragStart={drag.handleDragStart}
-          onDragEnd={drag.handleDragEnd}
-          handleDragOver={drag.handleDragOver}
-          onDragLeave={drag.handleDragLeave}
-          handleDrop={drag.handleDrop}
-          handleMove={handleMove}
-          structNames={structNames}
-          structs={structs}
-          isNameShared={(names.get(param.name) ?? 0) > 1}
-          gameData={gameData}
-        />
-      ))}
+    <div
+      role="list"
+      aria-label="Parameters"
+      className="relative"
+      style={{ height: listWindow.totalSize }}
+    >
+      {listWindow.rows.map(({ index, start }) => {
+        const param = parameters[index]
+        return param === undefined ? null : (
+          <ParamRow
+            key={param.id}
+            {...rowProps(param)}
+            position={index + 1}
+            setSize={parameters.length}
+            offset={start}
+            measureRef={listWindow.measureRef}
+            focusRow={focusRow}
+          />
+        )
+      })}
     </div>
   )
 }
@@ -973,6 +1212,66 @@ interface ParamRowProps extends Pick<
   handleDragOver: (event: React.DragEvent, id: string) => void
   handleDrop: (event: React.DragEvent, id: string) => void
   handleMove: (id: string, offset: -1 | 1, control: HTMLElement) => void
+  /**
+  In a windowed list: the row's place in the whole list, from 1
+  */
+  position?: number | undefined
+  /**
+  In a windowed list: how many rows the whole list holds
+  */
+  setSize?: number | undefined
+  /**
+  In a windowed list: the row's distance from the top of the list, in px
+  */
+  offset?: number | undefined
+  /**
+  In a windowed list: measures the row's height once mounted
+  */
+  measureRef?: ((node: HTMLDivElement | null) => void) | undefined
+  /**
+  In a windowed list: told when focus enters (true) or leaves (false) the row
+  */
+  focusRow?: ((id: string, isFocused: boolean) => void) | undefined
+}
+
+/**
+The row's drag and focus events, its id bound into each; each stays stable while the id and the
+list's handler do
+*/
+function useRowEvents(
+  id: string,
+  {
+    handleDragStart,
+    handleDragOver,
+    handleDrop,
+    focusRow
+  }: Pick<ParamRowProps, 'handleDragStart' | 'handleDragOver' | 'handleDrop' | 'focusRow'>
+) {
+  const onDragStart = useCallback(
+    (event: React.DragEvent) => {
+      handleDragStart(event, id)
+    },
+    [id, handleDragStart]
+  )
+  const onDragOver = useCallback(
+    (event: React.DragEvent) => {
+      handleDragOver(event, id)
+    },
+    [id, handleDragOver]
+  )
+  const onDrop = useCallback(
+    (event: React.DragEvent) => {
+      handleDrop(event, id)
+    },
+    [id, handleDrop]
+  )
+  const onFocusWithin = useCallback(
+    (isFocused: boolean) => {
+      focusRow?.(id, isFocused)
+    },
+    [id, focusRow]
+  )
+  return { onDragStart, onDragOver, onDrop, onFocusWithin }
 }
 
 /**
@@ -992,6 +1291,11 @@ const ParamRow = memo(function ParamRow({
   handleDragOver,
   handleDrop,
   handleMove,
+  position,
+  setSize,
+  offset,
+  measureRef,
+  focusRow,
   ...cardProps
 }: Readonly<ParamRowProps>) {
   const onUpdate = useParamUpdate(param.id, updateParameter, setCustomCode)
@@ -1006,24 +1310,12 @@ const ParamRow = memo(function ParamRow({
     })
   }, [param.id, removeParameter, setSelectedIds])
 
-  const onDragStart = useCallback(
-    (event: React.DragEvent) => {
-      handleDragStart(event, param.id)
-    },
-    [param.id, handleDragStart]
-  )
-  const onDragOver = useCallback(
-    (event: React.DragEvent) => {
-      handleDragOver(event, param.id)
-    },
-    [param.id, handleDragOver]
-  )
-  const onDrop = useCallback(
-    (event: React.DragEvent) => {
-      handleDrop(event, param.id)
-    },
-    [param.id, handleDrop]
-  )
+  const { onDragStart, onDragOver, onDrop, onFocusWithin } = useRowEvents(param.id, {
+    handleDragStart,
+    handleDragOver,
+    handleDrop,
+    focusRow
+  })
   const onMove = useCallback(
     (offset: -1 | 1, control: HTMLElement) => {
       handleMove(param.id, offset, control)
@@ -1038,7 +1330,13 @@ const ParamRow = memo(function ParamRow({
   }, [param.id, setExpandedId])
 
   return (
-    <motion.div role="listitem" layout={anyDragging} transition={paramCardSpring}>
+    <ParamListItem
+      anyDragging={anyDragging}
+      position={position}
+      setSize={setSize}
+      offset={offset}
+      measureRef={measureRef}
+    >
       <ParameterCard
         param={param}
         expanded={isExpanded}
@@ -1050,11 +1348,50 @@ const ParamRow = memo(function ParamRow({
         onDragOver={onDragOver}
         onDrop={onDrop}
         onMove={onMove}
+        onFocusWithin={onFocusWithin}
         {...cardProps}
       />
-    </motion.div>
+    </ParamListItem>
   )
 })
+
+/**
+The list item around a row. In a short list it animates the reorder a drag makes; in a windowed
+list it sits at its offset and tells its place in the whole list, and the rows do not animate
+*/
+function ParamListItem({
+  anyDragging,
+  position,
+  setSize,
+  offset,
+  measureRef,
+  children
+}: Readonly<
+  Pick<ParamRowProps, 'anyDragging' | 'position' | 'setSize' | 'offset' | 'measureRef'> & {
+    children: React.ReactNode
+  }
+>) {
+  if (position === undefined || offset === undefined) {
+    return (
+      <motion.div role="listitem" layout={anyDragging} transition={paramCardSpring}>
+        {children}
+      </motion.div>
+    )
+  }
+  return (
+    <motion.div
+      role="listitem"
+      ref={measureRef}
+      data-index={position - 1}
+      aria-setsize={setSize}
+      aria-posinset={position}
+      style={{ position: 'absolute', top: offset, left: 0, right: 0 }}
+      transition={paramCardSpring}
+    >
+      {children}
+    </motion.div>
+  )
+}
 
 interface ParameterCardProps {
   param: PluginParameter
@@ -1073,6 +1410,10 @@ interface ParameterCardProps {
   onDragOver: (event: React.DragEvent) => void
   onDragLeave: () => void
   onDrop: (event: React.DragEvent) => void
+  /**
+  Told when focus enters (true) or leaves (false) the card
+  */
+  onFocusWithin: (isFocused: boolean) => void
   /**
   Moves the card one place up (-1) or down (+1); `control` gets focus back after the move
   */
@@ -1115,6 +1456,7 @@ const ParameterCard = memo(function ParameterCard({
   onDragOver,
   onDragLeave,
   onDrop,
+  onFocusWithin,
   ...rest
 }: Readonly<ParameterCardProps>) {
   const [showAdvanced, setShowAdvanced] = useState(() => hasAdvancedValues(param))
@@ -1134,6 +1476,13 @@ const ParameterCard = memo(function ParameterCard({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
+      onFocus={() => {
+        onFocusWithin(true)
+      }}
+      onBlur={(event) => {
+        const next = event.relatedTarget
+        if (!(next instanceof Node && event.currentTarget.contains(next))) onFocusWithin(false)
+      }}
     >
       <ParamCardHeader param={param} expanded={expanded} {...rest} />
 
