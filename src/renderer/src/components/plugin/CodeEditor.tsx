@@ -1,5 +1,7 @@
-// The editor setup runs before the wrapper below can mount an editor
+// The editor setup runs before the wrapper below can mount an editor; the language features
+// that check and explain JavaScript load with this editor only
 import '../../lib/monaco-setup'
+import '../../lib/monaco-typescript'
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { Editor, type Monaco } from '@monaco-editor/react'
 import type { editor, IDisposable } from 'monaco-editor'

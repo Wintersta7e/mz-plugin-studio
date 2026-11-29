@@ -6,6 +6,7 @@ import type { editor } from 'monaco-editor'
 import { editorTheme } from '../../lib/editor-theme'
 import { previewHunks, toModelEdits } from '../../lib/preview-hunks'
 import { useEditorOptions } from '../../lib/editor-options'
+import { PREVIEW_LANGUAGE_ID } from '../../lib/preview-language'
 import { Copy, Download, Check, FileCode2, GitCompare } from 'lucide-react'
 import { Button } from '../ui/button'
 import { HintWrapper } from '../ui/hint-wrapper'
@@ -450,7 +451,7 @@ function PreviewEditor({ code, isRawMode, baseline }: Readonly<PreviewInputs & {
   return (
     <Editor
       height="100%"
-      language="javascript"
+      language={PREVIEW_LANGUAGE_ID}
       defaultValue={code}
       onMount={handleMount}
       theme={editorTheme(theme)}

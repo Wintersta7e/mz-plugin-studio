@@ -14,6 +14,8 @@ const RENDERER = path.join(SRC, 'renderer/src')
 const SETUP_NAME = 'monaco-setup'
 const ENTRY = 'src/renderer/src/main.tsx'
 const SETUP = 'src/renderer/src/lib/monaco-setup.ts'
+// The language features the Code tab's editor loads after the setup
+const TS_SETUP = 'src/renderer/src/lib/monaco-typescript.ts'
 const HOSTS = [
   'src/renderer/src/components/plugin/CodeEditor.tsx',
   'src/renderer/src/components/preview/CodePreview.tsx',
@@ -138,7 +140,9 @@ describe('code editor entry', () => {
     )
 
     expect(files.has(path.join(ROOT, 'src/renderer/src/App.tsx'))).toBe(true)
-    expect([SETUP, ...HOSTS].filter((file) => files.has(path.join(ROOT, file)))).toStrictEqual([])
+    expect(
+      [SETUP, TS_SETUP, ...HOSTS].filter((file) => files.has(path.join(ROOT, file)))
+    ).toStrictEqual([])
 
     const editorPackages = [...packages].filter(
       (from) => isEditorPackage(from) || from === '@monaco-editor/react'
@@ -152,7 +156,9 @@ describe('code editor entry', () => {
       imports(parse(file)).some(({ from, value }) => value && isEditorPackage(from))
     )
 
-    expect(valueImporters.map((file) => relativePath(file))).toStrictEqual([SETUP])
+    expect(valueImporters.map((file) => relativePath(file)).toSorted(byCodeUnit)).toStrictEqual(
+      [SETUP, TS_SETUP].toSorted(byCodeUnit)
+    )
   })
 
   it('follows both renderer aliases to their source file', () => {
