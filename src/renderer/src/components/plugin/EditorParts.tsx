@@ -1,5 +1,25 @@
-import { useId, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type FocusEvent,
+  type ReactNode,
+  type RefObject
+} from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import {
+  defaultRangeExtractor,
+  elementScroll,
+  observeElementOffset,
+  observeElementRect,
+  Virtualizer,
+  type Range,
+  type VirtualizerOptions
+} from '@tanstack/virtual-core'
 import { Trash2, GripVertical, ChevronDown, ChevronRight } from 'lucide-react'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -9,6 +29,7 @@ import { Switch } from '../ui/switch'
 import type { ParamType, PluginParameter } from '../../types/plugin'
 import { cn } from '../../lib/utilities'
 import { defaultText, toLimit } from './param-types'
+import { LIST_OVERSCAN, PINNED_ROWS_MAX, VIRTUALIZE_ABOVE } from '../../lib/list-window'
 
 type ExpandableCardProps = Readonly<{
   // The name the card shows and its expand control is announced by
@@ -19,6 +40,8 @@ type ExpandableCardProps = Readonly<{
   onToggle: () => void
   onDelete: () => void
   children: ReactNode
+  // The card as a row of a list (`rowElementProps`)
+  row?: ReturnType<typeof rowElementProps>
 }>
 
 /**
@@ -30,10 +53,11 @@ export function ExpandableCard({
   expanded,
   onToggle,
   onDelete,
-  children
+  children,
+  row
 }: ExpandableCardProps) {
   return (
-    <div className="rounded-lg border border-border bg-card">
+    <div className="rounded-lg border border-border bg-card" {...row}>
       {/* Header: the expand button's ::after covers the whole row, so a click anywhere on it
           toggles the card; the delete button sits above that layer */}
       <div className="relative flex cursor-pointer items-center gap-2 p-3">
@@ -103,6 +127,29 @@ export type FieldProps = Readonly<{
   param: PluginParameter
   onUpdate: (updates: Partial<PluginParameter>) => void
 }>
+
+/**
+The edit and remove callbacks of a field row inside a command or struct, bound to the owner's and
+the field's ids. Their identity holds while the ids and store actions do, so a memoized row whose
+field is unchanged skips the render an edit of another field causes.
+*/
+export function useFieldCallbacks(
+  ownerId: string,
+  fieldId: string,
+  update: (ownerId: string, fieldId: string, updates: Partial<PluginParameter>) => void,
+  remove: (ownerId: string, fieldId: string) => void
+): Readonly<{ onUpdate: FieldProps['onUpdate']; onRemove: () => void }> {
+  const onUpdate = useCallback(
+    (updates: Partial<PluginParameter>) => {
+      update(ownerId, fieldId, updates)
+    },
+    [ownerId, fieldId, update]
+  )
+  const onRemove = useCallback(() => {
+    remove(ownerId, fieldId)
+  }, [ownerId, fieldId, remove])
+  return { onUpdate, onRemove }
+}
 
 type FieldRowHeaderProps = FieldProps &
   Readonly<{
@@ -326,4 +373,261 @@ export function FieldTextInput({
       />
     </div>
   )
+}
+
+/**
+A windowed list's row height before it is measured, and the space between two rows
+*/
+export type RowSizes = Readonly<{ estimate: number; gap: number }>
+
+/**
+What a windowed list renders from: the rows in view (none before the viewport is laid out), each
+row's offset from the top of the list by position, and the height of the whole list. A new object
+only when one of them changes
+*/
+interface WindowSnapshot {
+  readonly range: { readonly startIndex: number; readonly endIndex: number } | undefined
+  readonly starts: readonly number[]
+  readonly totalSize: number
+}
+
+const NO_WINDOW: WindowSnapshot = { range: undefined, starts: [], totalSize: 0 }
+
+const isSameWindow = (a: WindowSnapshot, b: WindowSnapshot): boolean =>
+  a.totalSize === b.totalSize &&
+  a.range?.startIndex === b.range?.startIndex &&
+  a.range?.endIndex === b.range?.endIndex &&
+  a.starts.length === b.starts.length &&
+  a.starts.every((start, index) => start === b.starts[index])
+
+// Whether the virtualizer takes the row's size now: it is on and knows the row's position
+const canMeasure = (
+  virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement> | undefined,
+  node: HTMLDivElement
+): virtualizer is Virtualizer<HTMLDivElement, HTMLDivElement> => {
+  if (virtualizer?.options.enabled !== true) return false
+  const index = virtualizer.indexFromElement(node)
+  return index >= 0 && index < virtualizer.options.count
+}
+
+/**
+The virtualizer of a windowed list, kept out of render: it measures and follows the scroll, and
+each change it makes reaches the list as a new plain snapshot read through `getSnapshot`. Its
+methods return new values without changing identity, so render reading them directly could
+show stale rows. It is created by the first update, the first point that names the viewport
+*/
+function createListWindow({ estimate, gap }: RowSizes) {
+  type ListOptions = Pick<
+    VirtualizerOptions<HTMLDivElement, HTMLDivElement>,
+    'count' | 'enabled' | 'getScrollElement' | 'getItemKey' | 'scrollMargin'
+  >
+  let virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement> | undefined
+  let snapshot = NO_WINDOW
+  const listeners = new Set<() => void>()
+  // A row mounts, and React calls its ref, before the layout effect that hands the virtualizer the
+  // list: before it exists, while it is off, or before it knows a longer list. It would drop such a
+  // row and never watch its size, and React does not call a stable ref again, so the row's size
+  // changes (an opened card) would never move the rows below. The next update measures it
+  const unmeasured = new Set<HTMLDivElement>()
+  const refresh = (virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement>): void => {
+    let next = NO_WINDOW
+    if (virtualizer.options.enabled) {
+      const range = virtualizer.calculateRange()
+      const { scrollMargin } = virtualizer.options
+      next = {
+        range:
+          range === null ? undefined : { startIndex: range.startIndex, endIndex: range.endIndex },
+        starts: virtualizer.measurementsCache.map((item) => item.start - scrollMargin),
+        totalSize: virtualizer.getTotalSize()
+      }
+    }
+    if (isSameWindow(snapshot, next)) return
+    snapshot = next
+    for (const listener of listeners) listener()
+  }
+  const fixed = {
+    estimateSize: () => estimate,
+    gap,
+    overscan: LIST_OVERSCAN,
+    scrollToFn: elementScroll,
+    observeElementRect,
+    observeElementOffset,
+    onChange: refresh
+  }
+  return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    getSnapshot: () => snapshot,
+    // `_didMount` hands back the teardown that stops the scroll and size observers
+    unmount: () => {
+      virtualizer?._didMount()()
+    },
+    update: (options: ListOptions) => {
+      if (virtualizer === undefined) {
+        virtualizer = new Virtualizer<HTMLDivElement, HTMLDivElement>({ ...fixed, ...options })
+      } else {
+        virtualizer.setOptions({ ...fixed, ...options })
+      }
+      virtualizer._willUpdate()
+      // Measured only once `refresh` has laid out every row: before that the virtualizer drops a size
+      refresh(virtualizer)
+      for (const node of unmeasured) if (node.isConnected) virtualizer.measureElement(node)
+      unmeasured.clear()
+    },
+    measureRef: (node: HTMLDivElement | null) => {
+      if (node !== null && !canMeasure(virtualizer, node)) {
+        unmeasured.add(node)
+        return
+      }
+      virtualizer?.measureElement(node)
+    },
+    reveal: (index: number) => {
+      if (index !== -1 && virtualizer?.options.enabled === true) virtualizer.scrollToIndex(index)
+    }
+  }
+}
+
+const byNumber = (a: number, b: number): number => a - b
+
+/**
+The indexes to mount: those in view and `LIST_OVERSCAN` on each side, with the pinned ones
+*/
+const windowIndexes = (range: Range, pinned: readonly number[]): number[] =>
+  [...new Set([...defaultRangeExtractor(range), ...pinned])].toSorted(byNumber)
+
+/**
+Where a list starts inside the content its viewport scrolls, for a list below other content
+*/
+const listStart = (list: HTMLElement | null | undefined, viewport: HTMLElement | null): number =>
+  list === null || list === undefined || viewport === null
+    ? 0
+    : list.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop
+
+/**
+Above `VIRTUALIZE_ABOVE` items, the rows to mount: those in the viewport and `LIST_OVERSCAN` on
+each side, and the pinned rows (the first `PINNED_ROWS_MAX` of `pinnedIds`) wherever they sit, so
+an open card and the focus survive a scroll. `listRef` tells where a list below other content
+starts. `reveal` scrolls a row into the viewport. At or below the threshold nothing is windowed.
+*/
+export function useListWindow(
+  items: readonly Readonly<{ id: string }>[],
+  viewportRef: RefObject<HTMLDivElement | null>,
+  pinnedIds: readonly (string | null | undefined)[],
+  sizes: RowSizes,
+  listRef?: RefObject<HTMLDivElement | null>
+) {
+  const isWindowed = items.length > VIRTUALIZE_ABOVE
+  const [listWindow] = useState(() => createListWindow(sizes))
+  const snapshot = useSyncExternalStore(listWindow.subscribe, listWindow.getSnapshot)
+  useLayoutEffect(() => listWindow.unmount, [listWindow])
+  const update = useCallback(() => {
+    listWindow.update({
+      count: items.length,
+      enabled: isWindowed,
+      getScrollElement: () => viewportRef.current,
+      getItemKey: (index) => items[index]?.id ?? index,
+      scrollMargin: listStart(listRef?.current, viewportRef.current)
+    })
+  }, [listWindow, items, isWindowed, viewportRef, listRef])
+  useLayoutEffect(update, [update])
+  // The viewport encloses the list, so React sets its ref only after the list's layout effects:
+  // a list that mounts long finds no viewport above, and without one the virtualizer neither
+  // follows the scroll nor watches a row's size (an opened card would overlap the rows below).
+  // Passive effects run once every ref of the commit is set
+  useEffect(update, [update])
+  const { measureRef, reveal } = listWindow
+  if (!isWindowed) return { rows: [], totalSize: 0, measureRef, reveal }
+  const pinnedSet = new Set(
+    pinnedIds.filter((id) => typeof id === 'string').slice(0, PINNED_ROWS_MAX)
+  )
+  const pinned: number[] = []
+  for (const [index, item] of items.entries()) if (pinnedSet.has(item.id)) pinned.push(index)
+  // A viewport not laid out yet (or hidden) gives no range: the rows at the top of the list and
+  // the pinned ones mount, as they would with the list scrolled to its start
+  const inView = snapshot.range ?? { startIndex: 0, endIndex: 0 }
+  const rows = windowIndexes(
+    { ...inView, overscan: LIST_OVERSCAN, count: items.length },
+    pinned
+  ).map((index) => ({
+    index,
+    // Until the virtualizer has seen a new order or length, a row sits where its estimate puts it
+    start: snapshot.starts[index] ?? index * (sizes.estimate + sizes.gap)
+  }))
+  return { rows, totalSize: snapshot.totalSize, measureRef, reveal }
+}
+
+/**
+The row of a windowed list that holds focus, so it stays mounted, and the callback a row calls
+when focus enters (true) or leaves (false) it
+*/
+export function useFocusedRow() {
+  const [focusedId, setFocusedId] = useState<string>()
+  const focusRow = useCallback((id: string, isFocused: boolean) => {
+    setFocusedId(isFocused ? id : (previous) => (previous === id ? undefined : previous))
+  }, [])
+  return { focusedId, focusRow }
+}
+
+/**
+What a row of a list is told; every field but `focusRow` is unset in a list at or below the
+threshold
+*/
+export interface WindowedRowProps {
+  /**
+  In a windowed list: the row's place in the whole list, from 1
+  */
+  position?: number | undefined
+  /**
+  In a windowed list: how many rows the whole list holds
+  */
+  setSize?: number | undefined
+  /**
+  In a windowed list: the row's distance from the top of the list, in px
+  */
+  offset?: number | undefined
+  /**
+  In a windowed list: measures the row's height once mounted
+  */
+  measureRef?: ((node: HTMLDivElement | null) => void) | undefined
+  /**
+  Told when focus enters (true) or leaves (false) the row, in a short list too: a list that
+  grows past the threshold keeps the row holding focus mounted
+  */
+  focusRow?: ((id: string, isFocused: boolean) => void) | undefined
+}
+
+/**
+The attributes of a row's outer element. In every list it reports focus entering the row and
+leaving it for an element outside; in a windowed list it is also the list item, sits at its
+offset and tells its place in the whole list. Being the row's own element, not a layer around
+it, the row keeps its element (and so its focus) when its list grows past the threshold
+*/
+export function rowElementProps(
+  id: string,
+  { position, setSize, offset, measureRef, focusRow }: WindowedRowProps
+) {
+  const focus = {
+    onFocus: () => {
+      focusRow?.(id, true)
+    },
+    onBlur: (event: FocusEvent<HTMLElement>) => {
+      const next = event.relatedTarget
+      if (!(next instanceof Node && event.currentTarget.contains(next))) focusRow?.(id, false)
+    }
+  }
+  if (position === undefined || offset === undefined) return focus
+  const style: CSSProperties = { position: 'absolute', top: offset, left: 0, right: 0 }
+  return {
+    ...focus,
+    role: 'listitem',
+    ref: measureRef,
+    'data-index': position - 1,
+    'aria-setsize': setSize,
+    'aria-posinset': position,
+    style
+  }
 }

@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { DiffEditor } from '@monaco-editor/react'
 import { useSettingsStore } from '../../stores'
 import { editorTheme } from '../../lib/editor-theme'
+import { PREVIEW_LANGUAGE_ID } from '../../lib/preview-language'
 
 interface DiffViewProps {
   original: string
@@ -31,7 +32,7 @@ export function DiffView({ original, modified }: Readonly<DiffViewProps>) {
       height="100%"
       original={original}
       modified={modified}
-      language="javascript"
+      language={PREVIEW_LANGUAGE_ID}
       theme={editorTheme(theme)}
       options={diffOptions}
     />

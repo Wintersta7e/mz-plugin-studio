@@ -12,7 +12,7 @@ import {
   type LaunchedApp,
   loadFixtureProject,
   newPlugin,
-  previewFadesOnly,
+  previewShows,
   runRoot,
   settle,
   test
@@ -63,9 +63,9 @@ async function applyTheme(twin: LaunchedApp, theme: Theme): Promise<void> {
   if (theme === 'light') await useLightTheme(twin)
 }
 
-// States showing a new plugin's generated code, each with the one name that code declares and
-// never reads
-const UNUSED_NAMES = new Map<State, string>([
+// States showing a new plugin's generated code, each with a name the preview shows once its text
+// has caught up with the state's edits
+const PREVIEW_NAMES = new Map<State, string>([
   ['metadata', 'PLUGIN_NAME'],
   ['parameters', 'newParameter'],
   ['commands', 'args'],
@@ -127,8 +127,8 @@ async function enter(twin: LaunchedApp, state: State): Promise<string[]> {
       break
     }
   }
-  const unused = UNUSED_NAMES.get(state)
-  if (unused !== undefined) await previewFadesOnly(page, unused)
+  const name = PREVIEW_NAMES.get(state)
+  if (name !== undefined) await previewShows(page, name)
   return shown
 }
 
@@ -136,7 +136,7 @@ async function enter(twin: LaunchedApp, state: State): Promise<string[]> {
 The masks of a state's screenshot
 */
 function masksFor(state: State): string[] {
-  return UNUSED_NAMES.has(state) ? [...MASKS, PREVIEW_GUIDES] : MASKS
+  return PREVIEW_NAMES.has(state) ? [...MASKS, PREVIEW_GUIDES] : MASKS
 }
 
 /**

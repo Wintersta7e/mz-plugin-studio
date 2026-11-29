@@ -26,11 +26,19 @@ function ScrollBar({
 function ScrollArea({
   className,
   children,
+  viewportRef,
   ...props
-}: Readonly<React.ComponentProps<typeof ScrollAreaPrimitive.Root>>) {
+}: Readonly<
+  React.ComponentProps<typeof ScrollAreaPrimitive.Root> & {
+    /**
+    The element that scrolls, for a list that mounts only the rows in its view
+    */
+    viewportRef?: React.Ref<HTMLDivElement>
+  }
+>) {
   return (
     <ScrollAreaPrimitive.Root className={cn('relative overflow-hidden', className)} {...props}>
-      <ScrollAreaPrimitive.Viewport className="h-full w-full rounded-[inherit]">
+      <ScrollAreaPrimitive.Viewport ref={viewportRef} className="h-full w-full rounded-[inherit]">
         {children}
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar />

@@ -43,15 +43,18 @@ import { RAW_MODE_HEADER_READ_ONLY_NOTICE, useIsHeaderReadOnly } from '../../lib
 import { cn, userMessage } from '../../lib/utilities'
 import { PARAM_TYPE_GROUPS, toLimit } from './param-types'
 import { TypeFields } from './TypeFields'
-import { ExpandingContent, FieldDefaultInput } from './EditorParts'
+import {
+  ExpandingContent,
+  FieldDefaultInput,
+  useFocusedRow,
+  useListWindow,
+  type RowSizes,
+  type WindowedRowProps
+} from './EditorParts'
 import { isIdentifierName } from '../../lib/generator/naming'
+import { VIRTUALIZE_ABOVE } from '../../lib/list-window'
 
 const paramCardSpring = { type: 'spring' as const, stiffness: 400, damping: 35 }
-
-/**
-Map from param id to param name — lightweight alternative to passing full array (R3-03)
-*/
-type ParamNameMap = ReadonlyMap<string, string>
 
 interface GameDataOption {
   id: number
@@ -68,17 +71,21 @@ const NUMERIC_ID_TYPES: ReadonlySet<ParamType> = new Set(['icon', 'map'])
 
 type AddParameter = (param: PluginParameter) => void
 
-function getParamNameError(name: string, paramNames: ParamNameMap, selfId: string): string | null {
+function getParamNameError(name: string, isNameShared: boolean): string | null {
   if (!name.trim()) return 'Name is required'
   // Allow section dividers (--- or ===)
   if (/^-{3,}$/.test(name) || /^={3,}$/.test(name)) return null
   if (!isIdentifierName(name)) {
     return 'Must be a valid identifier (letters, numbers, _, $)'
   }
-  for (const [id, n] of paramNames) {
-    if (id !== selfId && n === name) return 'Duplicate parameter name'
-  }
-  return null
+  return isNameShared ? 'Duplicate parameter name' : null
+}
+
+// How many parameters carry each name
+function nameCounts(parameters: readonly PluginParameter[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>()
+  for (const { name } of parameters) counts.set(name, (counts.get(name) ?? 0) + 1)
+  return counts
 }
 
 const IMPORT_REFUSED: Record<Extract<ParamImportResult, { success: false }>['reason'], string> = {
@@ -384,19 +391,15 @@ export function ParameterBuilder() {
       </div>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <ScrollArea className="flex-1">
-          <div className="p-4">
-            <ParamList
-              parameters={parameters}
-              expandedId={expandedId}
-              setExpandedId={setExpandedId}
-              selectedIds={selectedIds}
-              setSelectedIds={setSelectedIds}
-              toggleSelect={toggleSelect}
-              readOnly={isHeaderReadOnly}
-            />
-          </div>
-        </ScrollArea>
+        <ParamListPane
+          parameters={parameters}
+          expandedId={expandedId}
+          setExpandedId={setExpandedId}
+          selectedIds={selectedIds}
+          setSelectedIds={setSelectedIds}
+          toggleSelect={toggleSelect}
+          readOnly={isHeaderReadOnly}
+        />
       </div>
 
       <PresetNameDialog dialog={presetDialog} count={selectedParams.length} />
@@ -812,9 +815,13 @@ function useParamDrag(isReadOnly: boolean) {
 
 // The keyboard path to the reorder a drop performs: one place up (-1) or down (+1). The control
 // that asked for the move gets focus back once the new order is rendered, since re-inserting a
-// moved card's node drops its focus.
-function useParamMove(parameters: PluginParameter[], isReadOnly: boolean) {
-  const movedControlRef = useRef<HTMLElement | null>(null)
+// moved card's node drops its focus; `reveal` first scrolls the moved row into view.
+function useParamMove(
+  parameters: PluginParameter[],
+  isReadOnly: boolean,
+  reveal: (index: number) => void
+) {
+  const movedRef = useRef<{ id: string; control: HTMLElement } | null>(null)
   const handleMove = useCallback(
     (id: string, offset: -1 | 1, control: HTMLElement) => {
       if (isReadOnly) return
@@ -822,17 +829,26 @@ function useParamMove(parameters: PluginParameter[], isReadOnly: boolean) {
       const fromIndex = params.findIndex((p) => p.id === id)
       const toIndex = fromIndex + offset
       if (fromIndex === -1 || toIndex < 0 || toIndex >= params.length) return
-      movedControlRef.current = control
+      movedRef.current = { id, control }
       usePluginStore.getState().reorderParameters(fromIndex, toIndex)
     },
     [isReadOnly]
   )
   useLayoutEffect(() => {
-    movedControlRef.current?.focus()
-    movedControlRef.current = null
-  }, [parameters])
+    const moved = movedRef.current
+    movedRef.current = null
+    if (moved === null) return
+    reveal(parameters.findIndex((p) => p.id === moved.id))
+    moved.control.focus()
+  }, [parameters, reveal])
   return handleMove
 }
+
+// A row's height before it is measured: a closed card
+const ROW_ESTIMATE_PX = 58
+// The space between two rows, as `space-y-2` leaves it in a short list
+const ROW_GAP_PX = 8
+const ROW_SIZES: RowSizes = { estimate: ROW_ESTIMATE_PX, gap: ROW_GAP_PX }
 
 interface ParamListProps {
   parameters: PluginParameter[]
@@ -842,15 +858,31 @@ interface ParamListProps {
   setSelectedIds: React.Dispatch<React.SetStateAction<Set<string>>>
   toggleSelect: (id: string) => void
   readOnly: boolean
+  /**
+  The viewport the list scrolls in
+  */
+  viewportRef: React.RefObject<HTMLDivElement | null>
 }
 
-function ParamList({
-  parameters,
-  expandedId,
-  selectedIds,
-  readOnly,
-  ...rowCallbacks
-}: Readonly<ParamListProps>) {
+/**
+The scrolling pane around the parameter list, whose viewport a long list reads to mount only the
+rows in view
+*/
+function ParamListPane(props: Readonly<Omit<ParamListProps, 'viewportRef'>>) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  return (
+    <ScrollArea className="flex-1" viewportRef={viewportRef}>
+      <div className="p-4">
+        <ParamList viewportRef={viewportRef} {...props} />
+      </div>
+    </ScrollArea>
+  )
+}
+
+/**
+The store's edit actions and the lists every parameter row reads, the same for each row
+*/
+function useSharedRowProps() {
   const structs = usePluginStore((s) => s.plugin.structs)
   const updateParameter = usePluginStore((s) => s.updateParameter)
   const removeParameter = usePluginStore((s) => s.removeParameter)
@@ -861,11 +893,6 @@ function ParamList({
   const items = useProjectStore((s) => s.items)
 
   const structNames = useMemo(() => structs.map((s) => s.name), [structs])
-  // Lightweight map for duplicate name checking — stable ref when names don't change (R3-03)
-  const paramNameMap: ParamNameMap = useMemo(
-    () => new Map(parameters.map((p) => [p.id, p.name])),
-    [parameters]
-  )
   const gameData: GameData = useMemo(
     () =>
       new Map<ParamType, readonly GameDataOption[]>([
@@ -876,8 +903,31 @@ function ParamList({
       ]),
     [variables, switches, actors, items]
   )
+  return { structs, structNames, updateParameter, removeParameter, setCustomCode, gameData }
+}
+
+function ParamList({
+  parameters,
+  expandedId,
+  selectedIds,
+  readOnly,
+  viewportRef,
+  ...rowCallbacks
+}: Readonly<ParamListProps>) {
+  const shared = useSharedRowProps()
+  // Each row gets a boolean, not the counts: a primitive prop changes only when that row's own
+  // name starts or stops being shared, so an edit leaves the other rows' props equal
+  const names = useMemo(() => nameCounts(parameters), [parameters])
   const drag = useParamDrag(readOnly)
-  const handleMove = useParamMove(parameters, readOnly)
+  const { focusedId, focusRow } = useFocusedRow()
+  // Pinned: the expanded row, the dragged one, the drop target and the one holding focus
+  const listWindow = useListWindow(
+    parameters,
+    viewportRef,
+    [expandedId, drag.draggedId, drag.dropTargetId, focusedId],
+    ROW_SIZES
+  )
+  const handleMove = useParamMove(parameters, readOnly, listWindow.reveal)
 
   if (parameters.length === 0) {
     return (
@@ -887,34 +937,54 @@ function ParamList({
       </div>
     )
   }
+  const rowProps = (param: PluginParameter): ParamRowProps => ({
+    param,
+    isExpanded: expandedId === param.id,
+    isSelected: selectedIds.has(param.id),
+    readOnly,
+    isDragging: drag.draggedId === param.id,
+    isDropTarget: drag.dropTargetId === param.id,
+    anyDragging: drag.draggedId !== null,
+    ...rowCallbacks,
+    ...shared,
+    handleDragStart: drag.handleDragStart,
+    onDragEnd: drag.handleDragEnd,
+    handleDragOver: drag.handleDragOver,
+    onDragLeave: drag.handleDragLeave,
+    handleDrop: drag.handleDrop,
+    handleMove,
+    focusRow,
+    isNameShared: (names.get(param.name) ?? 0) > 1
+  })
+  if (parameters.length <= VIRTUALIZE_ABOVE) {
+    return (
+      <div role="list" aria-label="Parameters" className="space-y-2">
+        {parameters.map((param) => (
+          <ParamRow key={param.id} {...rowProps(param)} />
+        ))}
+      </div>
+    )
+  }
   return (
-    <div role="list" aria-label="Parameters" className="space-y-2">
-      {parameters.map((param) => (
-        <ParamRow
-          key={param.id}
-          param={param}
-          isExpanded={expandedId === param.id}
-          isSelected={selectedIds.has(param.id)}
-          readOnly={readOnly}
-          isDragging={drag.draggedId === param.id}
-          isDropTarget={drag.dropTargetId === param.id}
-          anyDragging={drag.draggedId !== null}
-          {...rowCallbacks}
-          updateParameter={updateParameter}
-          removeParameter={removeParameter}
-          setCustomCode={setCustomCode}
-          handleDragStart={drag.handleDragStart}
-          onDragEnd={drag.handleDragEnd}
-          handleDragOver={drag.handleDragOver}
-          onDragLeave={drag.handleDragLeave}
-          handleDrop={drag.handleDrop}
-          handleMove={handleMove}
-          structNames={structNames}
-          structs={structs}
-          paramNameMap={paramNameMap}
-          gameData={gameData}
-        />
-      ))}
+    <div
+      role="list"
+      aria-label="Parameters"
+      className="relative"
+      style={{ height: listWindow.totalSize }}
+    >
+      {listWindow.rows.map(({ index, start }) => {
+        const param = parameters[index]
+        return param === undefined ? null : (
+          <ParamRow
+            key={param.id}
+            {...rowProps(param)}
+            position={index + 1}
+            setSize={parameters.length}
+            offset={start}
+            measureRef={listWindow.measureRef}
+          />
+        )
+      })}
     </div>
   )
 }
@@ -950,20 +1020,23 @@ function useParamUpdate(
   )
 }
 
-interface ParamRowProps extends Pick<
-  ParameterCardProps,
-  | 'param'
-  | 'isSelected'
-  | 'readOnly'
-  | 'isDragging'
-  | 'isDropTarget'
-  | 'onDragEnd'
-  | 'onDragLeave'
-  | 'structNames'
-  | 'structs'
-  | 'paramNameMap'
-  | 'gameData'
-> {
+interface ParamRowProps
+  extends
+    WindowedRowProps,
+    Pick<
+      ParameterCardProps,
+      | 'param'
+      | 'isSelected'
+      | 'readOnly'
+      | 'isDragging'
+      | 'isDropTarget'
+      | 'onDragEnd'
+      | 'onDragLeave'
+      | 'structNames'
+      | 'structs'
+      | 'isNameShared'
+      | 'gameData'
+    > {
   isExpanded: boolean
   anyDragging: boolean
   toggleSelect: (id: string) => void
@@ -976,6 +1049,46 @@ interface ParamRowProps extends Pick<
   handleDragOver: (event: React.DragEvent, id: string) => void
   handleDrop: (event: React.DragEvent, id: string) => void
   handleMove: (id: string, offset: -1 | 1, control: HTMLElement) => void
+}
+
+/**
+The row's drag and focus events, its id bound into each; each stays stable while the id and the
+list's handler do
+*/
+function useRowEvents(
+  id: string,
+  {
+    handleDragStart,
+    handleDragOver,
+    handleDrop,
+    focusRow
+  }: Pick<ParamRowProps, 'handleDragStart' | 'handleDragOver' | 'handleDrop' | 'focusRow'>
+) {
+  const onDragStart = useCallback(
+    (event: React.DragEvent) => {
+      handleDragStart(event, id)
+    },
+    [id, handleDragStart]
+  )
+  const onDragOver = useCallback(
+    (event: React.DragEvent) => {
+      handleDragOver(event, id)
+    },
+    [id, handleDragOver]
+  )
+  const onDrop = useCallback(
+    (event: React.DragEvent) => {
+      handleDrop(event, id)
+    },
+    [id, handleDrop]
+  )
+  const onFocusWithin = useCallback(
+    (isFocused: boolean) => {
+      focusRow?.(id, isFocused)
+    },
+    [id, focusRow]
+  )
+  return { onDragStart, onDragOver, onDrop, onFocusWithin }
 }
 
 /**
@@ -995,6 +1108,11 @@ const ParamRow = memo(function ParamRow({
   handleDragOver,
   handleDrop,
   handleMove,
+  position,
+  setSize,
+  offset,
+  measureRef,
+  focusRow,
   ...cardProps
 }: Readonly<ParamRowProps>) {
   const onUpdate = useParamUpdate(param.id, updateParameter, setCustomCode)
@@ -1009,24 +1127,12 @@ const ParamRow = memo(function ParamRow({
     })
   }, [param.id, removeParameter, setSelectedIds])
 
-  const onDragStart = useCallback(
-    (event: React.DragEvent) => {
-      handleDragStart(event, param.id)
-    },
-    [param.id, handleDragStart]
-  )
-  const onDragOver = useCallback(
-    (event: React.DragEvent) => {
-      handleDragOver(event, param.id)
-    },
-    [param.id, handleDragOver]
-  )
-  const onDrop = useCallback(
-    (event: React.DragEvent) => {
-      handleDrop(event, param.id)
-    },
-    [param.id, handleDrop]
-  )
+  const { onDragStart, onDragOver, onDrop, onFocusWithin } = useRowEvents(param.id, {
+    handleDragStart,
+    handleDragOver,
+    handleDrop,
+    focusRow
+  })
   const onMove = useCallback(
     (offset: -1 | 1, control: HTMLElement) => {
       handleMove(param.id, offset, control)
@@ -1041,7 +1147,13 @@ const ParamRow = memo(function ParamRow({
   }, [param.id, setExpandedId])
 
   return (
-    <motion.div role="listitem" layout={anyDragging} transition={paramCardSpring}>
+    <ParamListItem
+      anyDragging={anyDragging}
+      position={position}
+      setSize={setSize}
+      offset={offset}
+      measureRef={measureRef}
+    >
       <ParameterCard
         param={param}
         expanded={isExpanded}
@@ -1053,11 +1165,50 @@ const ParamRow = memo(function ParamRow({
         onDragOver={onDragOver}
         onDrop={onDrop}
         onMove={onMove}
+        onFocusWithin={onFocusWithin}
         {...cardProps}
       />
-    </motion.div>
+    </ParamListItem>
   )
 })
+
+/**
+The list item around a row. In a short list it animates the reorder a drag makes; in a windowed
+list it sits at its offset and tells its place in the whole list, and the rows do not animate
+*/
+function ParamListItem({
+  anyDragging,
+  position,
+  setSize,
+  offset,
+  measureRef,
+  children
+}: Readonly<
+  Pick<ParamRowProps, 'anyDragging' | 'position' | 'setSize' | 'offset' | 'measureRef'> & {
+    children: React.ReactNode
+  }
+>) {
+  if (position === undefined || offset === undefined) {
+    return (
+      <motion.div role="listitem" layout={anyDragging} transition={paramCardSpring}>
+        {children}
+      </motion.div>
+    )
+  }
+  return (
+    <motion.div
+      role="listitem"
+      ref={measureRef}
+      data-index={position - 1}
+      aria-setsize={setSize}
+      aria-posinset={position}
+      style={{ position: 'absolute', top: offset, left: 0, right: 0 }}
+      transition={paramCardSpring}
+    >
+      {children}
+    </motion.div>
+  )
+}
 
 interface ParameterCardProps {
   param: PluginParameter
@@ -1077,6 +1228,10 @@ interface ParameterCardProps {
   onDragLeave: () => void
   onDrop: (event: React.DragEvent) => void
   /**
+  Told when focus enters (true) or leaves (false) the card
+  */
+  onFocusWithin: (isFocused: boolean) => void
+  /**
   Moves the card one place up (-1) or down (+1); `control` gets focus back after the move
   */
   onMove: (offset: -1 | 1, control: HTMLElement) => void
@@ -1084,7 +1239,10 @@ interface ParameterCardProps {
   isDropTarget: boolean
   structNames: string[]
   structs: PluginStruct[]
-  paramNameMap: ParamNameMap
+  /**
+  Another parameter carries this one's exact name
+  */
+  isNameShared: boolean
   gameData: GameData
 }
 
@@ -1115,6 +1273,7 @@ const ParameterCard = memo(function ParameterCard({
   onDragOver,
   onDragLeave,
   onDrop,
+  onFocusWithin,
   ...rest
 }: Readonly<ParameterCardProps>) {
   const [showAdvanced, setShowAdvanced] = useState(() => hasAdvancedValues(param))
@@ -1134,6 +1293,13 @@ const ParameterCard = memo(function ParameterCard({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
+      onFocus={() => {
+        onFocusWithin(true)
+      }}
+      onBlur={(event) => {
+        const next = event.relatedTarget
+        if (!(next instanceof Node && event.currentTarget.contains(next))) onFocusWithin(false)
+      }}
     >
       <ParamCardHeader param={param} expanded={expanded} {...rest} />
 
@@ -1272,21 +1438,21 @@ function ParamCardBody({
   onUpdate,
   structNames,
   structs,
-  paramNameMap,
+  isNameShared,
   gameData,
   showAdvanced,
   onToggleAdvanced
 }: Readonly<
   Pick<
     ParameterCardProps,
-    'param' | 'readOnly' | 'onUpdate' | 'structNames' | 'structs' | 'paramNameMap' | 'gameData'
+    'param' | 'readOnly' | 'onUpdate' | 'structNames' | 'structs' | 'isNameShared' | 'gameData'
   > & { showAdvanced: boolean; onToggleAdvanced: () => void }
 >) {
   const defaultId = useId()
   return (
     <fieldset {...lockProps(readOnly)} className="min-w-0 border-t border-border p-4 space-y-4">
       {/* Essential: Internal Name + Display Label */}
-      <ParamNameFields param={param} onUpdate={onUpdate} paramNameMap={paramNameMap} />
+      <ParamNameFields param={param} onUpdate={onUpdate} isNameShared={isNameShared} />
 
       {/* Essential: Type + Default Value */}
       <div className="grid grid-cols-2 gap-4">
@@ -1334,9 +1500,9 @@ function ParamCardBody({
 function ParamNameFields({
   param,
   onUpdate,
-  paramNameMap
-}: CardFieldProps & Readonly<{ paramNameMap: ParamNameMap }>) {
-  const nameError = getParamNameError(param.name, paramNameMap, param.id)
+  isNameShared
+}: CardFieldProps & Readonly<Pick<ParameterCardProps, 'isNameShared'>>) {
+  const nameError = getParamNameError(param.name, isNameShared)
   const id = useId()
   return (
     <div className="grid grid-cols-2 gap-4">

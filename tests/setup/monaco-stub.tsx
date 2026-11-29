@@ -1,7 +1,7 @@
 // Monaco cannot load in jsdom. This module replaces `@monaco-editor/react` for the DOM projects:
 // an editor is a textarea, and `beforeMount`/`onMount` receive a fake Monaco namespace and a fake
 // editor whose members are recorded `vi.fn`s.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { vi, type Mock } from 'vitest'
 
 /**
@@ -87,6 +87,25 @@ function offsetOf(text: string, line: number, column: number): number {
   return offset + column - 1
 }
 
+/**
+`text` with each edit's line/column range replaced, every range read in `text` as given, as
+Monaco applies a batch of edits.
+*/
+function applyRanges(text: string, edits: readonly Edit[]): string {
+  const spans = edits
+    .map(({ range, text: insert }) => ({
+      start: offsetOf(text, range.startLineNumber, range.startColumn),
+      end: offsetOf(text, range.endLineNumber, range.endColumn),
+      insert
+    }))
+    .toSorted((a, b) => b.start - a.start)
+  let edited = text
+  for (const { start, end, insert } of spans) {
+    edited = edited.slice(0, start) + insert + edited.slice(end)
+  }
+  return edited
+}
+
 export function createFakeEditor(
   read: () => string,
   write: (value: string) => void,
@@ -94,6 +113,8 @@ export function createFakeEditor(
 ) {
   const lines = (): string[] => read().split('\n')
   const lineMaxColumn = (line: number): number => (lines().at(line - 1) ?? '').length + 1
+  // Whether an edit went on the undo stack since the text was last set
+  let isUndoable = false
   const model = {
     getValue: read,
     getLineCount: () => lines().length,
@@ -106,22 +127,31 @@ export function createFakeEditor(
         endLineNumber: count,
         endColumn: lineMaxColumn(count)
       }
-    }
+    },
+    // Edits the text without adding the edits to the undo stack
+    applyEdits: vi.fn<(edits: Edit[]) => void>((edits) => {
+      write(applyRanges(read(), edits))
+    }),
+    // Edits the text as one step of the undo stack
+    pushEditOperations: vi.fn<(before: unknown, edits: Edit[]) => void>((_before, edits) => {
+      write(applyRanges(read(), edits))
+      isUndoable = true
+    }),
+    canUndo: (): boolean => isUndoable
   }
   return {
     getValue: vi.fn<() => string>(read),
-    setValue: vi.fn<(value: string) => void>(write),
+    setValue: vi.fn<(value: string) => void>((value) => {
+      write(value)
+      isUndoable = false
+    }),
     // Applies each edit's line/column range to the text, as Monaco does
     executeEdits: vi.fn<(source: string, edits: Edit[]) => boolean>((_source, edits) => {
-      let text = read()
-      for (const { range, text: insert } of edits) {
-        const start = offsetOf(text, range.startLineNumber, range.startColumn)
-        const end = offsetOf(text, range.endLineNumber, range.endColumn)
-        text = text.slice(0, start) + insert + text.slice(end)
-      }
-      write(text)
+      write(applyRanges(read(), edits))
+      isUndoable = true
       return true
     }),
+    pushUndoStop: vi.fn<() => boolean>(() => true),
     getModel: vi.fn<() => typeof model>(() => model),
     // The textarea's selection, as a Monaco range
     getSelection: vi.fn<() => Selection>(() => {
@@ -162,12 +192,14 @@ export function Editor({
   onMount,
   onChange
 }: Readonly<EditorProps>) {
-  const [text, setText] = useState(defaultValue)
-  const shown = value ?? text
+  // The textarea's own text is the model's, created from `value` or else `defaultValue`; the
+  // editor writes it directly, as Monaco's model changes outside React
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   // Monaco calls the mount callbacks once, with the props of the first render.
   const mountRef = useRef({ beforeMount, onMount, onChange })
   const editorRef = useRef<FakeEditor | null>(null)
+  // Set while the wrapper writes a changed `value` itself, which it does not report as a change
+  const isQuietRef = useRef(false)
 
   useEffect(() => {
     const { beforeMount, onMount, onChange } = mountRef.current
@@ -178,8 +210,8 @@ export function Editor({
     const editor = createFakeEditor(
       () => textarea.value,
       (next) => {
-        setText(next)
-        onChange?.(next)
+        textarea.value = next
+        if (!isQuietRef.current) onChange?.(next)
       },
       () => ({ start: textarea.selectionStart, end: textarea.selectionEnd })
     )
@@ -187,6 +219,24 @@ export function Editor({
     monacoStub.editors.push(editor)
     onMount?.(editor, monaco)
   }, [])
+
+  // The wrapper writes a changed `value` into the mounted editor: a read-only editor's text is
+  // set, another's is replaced by one undoable edit
+  const valueRef = useRef(value)
+  useEffect(() => {
+    if (valueRef.current === value) return
+    valueRef.current = value
+    const editor = editorRef.current
+    if (editor === null || value === undefined) return
+    if (options?.readOnly === true) {
+      editor.setValue(value)
+    } else if (value !== editor.getValue()) {
+      isQuietRef.current = true
+      editor.executeEdits('', [{ range: editor.getModel().getFullModelRange(), text: value }])
+      editor.pushUndoStop()
+      isQuietRef.current = false
+    }
+  }, [value, options?.readOnly])
 
   // Monaco applies changed options to the mounted editor
   const optionsRef = useRef(options)
@@ -201,9 +251,8 @@ export function Editor({
       ref={textareaRef}
       data-testid="monaco-editor"
       readOnly={options?.readOnly}
-      value={shown}
+      defaultValue={value ?? defaultValue}
       onChange={(event) => {
-        setText(event.target.value)
         onChange?.(event.target.value)
       }}
     />

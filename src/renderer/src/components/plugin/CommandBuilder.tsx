@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useRef, useState, type RefObject } from 'react'
 import { Plus } from 'lucide-react'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -19,8 +19,15 @@ import {
   FieldRowHeader,
   FieldTextInput,
   NumberLimitInputs,
-  type FieldProps
+  rowElementProps,
+  useFieldCallbacks,
+  useFocusedRow,
+  useListWindow,
+  type FieldProps,
+  type RowSizes,
+  type WindowedRowProps
 } from './EditorParts'
+import { VIRTUALIZE_ABOVE } from '../../lib/list-window'
 import { ARG_TYPES } from './param-types'
 import { TypeFields } from './TypeFields'
 
@@ -92,7 +99,12 @@ export function CommandBuilder() {
 
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const isHeaderReadOnly = useIsHeaderReadOnly()
+  const viewportRef = useRef<HTMLDivElement>(null)
   const handleAddCommand = useAddCommand(setExpandedId)
+  // One callback for every card, so an edit leaves the cards it does not touch unrendered
+  const toggleCommand = useCallback((id: string) => {
+    setExpandedId((previous) => (previous === id ? null : id))
+  }, [])
 
   return (
     <fieldset
@@ -113,56 +125,129 @@ export function CommandBuilder() {
         </p>
       )}
 
-      <ScrollArea className="flex-1">
-        <div className="space-y-2 p-4">
-          {commands.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
-              <p>No commands defined</p>
-              <p className="text-sm">Click &quot;Add Command&quot; to create one</p>
-            </div>
-          ) : (
-            commands.map((command) => (
-              <CommandCard
-                key={command.id}
-                command={command}
-                expanded={expandedId === command.id}
-                structNames={structNames}
-                onToggle={() => {
-                  setExpandedId(expandedId === command.id ? null : command.id)
-                }}
-              />
-            ))
-          )}
-        </div>
+      <ScrollArea className="flex-1" viewportRef={viewportRef}>
+        <CommandList
+          commands={commands}
+          expandedId={expandedId}
+          structNames={structNames}
+          onToggle={toggleCommand}
+          viewportRef={viewportRef}
+        />
       </ScrollArea>
     </fieldset>
   )
 }
 
-interface CommandCardProps {
+// A card's height before it is measured: a closed card, and the space `space-y-2` leaves
+const COMMAND_SIZES: RowSizes = { estimate: 58, gap: 8 }
+
+/**
+The command cards; above `VIRTUALIZE_ABOVE` commands only those in view, the open one and the
+one holding focus mount
+*/
+function CommandList({
+  commands,
+  expandedId,
+  structNames,
+  onToggle,
+  viewportRef
+}: Readonly<
+  Pick<CommandCardProps, 'structNames' | 'onToggle'> & {
+    commands: PluginCommand[]
+    expandedId: string | null
+    viewportRef: RefObject<HTMLDivElement | null>
+  }
+>) {
+  const { focusedId, focusRow } = useFocusedRow()
+  const listWindow = useListWindow(commands, viewportRef, [expandedId, focusedId], COMMAND_SIZES)
+  // One element holds the cards in a short and a long list, so a list that grows past the
+  // threshold keeps each card's element, and the focus in it
+  if (commands.length <= VIRTUALIZE_ABOVE) {
+    return (
+      <div className="space-y-2 p-4">
+        {commands.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+            <p>No commands defined</p>
+            <p className="text-sm">Click &quot;Add Command&quot; to create one</p>
+          </div>
+        ) : (
+          commands.map((command) => (
+            <CommandCard
+              key={command.id}
+              command={command}
+              expanded={expandedId === command.id}
+              structNames={structNames}
+              onToggle={onToggle}
+              focusRow={focusRow}
+            />
+          ))
+        )}
+      </div>
+    )
+  }
+  return (
+    <div
+      role="list"
+      aria-label="Commands"
+      className="relative m-4"
+      style={{ height: listWindow.totalSize }}
+    >
+      {listWindow.rows.map(({ index, start }) => {
+        const command = commands[index]
+        return command === undefined ? null : (
+          <CommandCard
+            key={command.id}
+            command={command}
+            expanded={expandedId === command.id}
+            structNames={structNames}
+            onToggle={onToggle}
+            position={index + 1}
+            setSize={commands.length}
+            offset={start}
+            measureRef={listWindow.measureRef}
+            focusRow={focusRow}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+interface CommandCardProps extends WindowedRowProps {
   command: PluginCommand
   expanded: boolean
   structNames: string[]
-  onToggle: () => void
+  // Opens or closes the card with this id
+  onToggle: (id: string) => void
 }
 
-function CommandCard({ command, expanded, structNames, onToggle }: Readonly<CommandCardProps>) {
+const CommandCard = memo(function CommandCard({
+  command,
+  expanded,
+  structNames,
+  onToggle,
+  ...place
+}: Readonly<CommandCardProps>) {
   const removeCommand = usePluginStore((s) => s.removeCommand)
+  const toggle = useCallback(() => {
+    onToggle(command.id)
+  }, [command.id, onToggle])
   const count = command.args.length
   return (
     <ExpandableCard
       name={command.text || command.name}
       summary={`(${String(count)} arg${count === 1 ? '' : 's'})`}
       expanded={expanded}
-      onToggle={onToggle}
+      onToggle={toggle}
       onDelete={() => {
         removeCommand(command.id)
       }}
+      row={rowElementProps(command.id, place)}
     >
       <CommandDetails command={command} structNames={structNames} />
     </ExpandableCard>
   )
-}
+})
 
 function CommandDetails({
   command,
@@ -245,14 +330,11 @@ function CommandArguments({
           {command.args.map((arg) => (
             <ArgumentRow
               key={arg.id}
+              commandId={command.id}
               arg={arg}
               structNames={structNames}
-              onUpdate={(updates) => {
-                updateCommandArg(command.id, arg.id, updates)
-              }}
-              onRemove={() => {
-                removeCommandArg(command.id, arg.id)
-              }}
+              updateCommandArg={updateCommandArg}
+              removeCommandArg={removeCommandArg}
             />
           ))}
         </div>
@@ -262,13 +344,26 @@ function CommandArguments({
 }
 
 interface ArgumentRowProps {
+  commandId: string
   arg: PluginParameter
   structNames: string[]
-  onUpdate: (updates: Partial<PluginParameter>) => void
-  onRemove: () => void
+  updateCommandArg: (commandId: string, argId: string, arg: Partial<PluginParameter>) => void
+  removeCommandArg: (commandId: string, argId: string) => void
 }
 
-function ArgumentRow({ arg, structNames, onUpdate, onRemove }: Readonly<ArgumentRowProps>) {
+const ArgumentRow = memo(function ArgumentRow({
+  commandId,
+  arg,
+  structNames,
+  updateCommandArg,
+  removeCommandArg
+}: Readonly<ArgumentRowProps>) {
+  const { onUpdate, onRemove } = useFieldCallbacks(
+    commandId,
+    arg.id,
+    updateCommandArg,
+    removeCommandArg
+  )
   const [expanded, setExpanded] = useState(false)
 
   return (
@@ -288,7 +383,7 @@ function ArgumentRow({ arg, structNames, onUpdate, onRemove }: Readonly<Argument
       {expanded && <ArgumentDetails param={arg} structNames={structNames} onUpdate={onUpdate} />}
     </div>
   )
-}
+})
 
 function ArgumentDetails({
   param,

@@ -7,7 +7,7 @@ import {
   generateRawMode,
   validatePlugin,
   generateHeaderOnly,
-  scriptParseError
+  sourceParseError
 } from '../../src/renderer/src/lib/generator/index'
 import { IDENTIFIER_NAME, isIdentifierName } from '../../src/renderer/src/lib/generator/naming'
 import { GENERATOR_ENTRIES } from '../golden/corpus/generator'
@@ -771,7 +771,7 @@ describe('non-ASCII parameter names', () => {
       .toArray()
 
     expect(constants).toStrictEqual(['速度', 'pair', '高さ'])
-    expect(scriptParseError(output)).toBeUndefined()
+    expect(sourceParseError(output)).toBeUndefined()
     expect(entry && validatePlugin(entry.def).errors).toStrictEqual([])
   })
 

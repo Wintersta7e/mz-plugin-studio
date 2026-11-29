@@ -12,6 +12,7 @@ import {
   type Browser,
   type BrowserType,
   type ElectronApplication,
+  type Locator,
   type Page
 } from '@playwright/test'
 import type {
@@ -563,34 +564,59 @@ export async function newPlugin(page: Page): Promise<void> {
 }
 
 /**
-Waits until the code preview fades exactly those of `names` its rendered lines show, in order:
-`names` are the names its code declares once and never reads. The editor's language worker fades
-them about a second after the first paint, and a fade it computed for an earlier text of the
-preview lands on the same offsets of the new text (another name, part of one, or a comment) until
-its next check: each frame before is stable for a while but not final. The editor renders only the
-lines in its view, and a smaller window shows fewer: a name below the view has no fade to wait for.
+Waits until the code preview's rendered lines show each of `names`: the preview's text has then
+caught up with the last edit, which reaches it after the edit is generated. The editor renders
+only the lines in its view, so each name must sit in that view.
 */
-export async function previewFadesOnly(page: Page, ...names: string[]): Promise<void> {
+export async function previewShows(page: Page, ...names: string[]): Promise<void> {
   const preview = page.getByTestId('code-preview')
   await expect
     .poll(async () => {
-      // One read, so the lines and the fades come from the same frame
-      const { lines, fades } = await preview.evaluate((element) => ({
-        lines: [...element.querySelectorAll('.view-line')].map((line) => line.textContent),
-        fades: [...element.querySelectorAll('.squiggly-inline-unnecessary')].map(
-          (fade) => fade.textContent
-        )
-      }))
-      const shown = names.filter((name) =>
-        lines.some((line) => new RegExp(String.raw`\b${name}\b`).test(line))
+      const lines = await preview.evaluate((element) =>
+        [...element.querySelectorAll('.view-line')].map((line) => line.textContent)
       )
-      // A wait with no name in view would wait on nothing
-      if (shown.length === 0) return `none of ${names.join(', ')} in view`
-      return fades.join(', ') === shown.join(', ')
-        ? 'settled'
-        : `faded [${fades.join(', ')}] while [${shown.join(', ')}] are in view`
+      const missing = names.filter((name) =>
+        lines.every((line) => !new RegExp(String.raw`\b${name}\b`).test(line))
+      )
+      return missing.length === 0 ? 'shown' : `[${missing.join(', ')}] not in view`
     })
-    .toBe('settled')
+    .toBe('shown')
+}
+
+/**
+Opens the Code tab and types `text` into its editor; returns that editor
+*/
+export async function typeInCodeTab(page: Page, text: string): Promise<Locator> {
+  await page.getByTestId('editor-tab-code').click()
+  const editor = page.getByRole('tabpanel').locator('.monaco-editor')
+  await editor.click()
+  await page.keyboard.type(text)
+  return editor
+}
+
+// The labels the code editor starts its JavaScript and TypeScript language worker under
+const LANGUAGE_WORKER_LABELS = new Set(['typescript', 'javascript'])
+
+/**
+The code editor's language workers the page runs, and an assertion message that names every
+worker of the page as of `when`. The editor names each worker after the label it asks a worker for.
+*/
+export async function languageWorkers(
+  page: Page,
+  when: string
+): Promise<{ names: string[]; message: string }> {
+  const all = await Promise.all(
+    page.workers().map(async (worker) =>
+      worker.evaluate(() => {
+        const name: unknown = Reflect.get(globalThis, 'name')
+        return typeof name === 'string' ? name : ''
+      })
+    )
+  )
+  return {
+    names: all.filter((name) => LANGUAGE_WORKER_LABELS.has(name)),
+    message: `language workers ${when}; workers [${all.join(', ')}]`
+  }
 }
 
 /**

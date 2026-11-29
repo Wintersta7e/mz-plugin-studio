@@ -6,9 +6,10 @@ import {
   generatePlugin,
   generateRawMode,
   hasMainBlock,
-  scriptParseError
+  sourceParseError
 } from './generator'
 import { escapeJSDoubleQuote, escapeJSString } from './generator/escape'
+import { parseScript, type Program } from './generator/parse'
 
 export type OutputRefusal =
   | 'source-missing'
@@ -17,8 +18,27 @@ export type OutputRefusal =
   | 'invalid-output'
   | 'duplicate-struct'
 
+/**
+The code a save writes with why it does not parse as a classic script (null when it does), or
+why raw mode cannot save it.
+*/
 export type PluginOutput =
-  { ok: true; code: string } | { ok: false; refusal: OutputRefusal; message: string }
+  | { ok: true; code: string; parseError: string | null }
+  | { ok: false; refusal: OutputRefusal; message: string }
+
+/**
+The syntax tree of `code` as MZ loads it, a classic script, or why it does not parse.
+*/
+function parseOutput(
+  code: string
+): { program: Program; error: null } | { program: null; error: string } {
+  try {
+    return { program: parseScript(code), error: null }
+  } catch (error) {
+    if (error instanceof SyntaxError) return { program: null, error: error.message }
+    throw error
+  }
+}
 
 /**
 Loaded from a file, as opposed to created in the app.
@@ -90,7 +110,11 @@ export function generatePluginOutput(
   isRaw: boolean,
   baseline: PluginBaseline | null
 ): PluginOutput {
-  if (!isRaw) return { ok: true, code: generatePlugin(plugin) }
+  if (!isRaw) {
+    const code = generatePlugin(plugin)
+    const parsed = parseOutput(code)
+    return { ok: true, code, parseError: parsed.error }
+  }
   const source = loadedSource(plugin, baseline)
   if (source === null) {
     return {
@@ -131,17 +155,17 @@ export function generatePluginOutput(
       message: `Not saved: ${saveFileName(plugin)} is not valid JavaScript (${error.parseError}), so raw mode cannot place added parameters, commands or structs in it. Undo those additions, or turn raw mode off to save regenerated code.`
     }
   }
+  // The file written back unchanged: raw mode's own read of it says whether it parses
+  if (code === rawSource) return { ok: true, code, parseError: sourceParseError(code) ?? null }
+  const parsed = parseOutput(code)
   // A plugin that does not parse stops the game loading it; a file that did not parse before is
   // still written as edited
-  if (code !== rawSource) {
-    const problem = scriptParseError(code)
-    if (problem !== undefined && scriptParseError(rawSource) === undefined) {
-      return {
-        ok: false,
-        refusal: 'invalid-output',
-        message: `Not saved: the code raw mode built for ${saveFileName(plugin)} is not valid JavaScript (${problem}), so the game could not load it. Undo the last edits, or turn raw mode off to save regenerated code.`
-      }
+  if (parsed.error !== null && sourceParseError(rawSource) === undefined) {
+    return {
+      ok: false,
+      refusal: 'invalid-output',
+      message: `Not saved: the code raw mode built for ${saveFileName(plugin)} is not valid JavaScript (${parsed.error}), so the game could not load it. Undo the last edits, or turn raw mode off to save regenerated code.`
     }
   }
-  return { ok: true, code }
+  return { ok: true, code, parseError: parsed.error }
 }

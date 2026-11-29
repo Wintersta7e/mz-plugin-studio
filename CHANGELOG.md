@@ -6,6 +6,9 @@
 
 - Saved app state (open plugins, settings, layout) is written shortly after your edits pause instead of on every change, so typing in large plugins stays fast. A crash of the app can lose up to the last 2 seconds of edits; files on disk are never affected.
 - Each open plugin tab keeps its own undo history, and switching tabs no longer clears it: undo and redo step through the edits of the tab you are working in, and edits in one tab never enter another tab's history. When the tabs together hold a long history, the oldest steps of the tab edited least recently are dropped first. Reloading a tab from its file on disk is its own undo step, so one undo brings back the tab as it was before the reload.
+- Long parameter lists, more than 50 parameters, open and scroll faster: the editor builds only the parameters in view and a few around them. In such a list, dragging a parameter no longer animates the other rows into their new places.
+- The code preview and the compare view no longer underline errors, fade unused names or show hovers; they still highlight the code, and the raw-mode refusal notice still shows. The Code tab checks your code as before. Until you open the Code tab, the app no longer runs the code checker in the background, so it uses less memory.
+- For very large imported plugins, files of more than 200,000 characters, the code preview, its warnings and the raw-mode refusal notice update a moment after typing stops instead of on every key, so typing stays fast. Saving and copying the code still use your latest edit.
 
 ### Fixed
 

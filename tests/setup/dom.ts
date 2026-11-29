@@ -14,6 +14,7 @@ vi.mock<Record<'default' | 'Editor' | 'DiffEditor', unknown>>(
 )
 // The editor hosts import the bundled editor's setup; the stub above stands in for the editor
 vi.mock(import('../../src/renderer/src/lib/monaco-setup'), () => ({}))
+vi.mock(import('../../src/renderer/src/lib/monaco-typescript'), () => ({}))
 
 // jsdom has no ResizeObserver and lays nothing out, so these never fire; Radix ScrollArea
 // observes its viewport on mount.

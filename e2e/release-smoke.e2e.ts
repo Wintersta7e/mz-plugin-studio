@@ -14,10 +14,13 @@ import {
   flushSavedState,
   isList,
   isRecord,
+  languageWorkers,
   newPlugin,
+  previewShows,
   projectTitle,
   readArtifacts,
   test,
+  typeInCodeTab,
   type Cdp
 } from './fixtures/app'
 
@@ -564,10 +567,11 @@ test('release build checks code offline in the bundled editor', async ({ release
   const policy = await recordViolations(cdp, targets)
   await reloadWindow(page)
   await newPlugin(page)
-  await page.getByTestId('editor-tab-code').click()
-  const editor = page.getByRole('tabpanel').locator('.monaco-editor')
-  await editor.click()
-  await page.keyboard.type('const x = {;')
+  // The preview alone starts no language worker
+  await previewShows(page, 'PLUGIN_NAME')
+  const previewOnly = await languageWorkers(page, 'with the preview shown')
+  expect.soft(previewOnly.names, previewOnly.message).toEqual([])
+  const editor = await typeInCodeTab(page, 'const x = {;')
   // Every leg is read, so one failing run shows them all
   await expect.soft(editor.locator('.squiggly-error').first()).toBeVisible({ timeout: 10_000 })
   await expect.soft.poll(() => page.workers().length).toBe(2)

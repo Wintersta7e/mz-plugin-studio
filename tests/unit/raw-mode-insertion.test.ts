@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest'
 import { Script, createContext } from 'node:vm'
 import { PluginParser } from '../../src/main/services/plugin-parser'
+import { sourceParseError } from '../../src/renderer/src/lib/generator'
 import { generatePluginOutput, type PluginOutput } from '../../src/renderer/src/lib/plugin-output'
 import {
   createEmptyParameter,
@@ -221,7 +222,11 @@ describe('raw mode refuses what it cannot place or would not load', () => {
   it('still saves an unedited or header-only edit of such a file', () => {
     const opened = open(unparsable)
 
-    expect(output(opened, opened)).toStrictEqual({ ok: true, code: unparsable })
+    expect(output(opened, opened)).toStrictEqual({
+      ok: true,
+      code: unparsable,
+      parseError: sourceParseError(unparsable)
+    })
 
     const described = { ...opened, meta: { ...opened.meta, description: 'Edited description' } }
     const out = output(described, opened)

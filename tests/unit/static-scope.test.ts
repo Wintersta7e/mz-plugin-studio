@@ -69,7 +69,7 @@ const PROGRAM_OVERLAPS: { glob: string; programs: string[] }[] = [
   { glob: 'src/renderer/src/stores/{persist,toast-store}.ts', programs: ['web', 'test', 'e2e'] },
   { glob: 'src/renderer/src/lib/generator/**', programs: ['web', 'test', 'e2e'] },
   {
-    glob: 'src/renderer/src/lib/{export-formats,param-io,plugin-output}.ts',
+    glob: 'src/renderer/src/lib/{export-formats,list-window,param-io,plugin-output}.ts',
     programs: ['web', 'test', 'e2e']
   },
   { glob: 'src/renderer/src/types/plugin.ts', programs: ['web', 'test', 'e2e'] },

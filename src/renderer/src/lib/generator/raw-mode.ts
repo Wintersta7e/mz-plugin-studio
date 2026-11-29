@@ -153,9 +153,9 @@ interface Placement {
   */
   iifeStart: number | undefined
   /**
-  The body of the IIFE added code goes into; undefined for the script's top level
+  The end of the body of the IIFE added code goes into; undefined for the script's top level
   */
-  body: BlockStatement | undefined
+  bodyEnd: number | undefined
   /**
   The variable the file reads its parameters into, and the end of its declaration
   */
@@ -239,18 +239,6 @@ function findParameters(
 }
 
 /**
-The script's syntax tree; a syntax error is raised as a RawModeParseError.
-*/
-function parseRawSource(source: string): Program {
-  try {
-    return parseScript(source)
-  } catch (error) {
-    if (error instanceof SyntaxError) throw new RawModeParseError(error.message)
-    throw error
-  }
-}
-
-/**
 The index from which the file's own `PLUGIN_NAME` holds its value in the owner's scope: the end
 of its declaration there, else the owner's body when the owner takes it as a parameter or an
 earlier top-level statement declares it.
@@ -290,8 +278,7 @@ function addedCodeStart(
 /**
 Where added code goes: the parameters variable's scope, else the first IIFE, else the top level.
 */
-function placementOf(source: string): Placement {
-  const program = parseRawSource(source)
+function readPlacement(source: string, program: Program): Placement {
   const statements = program.body
   const units = statements.map((statement) => ({ statement, fn: calledFunction(statement) }))
   const firstCall = units.find((unit): unit is CallUnit => unit.fn !== undefined)
@@ -304,12 +291,77 @@ function placementOf(source: string): Placement {
   collectNames(program, names)
   return {
     iifeStart: firstCall?.statement.start,
-    body: owner?.fn.body,
+    bodyEnd: owner?.fn.body.end,
     parameters: site?.variable,
     start: addedCodeStart(source, scope, owner, own),
     pluginNameFrom: pluginNameStart(statements, own, owner),
     names
   }
+}
+
+/**
+What a source's syntax tree gives raw mode: where added code goes, or why the source does not
+parse. It keeps no syntax tree node.
+*/
+type SourceOutcome =
+  | {
+      readonly ok: true
+      readonly placement: Readonly<Omit<Placement, 'names'>> & {
+        readonly names: ReadonlySet<string>
+      }
+    }
+  | { readonly ok: false; readonly error: string }
+
+// Each key of a raw mode edit regenerates the plugin from an unchanged source; a few entries
+// cover the plugins open at once
+const SOURCE_OUTCOMES_MAX = 4
+const sourceOutcomes = new Map<string, SourceOutcome>()
+
+/**
+`source` parsed and read.
+*/
+function readOutcome(source: string): SourceOutcome {
+  let program: Program
+  try {
+    program = parseScript(source)
+  } catch (error) {
+    if (error instanceof SyntaxError) return { ok: false, error: error.message }
+    throw error
+  }
+  return { ok: true, placement: readPlacement(source, program) }
+}
+
+/**
+The outcome of parsing `source`, parsed only when the last sources parsed do not include it.
+*/
+function sourceOutcome(source: string): SourceOutcome {
+  const known = sourceOutcomes.get(source)
+  if (known !== undefined) return known
+  const outcome = readOutcome(source)
+  if (sourceOutcomes.size >= SOURCE_OUTCOMES_MAX) {
+    const [oldest] = sourceOutcomes.keys()
+    if (oldest !== undefined) sourceOutcomes.delete(oldest)
+  }
+  sourceOutcomes.set(source, outcome)
+  return outcome
+}
+
+/**
+Why `source` does not parse as a classic script, or undefined when it does.
+*/
+export function sourceParseError(source: string): string | undefined {
+  const outcome = sourceOutcome(source)
+  return outcome.ok ? undefined : outcome.error
+}
+
+/**
+Where added code goes in `source`: a placement of this generation's own, whose names it may add
+to; a syntax error is raised as a RawModeParseError.
+*/
+function placementOf(source: string): Placement {
+  const outcome = sourceOutcome(source)
+  if (!outcome.ok) throw new RawModeParseError(outcome.error)
+  return { ...outcome.placement, names: new Set(outcome.placement.names) }
 }
 
 /**
@@ -460,7 +512,7 @@ Added lines as code: at the script top level a block keeps added names out of th
 plugin shares.
 */
 function scopedLines(place: Placement, lines: readonly string[]): string {
-  return place.body === undefined ? `{\n${lines.join('\n')}\n}` : lines.join('\n')
+  return place.bodyEnd === undefined ? `{\n${lines.join('\n')}\n}` : lines.join('\n')
 }
 
 /**
@@ -486,7 +538,7 @@ function parameterEdits(
     const { name, line } = pluginNameAt(added, place, at)
     if (line !== undefined) {
       lines.push(line)
-      added.isNameInBody = place.body !== undefined
+      added.isNameInBody = place.bodyEnd !== undefined
     }
     variable = freeName(place, 'params')
     lines.push(`    const ${variable} = PluginManager.parameters(${name});`)
@@ -506,8 +558,8 @@ The start of the line closing the IIFE body, or its closing brace when code shar
 the end of the file at the top level.
 */
 function bodyCloseAt(source: string, place: Placement): number {
-  if (place.body === undefined) return source.length
-  const close = place.body.end - 1
+  if (place.bodyEnd === undefined) return source.length
+  const close = place.bodyEnd - 1
   const lineStart = source.lastIndexOf('\n', close) + 1
   return /^[ \t]*$/.test(source.slice(lineStart, close)) ? lineStart : close
 }
@@ -542,7 +594,9 @@ function commandEdits(
       start: at,
       end: at,
       text:
-        place.body === undefined ? `\n${scopedLines(place, lines)}\n` : `\n${lines.join('\n')}\n\n`
+        place.bodyEnd === undefined
+          ? `\n${scopedLines(place, lines)}\n`
+          : `\n${lines.join('\n')}\n\n`
     }
   ]
 }

@@ -1,5 +1,6 @@
-import { useId, useState } from 'react'
+import { memo, useCallback, useId, useRef, useState, type RefObject } from 'react'
 import { Plus } from 'lucide-react'
+import { useShallow } from 'zustand/react/shallow'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { GroupLabel, Label } from '../ui/label'
@@ -19,8 +20,15 @@ import {
   FieldRowHeader,
   FieldTextInput,
   NumberLimitInputs,
-  type FieldProps
+  rowElementProps,
+  useFieldCallbacks,
+  useFocusedRow,
+  useListWindow,
+  type FieldProps,
+  type RowSizes,
+  type WindowedRowProps
 } from './EditorParts'
+import { VIRTUALIZE_ABOVE } from '../../lib/list-window'
 import { GAME_DATA_TYPES } from './param-types'
 import { TypeFields } from './TypeFields'
 
@@ -44,10 +52,14 @@ const PARAM_TYPES: { value: ParamType; label: string }[] = [
 
 export function StructBuilder() {
   const structs = usePluginStore((s) => s.plugin.structs)
+  // Compared item by item: an edit inside a struct keeps the same array while no name changes,
+  // so the field rows it reaches stay unrendered
+  const structNames = usePluginStore(useShallow((s) => s.plugin.structs.map(({ name }) => name)))
   const addStruct = usePluginStore((s) => s.addStruct)
 
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const isHeaderReadOnly = useIsHeaderReadOnly()
+  const viewportRef = useRef<HTMLDivElement>(null)
 
   const handleAddStruct = () => {
     const struct = createEmptyStruct(structs.map((s) => s.name))
@@ -74,7 +86,7 @@ export function StructBuilder() {
         </p>
       )}
 
-      <ScrollArea className="flex-1">
+      <ScrollArea className="flex-1" viewportRef={viewportRef}>
         <div className="space-y-2 p-4">
           {structs.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
@@ -90,7 +102,8 @@ export function StructBuilder() {
                 onToggle={() => {
                   setExpandedId(expandedId === struct.id ? null : struct.id)
                 }}
-                allStructs={structs}
+                structNames={structNames}
+                viewportRef={viewportRef}
               />
             ))
           )}
@@ -104,10 +117,19 @@ interface StructCardProps {
   struct: PluginStruct
   expanded: boolean
   onToggle: () => void
-  allStructs: PluginStruct[]
+  // The names of every struct of the plugin, for a field's struct type
+  structNames: string[]
+  // The viewport the struct list scrolls in, which a long field list reads
+  viewportRef: RefObject<HTMLDivElement | null>
 }
 
-function StructCard({ struct, expanded, onToggle, allStructs }: Readonly<StructCardProps>) {
+function StructCard({
+  struct,
+  expanded,
+  onToggle,
+  structNames,
+  viewportRef
+}: Readonly<StructCardProps>) {
   const removeStruct = usePluginStore((s) => s.removeStruct)
   const count = struct.parameters.length
   return (
@@ -120,19 +142,18 @@ function StructCard({ struct, expanded, onToggle, allStructs }: Readonly<StructC
         removeStruct(struct.id)
       }}
     >
-      <StructDetails struct={struct} allStructs={allStructs} />
+      <StructDetails struct={struct} structNames={structNames} viewportRef={viewportRef} />
     </ExpandableCard>
   )
 }
 
 function StructDetails({
   struct,
-  allStructs
-}: Readonly<Pick<StructCardProps, 'struct' | 'allStructs'>>) {
+  structNames,
+  viewportRef
+}: Readonly<Pick<StructCardProps, 'struct' | 'structNames' | 'viewportRef'>>) {
   const updateStruct = usePluginStore((s) => s.updateStruct)
   const addStructParam = usePluginStore((s) => s.addStructParam)
-  const updateStructParam = usePluginStore((s) => s.updateStructParam)
-  const removeStructParam = usePluginStore((s) => s.removeStructParam)
   const nameId = useId()
   return (
     <div className="border-t border-border p-4 space-y-4">
@@ -164,64 +185,156 @@ function StructDetails({
           </Button>
         </div>
 
-        {struct.parameters.length === 0 ? (
-          <p className="text-sm text-muted-foreground py-2">No fields defined</p>
-        ) : (
-          <div className="space-y-2">
-            {struct.parameters.map((param) => (
-              <StructParamRow
-                key={param.id}
-                param={param}
-                onUpdate={(updates) => {
-                  updateStructParam(struct.id, param.id, updates)
-                }}
-                onRemove={() => {
-                  removeStructParam(struct.id, param.id)
-                }}
-                allStructs={allStructs}
-              />
-            ))}
-          </div>
-        )}
+        <FieldList struct={struct} structNames={structNames} viewportRef={viewportRef} />
       </div>
     </div>
   )
 }
 
-interface StructParamRowProps {
-  param: PluginParameter
-  onUpdate: (updates: Partial<PluginParameter>) => void
-  onRemove: () => void
-  allStructs: PluginStruct[]
+// A field row's height before it is measured: a closed row, and the space `space-y-2` leaves
+const FIELD_SIZES: RowSizes = { estimate: 50, gap: 8 }
+
+/**
+The fields open in a struct, newest last. A set the list holds rather than each row, so a row
+that leaves a long list's window and comes back is still open
+*/
+function useOpenFields() {
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set())
+  const toggleField = useCallback((id: string) => {
+    setOpenIds((previous) => {
+      const next = new Set(previous)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }, [])
+  return { openIds, toggleField }
 }
 
-function StructParamRow({ param, onUpdate, onRemove, allStructs }: Readonly<StructParamRowProps>) {
-  const [expanded, setExpanded] = useState(false)
+/**
+A struct's field rows; above `VIRTUALIZE_ABOVE` fields only those in view, the most recently
+opened ones and the one holding focus mount
+*/
+function FieldList({
+  struct,
+  structNames,
+  viewportRef
+}: Readonly<Pick<StructCardProps, 'struct' | 'structNames' | 'viewportRef'>>) {
+  const updateStructParam = usePluginStore((s) => s.updateStructParam)
+  const removeStructParam = usePluginStore((s) => s.removeStructParam)
+  const { openIds, toggleField } = useOpenFields()
+  const { focusedId, focusRow } = useFocusedRow()
+  const listRef = useRef<HTMLDivElement>(null)
+  const fields = struct.parameters
+  const listWindow = useListWindow(
+    fields,
+    viewportRef,
+    [focusedId, ...[...openIds].toReversed()],
+    FIELD_SIZES,
+    listRef
+  )
+  if (fields.length === 0) {
+    return <p className="text-sm text-muted-foreground py-2">No fields defined</p>
+  }
+  const rowProps = (param: PluginParameter): StructParamRowProps => ({
+    structId: struct.id,
+    param,
+    structNames,
+    isExpanded: openIds.has(param.id),
+    toggleField,
+    updateStructParam,
+    removeStructParam,
+    focusRow
+  })
+  if (fields.length <= VIRTUALIZE_ABOVE) {
+    return (
+      <div className="space-y-2">
+        {fields.map((param) => (
+          <StructParamRow key={param.id} {...rowProps(param)} />
+        ))}
+      </div>
+    )
+  }
+  return (
+    <div
+      ref={listRef}
+      role="list"
+      aria-label="Fields"
+      className="relative"
+      style={{ height: listWindow.totalSize }}
+    >
+      {listWindow.rows.map(({ index, start }) => {
+        const param = fields[index]
+        return param === undefined ? null : (
+          <StructParamRow
+            key={param.id}
+            {...rowProps(param)}
+            position={index + 1}
+            setSize={fields.length}
+            offset={start}
+            measureRef={listWindow.measureRef}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+interface StructParamRowProps extends WindowedRowProps, Pick<StructCardProps, 'structNames'> {
+  structId: string
+  param: PluginParameter
+  isExpanded: boolean
+  // Opens or closes the field row with this id
+  toggleField: (id: string) => void
+  updateStructParam: (structId: string, paramId: string, param: Partial<PluginParameter>) => void
+  removeStructParam: (structId: string, paramId: string) => void
+}
+
+const StructParamRow = memo(function StructParamRow({
+  structId,
+  param,
+  structNames,
+  isExpanded,
+  toggleField,
+  updateStructParam,
+  removeStructParam,
+  ...place
+}: Readonly<StructParamRowProps>) {
+  const { onUpdate, onRemove } = useFieldCallbacks(
+    structId,
+    param.id,
+    updateStructParam,
+    removeStructParam
+  )
 
   return (
-    <div className="rounded border border-border bg-background p-2">
+    <div
+      className="rounded border border-border bg-background p-2"
+      {...rowElementProps(param.id, place)}
+    >
       <FieldRowHeader
         param={param}
         onUpdate={onUpdate}
         types={PARAM_TYPES}
         namePlaceholder="fieldName"
-        expanded={expanded}
+        expanded={isExpanded}
         onToggle={() => {
-          setExpanded(!expanded)
+          toggleField(param.id)
         }}
         onRemove={onRemove}
       />
 
-      {expanded && <StructParamDetails param={param} onUpdate={onUpdate} allStructs={allStructs} />}
+      {isExpanded && (
+        <StructParamDetails param={param} onUpdate={onUpdate} structNames={structNames} />
+      )}
     </div>
   )
-}
+})
 
 function StructParamDetails({
   param,
   onUpdate,
-  allStructs
-}: FieldProps & Readonly<Pick<StructParamRowProps, 'allStructs'>>) {
+  structNames
+}: FieldProps & Readonly<Pick<StructParamRowProps, 'structNames'>>) {
   const defaultId = useId()
   return (
     <div className="mt-2 space-y-3 pl-8">
@@ -258,12 +371,7 @@ function StructParamDetails({
         </div>
       )}
 
-      <TypeFields
-        param={param}
-        onUpdate={onUpdate}
-        structNames={allStructs.map((s) => s.name)}
-        compact
-      />
+      <TypeFields param={param} onUpdate={onUpdate} structNames={structNames} compact />
 
       {/* File directory */}
       {param.type === 'file' && (
