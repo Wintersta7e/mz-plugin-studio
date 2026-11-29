@@ -7,7 +7,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FullConfig, FullResult, Suite, TestCase } from '@playwright/test/reporter'
-import { isRunning, killTree, liveProcesses, type RunFile } from '../../e2e/fixtures/teardown'
+import {
+  isRunning,
+  killTree,
+  liveProcesses,
+  lockHolders,
+  type RunFile
+} from '../../e2e/fixtures/teardown'
 import EndToEndReporter from '../../e2e/reporter'
 import { REUSE_FLAG } from '../../scripts/e2e-prepare.mjs'
 import {
@@ -664,6 +670,70 @@ describe('e2e harness: teardown', () => {
     process.stdout.write(`Win32_Process queries in e2e: ${String(queries)}\n`)
 
     expect(queries).toBe(1)
+  })
+})
+
+// A restart manager query that cannot run
+const failingQuery: RunFile = (_file, _args, done) => {
+  done(new Error('the query failed'), '')
+}
+
+describe('e2e harness: file holders', () => {
+  it('asks the restart manager for the holders of the files it is given, and only on Windows', async () => {
+    expect.hasAssertions()
+
+    const asked: { command: string; environment: Readonly<Record<string, string>> | undefined }[] =
+      []
+    const answering =
+      (stdout: string): RunFile =>
+      (file, args, done, environment) => {
+        asked.push({ command: [file, ...args].join(' '), environment })
+        done(undefined, stdout)
+      }
+    const files = ['C:\\run\\a b.log', 'C:\\run\\ü.ldb']
+    const one = JSON.stringify({ pid: 7, name: 'Holder', type: 'RmConsole' })
+    // The query gives null for a name it may not read
+    const many = '[{"pid":4,"name":null,"type":"RmUnknownApp"},{"pid":"not a number"}]'
+    const read = await Promise.all([
+      lockHolders(files, { platform: 'win32', execFile: answering(one) }),
+      lockHolders(files, { platform: 'win32', execFile: answering(many) }),
+      lockHolders(files, { platform: 'win32', execFile: answering('[]') }),
+      lockHolders([], { platform: 'win32', execFile: answering(one) }),
+      lockHolders(files, { platform: 'linux', execFile: answering(one) })
+    ])
+
+    await expect(lockHolders(files, { platform: 'win32', execFile: failingQuery })).rejects.toThrow(
+      'the query failed'
+    )
+    expect({
+      read,
+      queries: asked.map(({ command, environment }) => {
+        const encoded = command.split(' ').at(-1) ?? ''
+        const script = Buffer.from(encoded, 'base64').toString('utf16le')
+        return {
+          isEncoded: command.startsWith('powershell -NoProfile -NonInteractive -EncodedCommand '),
+          isRestartManager: script.includes('rstrtmgr.dll'),
+          namesNoFile: files.every((file) => !script.includes(file) && !command.includes(file)),
+          isProcessQuery: script.includes('Win32_Process'),
+          environment
+        }
+      })
+    }).toStrictEqual({
+      read: [
+        [{ pid: 7, name: 'Holder', type: 'RmConsole' }],
+        [{ pid: 4, name: '', type: 'RmUnknownApp' }],
+        [],
+        [],
+        []
+      ],
+      queries: Array.from({ length: 3 }, () => ({
+        isEncoded: true,
+        isRestartManager: true,
+        namesNoFile: true,
+        isProcessQuery: false,
+        environment: { MZ_LOCKED_FILES: JSON.stringify(files) }
+      }))
+    })
   })
 })
 
