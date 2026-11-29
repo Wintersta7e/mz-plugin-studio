@@ -2,7 +2,7 @@
 // the result still compiles.
 import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
-import { generateRawMode, scriptParseError } from '../../src/renderer/src/lib/generator/index'
+import { generateRawMode, sourceParseError } from '../../src/renderer/src/lib/generator/index'
 import { generatePluginOutput } from '../../src/renderer/src/lib/plugin-output'
 import { PluginParser } from '../../src/main/services/plugin-parser'
 import { extractOverrides, stripCommentsAndStrings } from '../../src/shared/override-extractor'
@@ -134,7 +134,11 @@ describe('raw mode on hand-written plugins', () => {
       ''
     ].join('\n')
 
-    expect(generatePluginOutput(edited, true, baseline)).toStrictEqual({ ok: true, code })
+    expect(generatePluginOutput(edited, true, baseline)).toStrictEqual({
+      ok: true,
+      code,
+      parseError: null
+    })
   })
 
   it('refuses to place an added parameter in a file that does not parse', () => {
@@ -160,8 +164,8 @@ describe('raw mode on hand-written plugins', () => {
   })
 
   it('reads a parse error only from code that does not parse', () => {
-    expect(scriptParseError('var a = 1;')).toBeUndefined()
-    expect(scriptParseError('var a = ;')).toBe('Unexpected token (1:8)')
+    expect(sourceParseError('var a = 1;')).toBeUndefined()
+    expect(sourceParseError('var a = ;')).toBe('Unexpected token (1:8)')
   })
 })
 
@@ -220,7 +224,11 @@ describe('raw mode beside loop labels', () => {
       ''
     ].join('\n')
 
-    expect(generatePluginOutput(edited, true, baseline)).toStrictEqual({ ok: true, code })
+    expect(generatePluginOutput(edited, true, baseline)).toStrictEqual({
+      ok: true,
+      code,
+      parseError: null
+    })
   })
 })
 

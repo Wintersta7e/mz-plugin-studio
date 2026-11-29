@@ -322,7 +322,8 @@ describe('loading the state v1.6.0 saved: raw mode and restarts', () => {
     expect(isRawMode(tab, again.ui.getState().rawModeByPluginId[tab.id])).toBe(true)
     expect(generatePluginOutput(tab, true, baseline)).toStrictEqual({
       ok: true,
-      code: text
+      code: text,
+      parseError: null
     })
   })
 })

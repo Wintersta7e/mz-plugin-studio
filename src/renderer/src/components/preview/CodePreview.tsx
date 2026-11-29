@@ -84,7 +84,8 @@ function usePreviewOutput(deferredPlugin: PluginDefinition): PluginOutput {
       log.error('Code generation error:', error)
       return {
         ok: true,
-        code: `// Code generation error: ${error instanceof Error ? error.message : String(error)}`
+        code: `// Code generation error: ${error instanceof Error ? error.message : String(error)}`,
+        parseError: null
       }
     }
   }, [deferredPlugin, isDeferredRawMode, deferredBaseline])

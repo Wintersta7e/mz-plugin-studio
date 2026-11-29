@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { generatePlugin, generateRawMode } from '../../src/renderer/src/lib/generator'
+import {
+  generatePlugin,
+  generateRawMode,
+  sourceParseError
+} from '../../src/renderer/src/lib/generator'
 import {
   fileNameMismatch,
   generatePluginOutput,
@@ -72,11 +76,13 @@ describe(generatePluginOutput, () => {
 
     expect(generatePluginOutput(plugin, false, baseline)).toStrictEqual({
       ok: true,
-      code: generatePlugin(plugin)
+      code: generatePlugin(plugin),
+      parseError: sourceParseError(generatePlugin(plugin)) ?? null
     })
     expect(generatePluginOutput(plugin, true, baseline)).toStrictEqual({
       ok: true,
-      code: generateRawMode(plugin, baseline)
+      code: generateRawMode(plugin, baseline),
+      parseError: null
     })
   })
 
