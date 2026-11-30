@@ -1,3 +1,4 @@
+import path from 'node:path'
 import type { Dialog } from 'electron'
 import log from 'electron-log/main'
 import { ProjectParser } from '../services/project-parser'
@@ -23,7 +24,8 @@ function refuse(channel: string, projectPath: string, reason: string): never {
 /**
 Whether the folder was chosen in the folder dialog or confirmed opening. A network folder that
 was not is refused here, before anything looks it up: on Windows looking up a network path
-sends the user's credentials to its host, so only the folder dialog may lead there.
+sends the user's credentials to its host, so only the folder dialog may lead there. Takes the
+path as requested: resolving it on posix folds a leading `//host` into a local-looking path.
 */
 async function hasGrant(channel: string, projectPath: string): Promise<boolean> {
   const isGranted = await isProjectRootGranted(projectPath)
@@ -33,23 +35,24 @@ async function hasGrant(channel: string, projectPath: string): Promise<boolean> 
   return isGranted
 }
 
-async function runProjectValidate(path: string): Promise<ProjectValidation> {
-  assertSafeProjectPath(path)
-  await hasGrant('project:validate', path)
-  log.debug(`[project:validate] ${path}`)
-  return ProjectParser.validateProject(path)
+async function runProjectValidate(projectPath: string): Promise<ProjectValidation> {
+  assertSafeProjectPath(projectPath)
+  const root = path.resolve(projectPath)
+  await hasGrant('project:validate', projectPath)
+  log.debug(`[project:validate] ${root}`)
+  return ProjectParser.validateProject(root)
 }
 
-async function runProjectLoad(path: string): Promise<MZProject> {
-  assertSafeProjectPath(path)
+async function runProjectLoad(root: string): Promise<MZProject> {
+  assertSafeProjectPath(root)
   try {
-    const result = await ProjectParser.parseProject(path)
+    const result = await ProjectParser.parseProject(root)
     log.info(
       `[project:load] "${result.gameTitle}" — ${String(result.actors.length)} actors, ${String(result.items.length)} items, ${String(result.maps.length)} maps`
     )
     return result
   } catch (error) {
-    log.error(`[project:load] Failed to load project at ${path}:`, error)
+    log.error(`[project:load] Failed to load project at ${root}:`, error)
     throw new Error(
       `Failed to load project: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error }
@@ -83,20 +86,22 @@ async function isOpenConfirmed(
 /**
 Loads an RPG Maker MZ project folder the user chose in the folder dialog or confirms now, and
 makes it the project the project channels act on. A refused or failed load keeps the open one.
+The folder is named by its resolved path from here on, so one project has one name.
 */
 async function loadGrantedProject(
   dialog: Pick<Dialog, 'showMessageBox'>,
   projectPath: string
 ): Promise<MZProject> {
+  const root = path.resolve(projectPath)
   const isGranted = await hasGrant('project:load', projectPath)
-  const validation = await ProjectParser.validateProject(projectPath)
-  if (!validation.valid) refuse('project:load', projectPath, 'not an RPG Maker MZ project folder')
-  if (!isGranted && !(await isOpenConfirmed(dialog, projectPath))) {
-    refuse('project:load', projectPath, PROJECT_OPEN_CANCELLED)
+  const validation = await ProjectParser.validateProject(root)
+  if (!validation.valid) refuse('project:load', root, 'not an RPG Maker MZ project folder')
+  if (!isGranted && !(await isOpenConfirmed(dialog, root))) {
+    refuse('project:load', root, PROJECT_OPEN_CANCELLED)
   }
-  await recordProjectRoot(projectPath)
-  const project = await runProjectLoad(projectPath)
-  setCurrentProjectRoot(projectPath)
+  await recordProjectRoot(root)
+  const project = await runProjectLoad(root)
+  setCurrentProjectRoot(root)
   return project
 }
 
@@ -112,7 +117,7 @@ export function createProjectHandlers(
     'project:load': {
       access: 'project-load',
       check: (raw) => [stringArg('project:load', raw, 0)],
-      run: async (path) => loadGrantedProject(dialog, path)
+      run: async (projectPath) => loadGrantedProject(dialog, projectPath)
     }
   }
 }
