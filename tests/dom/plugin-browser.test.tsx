@@ -331,6 +331,44 @@ describe('plugin browser: the plugin list', () => {
   })
 })
 
+describe('plugin browser: a plugins folder that cannot be read', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('shows why the plugins folder could not be read and lists nothing, on opening and on refresh', async () => {
+    expect.hasAssertions()
+
+    // The rejection as it crosses the IPC boundary from main
+    const denied = new Error(
+      "Error invoking remote method 'plugin:list': Error: EACCES: permission denied, scandir 'js/plugins'"
+    )
+    const notRead =
+      "The plugins folder could not be read: EACCES: permission denied, scandir 'js/plugins'"
+    vi.mocked(globalThis.api.plugin.list)
+      .mockRejectedValueOnce(denied)
+      .mockResolvedValueOnce([FILE])
+      .mockRejectedValueOnce(denied)
+    const user = userEvent.setup()
+    renderBrowser()
+    const onOpening = await screen.findByRole('alert')
+
+    expect(onOpening).toHaveTextContent(notRead)
+    expect(screen.queryByText('No plugins found in js/plugins.')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Refresh plugin list' }))
+    await screen.findByTitle(FILE)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Refresh plugin list' }))
+    const onRefresh = await screen.findByRole('alert')
+
+    expect(onRefresh).toHaveTextContent(notRead)
+    expect(screen.queryByTitle(FILE)).not.toBeInTheDocument()
+  })
+})
+
 // The names the rows show, in the order shown
 const rowNames = (): (string | null)[] =>
   screen.getAllByTestId('plugin-browser-row').map((button) => button.textContent)

@@ -38,6 +38,7 @@
 - After you choose a folder in **Open Project**, or open a project from the recent list, the next Open Project dialog starts in that folder's parent, instead of always beside the most recent project.
 - **Open Project** finds the project when you pick a folder inside it, such as `js/plugins`: the picked folder or one up to two folders above it. A picked folder with no project there opens nothing and says so, without checking the folder as a project.
 - The analysis view and the status bar name every plugin file the scan could not read and why, and a scan that fails says so, instead of reporting no conflicts for files that were never read.
+- The Plugin Browser says when the project's plugins folder cannot be read, instead of showing an empty list.
 
 ## [1.9.0] - 2026-11-19
 

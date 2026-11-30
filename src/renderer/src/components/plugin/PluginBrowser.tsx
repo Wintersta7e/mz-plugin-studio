@@ -49,26 +49,32 @@ interface PluginRow {
 
 const NO_FILES: readonly string[] = []
 
-// The plugin files in the project folder, or none when they cannot be listed
-async function listPluginFiles(projectPath: string): Promise<readonly string[]> {
+// The plugin files of a project folder, or why they could not be listed
+type Listing = Readonly<
+  { path: string; files: readonly string[] } | { path: string; failure: string }
+>
+
+// A folder that cannot be listed is never taken for one with no plugins
+async function listPluginFiles(projectPath: string): Promise<Listing> {
   try {
-    return await globalThis.api.plugin.list(projectPath)
+    return { path: projectPath, files: await globalThis.api.plugin.list(projectPath) }
   } catch (error) {
     log.error('PluginBrowser: failed to list plugins', error)
-    return NO_FILES
+    return { path: projectPath, failure: userMessage(error) }
   }
 }
 
 /**
 The plugin files of the open project. A list is kept with the folder it was read from, so the
-list of one project is never shown for the next while that one's list loads.
+list of one project is never shown for the next while that one's list loads. A listing that
+failed shows no files, not even the ones an earlier listing found.
 */
 function usePluginFiles(projectPath: string | undefined): {
   files: readonly string[]
+  failure: string | null
   isLoading: boolean
   refresh: () => Promise<void>
 } {
-  type Listing = Readonly<{ path: string; files: readonly string[] }>
   const [listing, setListing] = useState<Listing | null>(null)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const scanDependencies = useProjectStore((s) => s.scanDependencies)
@@ -77,8 +83,8 @@ function usePluginFiles(projectPath: string | undefined): {
     if (projectPath === undefined) return
     let isCancelled = false
     const load = async (): Promise<void> => {
-      const files = await listPluginFiles(projectPath)
-      if (!isCancelled) setListing({ path: projectPath, files })
+      const next = await listPluginFiles(projectPath)
+      if (!isCancelled) setListing(next)
     }
     void load()
     return () => {
@@ -90,20 +96,19 @@ function usePluginFiles(projectPath: string | undefined): {
     if (projectPath === undefined) return
     setIsRefreshing(true)
     try {
-      const files = await globalThis.api.plugin.list(projectPath)
-      setListing({ path: projectPath, files })
-      await scanDependencies()
-    } catch (error) {
-      log.error('PluginBrowser: refresh failed', error)
+      const next = await listPluginFiles(projectPath)
+      setListing(next)
+      if ('files' in next) await scanDependencies()
     } finally {
       setIsRefreshing(false)
     }
   }
 
-  const isCurrent = listing !== null && listing.path === projectPath
+  const current = listing !== null && listing.path === projectPath ? listing : null
   return {
-    files: isCurrent ? listing.files : NO_FILES,
-    isLoading: isRefreshing || (projectPath !== undefined && !isCurrent),
+    files: current !== null && 'files' in current ? current.files : NO_FILES,
+    failure: current !== null && 'failure' in current ? current.failure : null,
+    isLoading: isRefreshing || (projectPath !== undefined && current === null),
     refresh
   }
 }
@@ -450,10 +455,43 @@ function CloseRowButton({ openId, name }: Readonly<{ openId: string; name: strin
   )
 }
 
+type PluginListProps = Readonly<{
+  rows: readonly PluginRow[]
+  isFiltered: boolean
+  projectPath: string | undefined
+}>
+
+function PluginList({ rows, isFiltered, projectPath }: PluginListProps) {
+  if (rows.length === 0) {
+    return (
+      <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+        {isFiltered ? 'No plugins match the current filter.' : 'No plugins found in js/plugins.'}
+      </div>
+    )
+  }
+  return (
+    <ul className="py-1">
+      {rows.map((row) => (
+        <PluginRowItem key={row.key} row={row} projectPath={projectPath} />
+      ))}
+    </ul>
+  )
+}
+
+// A plugins folder that could not be listed: why, and no list
+function ListingFailed({ reason }: Readonly<{ reason: string }>) {
+  return (
+    <div role="alert" className="flex items-start gap-2 px-4 py-8 text-sm text-red-500">
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+      <p>The plugins folder could not be read: {reason}</p>
+    </div>
+  )
+}
+
 export function PluginBrowser({ onClose }: PluginBrowserProps) {
   const project = useProjectStore((s) => s.project)
   const projectPath = project === null || project.path === '' ? undefined : project.path
-  const { files, isLoading, refresh } = usePluginFiles(projectPath)
+  const { files, failure, isLoading, refresh } = usePluginFiles(projectPath)
   const allRows = usePluginRows(files, projectPath)
   const [search, setSearch] = useState('')
   const [filterMode, setFilterMode] = useState<FilterMode>('all')
@@ -496,18 +534,14 @@ export function PluginBrowser({ onClose }: PluginBrowserProps) {
       />
 
       <ScrollArea className="flex-1">
-        {shownRows.length === 0 ? (
-          <div className="px-4 py-8 text-center text-sm text-muted-foreground">
-            {filterMode === 'all' && search.trim() === ''
-              ? 'No plugins found in js/plugins.'
-              : 'No plugins match the current filter.'}
-          </div>
+        {failure === null ? (
+          <PluginList
+            rows={shownRows}
+            isFiltered={filterMode !== 'all' || search.trim() !== ''}
+            projectPath={projectPath}
+          />
         ) : (
-          <ul className="py-1">
-            {shownRows.map((row) => (
-              <PluginRowItem key={row.key} row={row} projectPath={projectPath} />
-            ))}
-          </ul>
+          <ListingFailed reason={failure} />
         )}
       </ScrollArea>
 
