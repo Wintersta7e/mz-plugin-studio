@@ -11,6 +11,10 @@ const GOLDEN = 'tests/golden/__golden__'
 // No user or system git configuration reaches the throwaway repositories.
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
 const IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid']
+// Each case starts git 4 to 32 times and the check at least once. On a Windows CI runner a case
+// took 0.2 to 2.4 s in most runs and once 5.4 s, past the 5 s default: process start-up, not the
+// check's own work, which takes the whole file under 2 s on Linux. The bound covers slow starts.
+const GIT_TEST_BOUND = { timeout: 30_000 }
 
 const repos: string[] = []
 
@@ -112,7 +116,7 @@ function removeRepositories(): void {
   for (const directory of repos.splice(0)) rmSync(directory, { recursive: true, force: true })
 }
 
-describe('golden commit check: golden files in src commits', () => {
+describe('golden commit check: golden files in src commits', GIT_TEST_BOUND, () => {
   afterEach(removeRepositories)
 
   it('passes a test-only commit adding a golden and a src commit without golden changes', () => {
@@ -166,7 +170,7 @@ describe('golden commit check: golden files in src commits', () => {
   })
 })
 
-describe('golden commit check: case headers in src commits', () => {
+describe('golden commit check: case headers in src commits', GIT_TEST_BOUND, () => {
   afterEach(removeRepositories)
 
   it('passes a src commit whose case headers only lose fields', () => {
@@ -221,7 +225,7 @@ describe('golden commit check: case headers in src commits', () => {
   })
 })
 
-describe('golden commit check: test-only and user-visible goldens', () => {
+describe('golden commit check: test-only and user-visible goldens', GIT_TEST_BOUND, () => {
   afterEach(removeRepositories)
 
   it('fails a test-only commit that deletes a golden line', () => {
@@ -289,7 +293,7 @@ describe('golden commit check: test-only and user-visible goldens', () => {
   })
 })
 
-describe('golden commit check: added cases and index entries', () => {
+describe('golden commit check: added cases and index entries', GIT_TEST_BOUND, () => {
   afterEach(removeRepositories)
 
   it('fails a test-only commit that adds a case and changes a line of an existing case', () => {
@@ -374,7 +378,7 @@ describe('golden commit check: added cases and index entries', () => {
   })
 })
 
-describe('golden commit check: refactor commits', () => {
+describe('golden commit check: refactor commits', GIT_TEST_BOUND, () => {
   afterEach(removeRepositories)
 
   it('fails a refactor commit that changes a golden line', () => {
@@ -423,7 +427,7 @@ describe('golden commit check: refactor commits', () => {
   })
 })
 
-describe('golden commit check: merges and commit messages', () => {
+describe('golden commit check: merges and commit messages', GIT_TEST_BOUND, () => {
   afterEach(removeRepositories)
 
   it('does not count a merge commit', () => {
@@ -499,7 +503,7 @@ describe('golden commit check: merges and commit messages', () => {
   })
 })
 
-describe('golden commit check: trailer wording', () => {
+describe('golden commit check: trailer wording', GIT_TEST_BOUND, () => {
   afterEach(removeRepositories)
 
   it('passes prose lines that read like a key and a value', () => {
@@ -534,7 +538,7 @@ describe('golden commit check: trailer wording', () => {
   })
 })
 
-describe('golden commit check: bot commits and ranges', () => {
+describe('golden commit check: bot commits and ranges', GIT_TEST_BOUND, () => {
   afterEach(removeRepositories)
 
   it('skips the message rules for a bot commit that the hosting service committed', () => {
