@@ -319,7 +319,7 @@ describe('e2e harness', () => {
       valueAt(manifest, 'devDependencies', '@electron/fuses'),
       valueAt(lock, 'packages', 'node_modules/@playwright/test', 'version'),
       valueAt(lock, 'packages', 'node_modules/@electron/fuses', 'version')
-    ]).toStrictEqual(['1.64.1', '2.1.3', '1.64.1', '2.1.3'])
+    ]).toStrictEqual(['1.65.1', '2.1.3', '1.65.1', '2.1.3'])
 
     const workflows = workflowFiles()
     const installs = [
