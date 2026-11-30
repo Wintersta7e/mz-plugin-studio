@@ -1,7 +1,7 @@
 // Opening a project through the real main handlers: which folder `project:load` and
 // `project:validate` act on, and the one string every later request names that project by.
 // Each case starts from fresh main modules, as a new app session does.
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { MessageBoxReturnValue, OpenDialogReturnValue } from 'electron'
@@ -12,6 +12,7 @@ import { copyFixtureProject } from '../helpers/fixture-project'
 
 vi.mock<{ ipcMain: object }>(import('electron'), () => ({ ipcMain: {} }))
 
+const OPEN = 0
 const CANCEL = 1
 
 /**
@@ -66,6 +67,15 @@ async function session(userData?: string) {
     choose: async (folder: string): Promise<unknown> => {
       dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [folder] })
       return await ipc.invoke('dialog:open-folder')
+    },
+    /**
+    Where the next folder dialog opens with `suggested` as the renderer's suggestion; the user
+    cancels it
+    */
+    seedFor: async (suggested: string): Promise<unknown> => {
+      dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+      await ipc.invoke('dialog:open-folder', { defaultPath: suggested })
+      return field(dialog.showOpenDialog.mock.lastCall?.[0], 'defaultPath')
     },
     /**
     The next confirm is answered with `response`
@@ -132,5 +142,37 @@ describe('open project: loading', () => {
       )
     ).toStrictEqual([root])
     expect(second.access.getCurrentProjectRoot()).toBeUndefined()
+  })
+})
+
+describe('open project: where the folder dialog opens', () => {
+  afterEach(removeTemps)
+
+  it('opens the next folder dialog beside the folder last picked or loaded, even with a recent project suggested', async () => {
+    expect.hasAssertions()
+
+    const suggested = await project()
+    const elsewhere = await freshFolder('open-project-pick-')
+    const picked = path.join(elsewhere, 'Pick')
+    await mkdir(picked)
+    const loaded = await project()
+    const userData = await freshFolder('open-project-user-data-')
+    const { ipc, choose, seedFor, answer } = await session(userData)
+    await choose(picked)
+
+    await expect(seedFor(suggested)).resolves.toBe(elsewhere)
+
+    answer(OPEN)
+    await ipc.invoke('project:load', loaded)
+
+    await expect(seedFor(suggested)).resolves.toBe(path.dirname(loaded))
+
+    await vi.waitFor(async () => {
+      const kept: unknown = JSON.parse(
+        await readFile(path.join(userData, 'dialog-folders.json'), 'utf8')
+      )
+
+      expect(kept).toStrictEqual({ folders: { 'open-folder': path.dirname(loaded) } })
+    })
   })
 })

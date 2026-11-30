@@ -2,7 +2,7 @@
 // from Electron; tests build them from stand-ins.
 import type { BrowserWindow } from 'electron'
 import log from 'electron-log/main'
-import { createDialogHandlers, type DialogPort } from './dialog'
+import { createDialogFolderMemory, createDialogHandlers, type DialogPort } from './dialog'
 import { pluginHandlers } from './plugin'
 import { createProjectHandlers } from './project'
 import type { InvokeHandlers, SendListeners } from './registration'
@@ -27,10 +27,12 @@ export interface MainDependencies {
 }
 
 export function createInvokeHandlers(dependencies: MainDependencies): InvokeHandlers {
+  // One folder memory: a project load moves where the next folder dialog opens
+  const folders = createDialogFolderMemory()
   return {
-    ...createProjectHandlers(dependencies.dialog),
+    ...createProjectHandlers(dependencies.dialog, folders),
     ...pluginHandlers,
-    ...createDialogHandlers(dependencies.dialog),
+    ...createDialogHandlers(dependencies.dialog, folders),
     'window-is-maximized': {
       access: 'none',
       check: () => [],

@@ -314,7 +314,6 @@ type DefaultingDialog = 'open-folder' | 'open-file' | 'save-file'
 /**
 Which dialogs share a remembered folder: the folder dialog, or the channel with the first
 extension of its first filter (the handler's own filter, `.js`, when there is none).
-@internal exported for tests
 */
 export function dialogKind(
   channel: DefaultingDialog,
@@ -392,12 +391,11 @@ export async function resolveDialogDefaultPath(
   const { rendererValue } = request
   switch (request.channel) {
     case 'open-folder': {
-      // Beside the suggested project, so its siblings show
-      if (rendererValue !== undefined) {
-        const parent = pathImpl.dirname(rendererValue)
-        if (await request.directoryExists(parent)) return parent
-      }
-      return existingLastDirectory(request)
+      // Where the last pick or load was, else beside the suggested project so its siblings show
+      const last = await existingLastDirectory(request)
+      if (last !== undefined || rendererValue === undefined) return last
+      const parent = pathImpl.dirname(rendererValue)
+      return (await request.directoryExists(parent)) ? parent : undefined
     }
     case 'open-file': {
       // A plugin, with a project open: its plugins folder, as save starts there
@@ -491,11 +489,19 @@ type DialogChannel =
   'dialog:open-folder' | 'dialog:save-file' | 'dialog:open-file' | 'dialog:message'
 
 /**
-Each handler reads `dialog`'s method when it runs, so a method replaced later is the one used.
+The folder each kind of dialog last chose, which main shares between the dialog and project
+handlers so a project load moves the folder dialog's too
+*/
+export interface DialogFolderMemory {
+  lastDirectory: (kind: string) => Promise<string | undefined>
+  keepFolder: (kind: string, folder: string) => void
+}
+
+/**
 The open and save dialogs open where their kind last chose, also after a restart once main
 keeps its files in the user data folder (`setProjectRootsDirectory`).
 */
-export function createDialogHandlers(dialog: DialogPort): Pick<InvokeHandlers, DialogChannel> {
+export function createDialogFolderMemory(): DialogFolderMemory {
   /**
   Folders chosen this session; they win over the file, which another app instance may write
   */
@@ -511,19 +517,6 @@ export function createDialogHandlers(dialog: DialogPort): Pick<InvokeHandlers, D
     const kept = await readDialogFolders(file)
     return kept.get(kind)
   }
-  const defaultPath = async (
-    channel: DefaultingDialog,
-    kind: string,
-    rendererValue: string | undefined
-  ): Promise<string | undefined> =>
-    resolveDialogDefaultPath({
-      channel,
-      kind,
-      rendererValue,
-      lastDirectory: await lastDirectory(kind),
-      projectRoot: getCurrentProjectRoot(),
-      directoryExists: isExistingDirectory
-    })
   /**
   Keeps the folder of a chosen path for the next dialog of its kind, in the file too unless it
   is a folder the file does not keep (then the file keeps the kind's earlier one). The dialog
@@ -550,6 +543,30 @@ export function createDialogHandlers(dialog: DialogPort): Pick<InvokeHandlers, D
       }
     })()
   }
+  return { lastDirectory, keepFolder }
+}
+
+/**
+Each handler reads `dialog`'s method when it runs, so a method replaced later is the one used.
+*/
+export function createDialogHandlers(
+  dialog: DialogPort,
+  memory: DialogFolderMemory = createDialogFolderMemory()
+): Pick<InvokeHandlers, DialogChannel> {
+  const { lastDirectory, keepFolder } = memory
+  const defaultPath = async (
+    channel: DefaultingDialog,
+    kind: string,
+    rendererValue: string | undefined
+  ): Promise<string | undefined> =>
+    resolveDialogDefaultPath({
+      channel,
+      kind,
+      rendererValue,
+      lastDirectory: await lastDirectory(kind),
+      projectRoot: getCurrentProjectRoot(),
+      directoryExists: isExistingDirectory
+    })
   const remember = (kind: string, chosen: string | null): string | null => {
     if (chosen !== null) keepFolder(kind, path.dirname(chosen))
     return chosen

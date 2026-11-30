@@ -11,6 +11,7 @@ import type { MZProject } from '../../shared/types/mz'
 import { assertSafeProjectPath, isUncText } from '../../shared/path-safety'
 import { isProjectRootGranted, recordProjectRoot, setCurrentProjectRoot } from '../file-access'
 import { stringArg } from './arguments'
+import { dialogKind, type DialogFolderMemory } from './dialog'
 import type { InvokeHandlers } from './registration'
 
 /**
@@ -90,6 +91,7 @@ The folder is named by its resolved path from here on, so one project has one na
 */
 async function loadGrantedProject(
   dialog: Pick<Dialog, 'showMessageBox'>,
+  folders: DialogFolderMemory,
   projectPath: string
 ): Promise<MZProject> {
   const root = path.resolve(projectPath)
@@ -102,11 +104,14 @@ async function loadGrantedProject(
   await recordProjectRoot(root)
   const project = await runProjectLoad(root)
   setCurrentProjectRoot(root)
+  // The next folder dialog opens beside it, as after picking it there
+  folders.keepFolder(dialogKind('open-folder'), path.dirname(root))
   return project
 }
 
 export function createProjectHandlers(
-  dialog: Pick<Dialog, 'showMessageBox'>
+  dialog: Pick<Dialog, 'showMessageBox'>,
+  folders: DialogFolderMemory
 ): Pick<InvokeHandlers, 'project:validate' | 'project:load'> {
   return {
     'project:validate': {
@@ -117,7 +122,7 @@ export function createProjectHandlers(
     'project:load': {
       access: 'project-load',
       check: (raw) => [stringArg('project:load', raw, 0)],
-      run: async (projectPath) => loadGrantedProject(dialog, projectPath)
+      run: async (projectPath) => loadGrantedProject(dialog, folders, projectPath)
     }
   }
 }
