@@ -95,8 +95,8 @@ function changedCase(c: ConformanceCase, from: string, to: string): ConformanceC
   return { ...c, id: `${c.id} changed`, code: c.code.replace(from, () => to) }
 }
 
-const sourceFile = (file: string): ts.SourceFile =>
-  ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+const sourceFile = (file: string, text: string): ts.SourceFile =>
+  ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
 
 /**
 Declarations named `name` in `file`: functions, variables, methods, properties and classes.
@@ -172,10 +172,14 @@ describe('conformance expectations for a second runtime', () => {
         .filter((p) => /\.tsx?$/u.test(p))
         .map((p) => path.join(ROOT, directory, p))
     )
-    const definitions = files.reduce(
-      (sum, file) => sum + declarationsNamed(sourceFile(file), 'expectedValue'),
-      0
-    )
+    // A declaration of the name has the name in its text: only those files are parsed.
+    const definitions = files
+      .map((file) => ({ file, text: readFileSync(file, 'utf8') }))
+      .filter(({ text }) => text.includes('expectedValue'))
+      .reduce(
+        (sum, { file, text }) => sum + declarationsNamed(sourceFile(file, text), 'expectedValue'),
+        0
+      )
 
     expect(files.length, `files scanned: ${String(files.length)}`).toBeGreaterThan(0)
     expect(
