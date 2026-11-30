@@ -19,6 +19,7 @@ import {
   vi
 } from 'vitest'
 import App from '../../src/renderer/src/App'
+import { RENAME_RETRY_MS } from '../../src/main/atomic-write'
 import { createDialogHandlers, type DialogPort } from '../../src/main/ipc/dialog'
 import { savePluginFile } from '../../src/main/ipc/plugin'
 import { generatePlugin } from '../../src/renderer/src/lib/generator'
@@ -58,6 +59,11 @@ const FILE = 'Fixture_HandWritten.js'
 // Each case renders the whole app, which takes seconds on a cold start
 const APP_TIMEOUT = { timeout: 30_000 }
 
+// A wait for what a save shows: main writes a temporary file, syncs it to disk and renames it,
+// retrying for up to RENAME_RETRY_MS while antivirus or the indexer holds it. On a Windows CI
+// runner a save outran the 1 s default of a wait: its case took 4.3 s, under 0.3 s in other runs.
+const SAVE_SHOWN = { timeout: RENAME_RETRY_MS + 2000 }
+
 // The fresh temporary project of the running test
 const temporary = { root: '' }
 const cleanups: string[] = []
@@ -85,7 +91,19 @@ async function setUp(): Promise<() => Promise<void>> {
   }
 }
 
-function tearDown(): void {
+async function tearDown(): Promise<void> {
+  // A save still running when a case ends would fail once the case's folder is removed, and
+  // its toast would show in the next case. A case that ran this teardown itself has no api left.
+  if ('api' in globalThis) {
+    const { save, saveToPath } = globalThis.api.plugin
+    const running = [
+      ...vi.mocked(save).mock.results,
+      ...vi.mocked(saveToPath).mock.results
+    ].flatMap((result) => (result.type === 'return' ? [result.value] : []))
+    await act(async () => {
+      await Promise.allSettled(running)
+    })
+  }
   // A toast's countdown left running would update the still-mounted app outside act()
   act(() => {
     useToastStore.getState().dismissAll()
@@ -255,14 +273,14 @@ const historyHolds = async (count: number): Promise<void> => {
 const toastsShow = async (shown: string[]): Promise<void> => {
   await waitFor(() => {
     expect(toasts()).toStrictEqual(shown)
-  })
+  }, SAVE_SHOWN)
 }
 
 // Waits until `count` toasts are shown.
 const toastCount = async (count: number): Promise<void> => {
   await waitFor(() => {
     expect(toasts()).toHaveLength(count)
-  })
+  }, SAVE_SHOWN)
 }
 
 // Waits until the app has asked `count` message dialogs.
@@ -290,7 +308,12 @@ const saveDialogsOpened = async (count: number): Promise<void> => {
 const modifiedMarkGone = async (): Promise<void> => {
   await waitFor(() => {
     expect(screen.queryByText('(modified)')).not.toBeInTheDocument()
-  })
+  }, SAVE_SHOWN)
+}
+
+// Waits until the app shows that a save wrote the file.
+const savedShown = async (): Promise<void> => {
+  await screen.findByText('Plugin saved', {}, SAVE_SHOWN)
 }
 
 // The combobox showing a value that starts with `text`; throws when none does.
@@ -434,7 +457,7 @@ describe('app save: ctrl+S into a project', APP_TIMEOUT, () => {
 
     const code = generatePlugin(plugin())
     await user.keyboard('{Control>}s{/Control}')
-    await screen.findByText('Plugin saved')
+    await savedShown()
 
     expect(globalThis.api.plugin.save).toHaveBeenCalledWith(temporary.root, 'Alpha.js', code, {
       base: null
@@ -481,7 +504,7 @@ describe('app save: ctrl+S without a project', APP_TIMEOUT, () => {
 
     const code = generatePlugin(plugin())
     await user.keyboard('{Control>}s{/Control}')
-    await screen.findByText('Plugin saved')
+    await savedShown()
 
     expect(globalThis.api.plugin.saveToPath).toHaveBeenCalledWith(target, code, { base: null })
     expect(screen.queryByText('(modified)')).not.toBeInTheDocument()
@@ -786,7 +809,7 @@ describe('app save: an edit during a save', APP_TIMEOUT, () => {
     })
     await waitFor(() => {
       expect(toasts()).toContain(toast)
-    })
+    }, SAVE_SHOWN)
 
     expect(plugin().meta.description).toBe('edited during save')
     expect(isDirty(id)).toBe(true)
@@ -1351,7 +1374,7 @@ describe('app save: the end of a test', APP_TIMEOUT, () => {
 
       expect(screen.getByText('Plugin saved')).toBeInTheDocument()
 
-      tearDown()
+      await tearDown()
       // The toast's countdown runs out after the test, outside any act()
       vi.advanceTimersByTime(3000)
     } finally {

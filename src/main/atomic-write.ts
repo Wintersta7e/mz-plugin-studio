@@ -6,7 +6,11 @@ import log from 'electron-log/main'
 
 // Windows returns these for a moment while antivirus or the indexer holds a newly written file
 const RENAME_LOCKED: ReadonlySet<unknown> = new Set(['EPERM', 'EACCES', 'EBUSY'])
-const RENAME_RETRY_MS = 3000
+/**
+How long a locked rename is retried
+@internal exported for tests
+*/
+export const RENAME_RETRY_MS = 3000
 
 /**
 Renames `from` over `to`, retrying with a growing wait while the rename is locked
