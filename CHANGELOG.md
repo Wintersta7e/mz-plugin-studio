@@ -37,6 +37,7 @@
 - Saving an imported plugin with raw mode off writes code that loads in RPG Maker MZ when the file starts with a comment, such as a licence notice, before its code, or ends with its last plugin command. Before, the saved file closed its code block twice or read the plugin parameters twice, so the game could not load it. A plugin opened in an earlier version keeps the code it was read with: use Reload from project before saving it with raw mode off.
 - After you choose a folder in **Open Project**, or open a project from the recent list, the next Open Project dialog starts in that folder's parent, instead of always beside the most recent project.
 - **Open Project** finds the project when you pick a folder inside it, such as `js/plugins`: the picked folder or one up to two folders above it. A picked folder with no project there opens nothing and says so, without checking the folder as a project.
+- The analysis view and the status bar name every plugin file the scan could not read and why, and a scan that fails says so, instead of reporting no conflicts for files that were never read.
 
 ## [1.9.0] - 2026-11-19
 

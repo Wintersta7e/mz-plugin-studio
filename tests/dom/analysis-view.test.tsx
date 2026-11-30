@@ -32,15 +32,27 @@ const counter = (label: string): string => {
   return block.textContent.slice(label.length)
 }
 
-describe('analysis view', () => {
-  beforeEach(() => {
-    resetStores()
-    vi.stubGlobal('api', createFakeApi())
-  })
+function setUp(): void {
+  resetStores()
+  vi.stubGlobal('api', createFakeApi())
+}
 
-  afterEach(() => {
-    unstubGlobals()
+/**
+Opens the sample project and runs the scan through `scanHeaders`, then shows the view
+*/
+async function renderScanned(scanHeaders: Window['api']['plugin']['scanHeaders']): Promise<void> {
+  vi.stubGlobal('api', createFakeApi({ plugin: { scanHeaders } }))
+  act(() => {
+    useProjectStore.getState().setProject(sampleProject())
   })
+  await act(async () => useProjectStore.getState().scanDependencies())
+  render(<AnalysisView />)
+}
+
+describe('analysis view', () => {
+  beforeEach(setUp)
+
+  afterEach(unstubGlobals)
 
   it('with no project open it says so', () => {
     render(<AnalysisView />)
@@ -60,12 +72,7 @@ describe('analysis view', () => {
       ],
       skipped: []
     })
-    vi.stubGlobal('api', createFakeApi({ plugin: { scanHeaders } }))
-    act(() => {
-      useProjectStore.getState().setProject(sampleProject())
-    })
-    await act(async () => useProjectStore.getState().scanDependencies())
-    render(<AnalysisView />)
+    await renderScanned(scanHeaders)
 
     expect(screen.getByRole('heading', { name: 'Plugin Analysis' })).toBeInTheDocument()
     expect([counter('Plugins'), counter('Overrides'), counter('Conflicts')]).toStrictEqual([
@@ -83,5 +90,52 @@ describe('analysis view', () => {
 
     // Both scans read the open project's folder
     expect(scanHeaders.mock.calls).toStrictEqual([['/project'], ['/project']])
+  })
+})
+
+describe('analysis view: what the scan could not read', () => {
+  beforeEach(setUp)
+
+  afterEach(unstubGlobals)
+
+  it('names each plugin file the scan could not read, and never says no conflicts without them', async () => {
+    expect.hasAssertions()
+
+    await renderScanned(
+      vi.fn<Window['api']['plugin']['scanHeaders']>().mockResolvedValue({
+        headers: [header('Alpha', [])],
+        skipped: [
+          { filename: 'Latin1.js', reason: 'not UTF-8' },
+          { filename: 'x.js', reason: 'not a file' }
+        ]
+      })
+    )
+
+    expect(screen.getByText('Latin1.js \u{2014} not UTF-8')).toBeInTheDocument()
+    expect(screen.getByText('x.js \u{2014} not a file')).toBeInTheDocument()
+    expect(screen.getByText('No conflicts among the plugins read')).toBeInTheDocument()
+    expect(
+      screen.getByText('2 plugin files could not be read and were not checked for conflicts')
+    ).toBeInTheDocument()
+    expect(screen.queryByText('No conflicts detected')).not.toBeInTheDocument()
+  })
+
+  it('says the scan failed and shows no report when the scan is refused', async () => {
+    expect.hasAssertions()
+
+    await renderScanned(
+      vi
+        .fn<Window['api']['plugin']['scanHeaders']>()
+        .mockRejectedValue(new Error('EACCES: permission denied'))
+    )
+
+    expect(
+      screen.getByText(
+        "The project's plugins could not be scanned; no claim about dependencies or conflicts."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByText('EACCES: permission denied')).toBeInTheDocument()
+    expect(screen.queryByText('Dependency Issues')).not.toBeInTheDocument()
+    expect(screen.queryByText('No conflicts detected')).not.toBeInTheDocument()
   })
 })

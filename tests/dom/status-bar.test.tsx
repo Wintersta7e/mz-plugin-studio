@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StatusBar } from '../../src/renderer/src/components/layout/StatusBar'
 import { usePluginStore, useProjectStore } from '../../src/renderer/src/stores'
 import { createEmptyPlugin } from '../../src/renderer/src/types/plugin'
-import type { ScannedPluginHeader } from '../../src/shared/ipc-types'
+import type { ScannedPluginHeader, SkippedPluginFile } from '../../src/shared/ipc-types'
 import { createFakeApi, sampleProject } from '../helpers/fake-api'
 import { unstubGlobals } from './support/load-persisted'
 import { resetStores } from './support/reset-stores'
@@ -21,16 +21,20 @@ const header = (name: string, base: string[] = []): ScannedPluginHeader => ({
 })
 
 /**
-Opens the sample project and runs the dependency check over `headers`.
+Opens the sample project and runs the dependency check over `headers`, with `skipped` the files
+the scan could not read.
 */
-async function openProject(headers: ScannedPluginHeader[]): Promise<void> {
+async function openProject(
+  headers: ScannedPluginHeader[],
+  skipped: SkippedPluginFile[] = []
+): Promise<void> {
   vi.stubGlobal(
     'api',
     createFakeApi({
       plugin: {
         scanHeaders: vi
           .fn<Window['api']['plugin']['scanHeaders']>()
-          .mockResolvedValue({ headers, skipped: [] })
+          .mockResolvedValue({ headers, skipped })
       }
     })
   )
@@ -54,16 +58,16 @@ function openTab(): ReturnType<typeof createEmptyPlugin> {
   return named
 }
 
-describe('status bar', () => {
-  beforeEach(() => {
-    resetStores()
-    vi.stubGlobal('api', createFakeApi())
-    vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
-  })
+function setUp(): void {
+  resetStores()
+  vi.stubGlobal('api', createFakeApi())
+  vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
+}
 
-  afterEach(() => {
-    unstubGlobals()
-  })
+describe('status bar', () => {
+  beforeEach(setUp)
+
+  afterEach(unstubGlobals)
 
   it('names the open project once one is open', async () => {
     expect.hasAssertions()
@@ -140,5 +144,54 @@ describe('status bar', () => {
     expect(
       within(dialog).getByText('"Beta" requires "Delta" but it was not found in the project')
     ).toBeInTheDocument()
+  })
+})
+
+describe('status bar: the plugin files the scan could not read', () => {
+  beforeEach(setUp)
+
+  afterEach(unstubGlobals)
+
+  it('counts the plugin files the scan could not read and lists each with its reason on click', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    render(<StatusBar />)
+    await openProject(
+      [header('Alpha')],
+      [
+        { filename: 'Latin1.js', reason: 'not UTF-8' },
+        { filename: 'Locked.js', reason: 'could not be read' }
+      ]
+    )
+
+    // The bar is one line: it counts the files and names none of them
+    expect(screen.queryByText('Latin1.js \u{2014} not UTF-8')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '2 plugins not read' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Plugins Not Read' })
+
+    expect(within(dialog).getByText('Latin1.js \u{2014} not UTF-8')).toBeInTheDocument()
+    expect(within(dialog).getByText('Locked.js \u{2014} could not be read')).toBeInTheDocument()
+  })
+
+  it('counts fifty plugin files the scan could not read and lists all fifty on click', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    render(<StatusBar />)
+    const skipped = Array.from({ length: 50 }, (_, index) => ({
+      filename: `Plugin${String(index)}.js`,
+      reason: 'not UTF-8'
+    }))
+    await openProject([header('Alpha')], skipped)
+    await user.click(screen.getByRole('button', { name: '50 plugins not read' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Plugins Not Read' })
+
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toStrictEqual(skipped.map((file) => `${file.filename} \u{2014} ${file.reason}`))
   })
 })
