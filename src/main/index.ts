@@ -47,6 +47,8 @@ function createWindow(): void {
     }
   })
   windows.main = mainWindow
+  // This is the app's only window, so it takes the shortcut handling here, at its construction
+  optimizer.watchWindowShortcuts(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
     windows.main?.show()
@@ -94,10 +96,6 @@ async function start(): Promise<void> {
 
   log.info(`MZ Plugin Studio v${app.getVersion()} starting (${is.dev ? 'dev' : 'production'})`)
   log.info(`Platform: ${process.platform} ${process.arch}`)
-
-  app.on('browser-window-created', (_, window) => {
-    optimizer.watchWindowShortcuts(window)
-  })
 
   const csp = isDevelopmentServer ? DEV_SERVER_CSP : PRODUCTION_CSP
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
