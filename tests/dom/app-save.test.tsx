@@ -48,6 +48,7 @@ import { copyFixtureProject } from '../helpers/fixture-project'
 import { unstubGlobals } from './support/load-persisted'
 import { LOAD_PREVIEW_TIMEOUT_MS, loadPreview } from './support/load-preview'
 import { createMainApi, viaIpc } from './support/main-api'
+import { validationCountsStill } from './support/preview'
 import { resetStores } from './support/reset-stores'
 
 type Api = Window['api']
@@ -816,6 +817,7 @@ describe('app save: save all', APP_TIMEOUT, () => {
     await toastsShow([
       'warning: Saved 1, failed 1. Not saved, the file there is not the one this tab last opened or saved: Beta. Not saved, no plugin name: 1 tab. Failed: Gamma (disk full).'
     ])
+    await validationCountsStill()
 
     expect(useToastStore.getState().toasts.at(0)?.duration).toBeGreaterThanOrEqual(10_000)
     await expect(readFile(fileIn('Beta.js'), 'utf8')).resolves.toBe('unrelated')
@@ -871,6 +873,7 @@ describe('app save: save all without a project', APP_TIMEOUT, () => {
     await toastsShow([
       'warning: Saved 1 (Alpha). Not saved, the save was cancelled: Beta. Not saved, no plugin name: 1 tab.'
     ])
+    await validationCountsStill()
 
     expect({
       dialogs: vi
@@ -945,6 +948,7 @@ describe('app save: tabs read from a file', APP_TIMEOUT, () => {
     editMeta({ name: 'Renamed', description: 'Kept' })
     pressSave()
     await toastsShow(['success: Plugin saved'])
+    await validationCountsStill()
 
     expect(saveCalls().map((call) => call[1])).toStrictEqual([FILE])
     await expect(readFile(fileIn(FILE, project), 'utf8')).resolves.toContain('Kept')
@@ -999,6 +1003,7 @@ describe('app save: a tab read from another project', APP_TIMEOUT, () => {
     pressSave()
     await messagesShown(1)
     await settle()
+    await validationCountsStill()
     const options = conflicts.dialog(0, 'exists-unrelated')
 
     expect(options.message).toBe(
@@ -1080,6 +1085,7 @@ describe('app save: a file changed on disk', APP_TIMEOUT, () => {
     await openProject(project)
     const id = await openFromProject(project, FILE)
     render(<App />)
+    await validationCountsStill()
     await writeFile(file, changed)
     editMeta({ description: 'Edited' })
     pressSave()
