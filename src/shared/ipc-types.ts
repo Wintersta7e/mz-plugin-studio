@@ -81,6 +81,23 @@ export interface ScannedPluginHeader {
 }
 
 /**
+A plugin file the header scan could not read, and why: a class of failure, never the file's
+text or its full path
+*/
+export interface SkippedPluginFile {
+  filename: string
+  reason: string
+}
+
+/**
+The header scan's answer: the headers it read and the files it skipped, each in listing order
+*/
+export interface PluginHeaderScan {
+  headers: ScannedPluginHeader[]
+  skipped: SkippedPluginFile[]
+}
+
+/**
 The file a tab was read from or last saved to; `sha256` null = unknown (migrated)
 */
 export interface FileBase {
@@ -199,7 +216,7 @@ interface InvokeContract {
   [IPC_CHANNELS.PLUGIN_READ_RAW]: (projectPath: string, filename: string) => RawPluginFile
   [IPC_CHANNELS.PLUGIN_LIST]: (projectPath: string) => string[]
   [IPC_CHANNELS.PLUGIN_READ_BY_PATH]: (filePath: string) => string
-  [IPC_CHANNELS.PLUGIN_SCAN_HEADERS]: (projectPath: string) => ScannedPluginHeader[]
+  [IPC_CHANNELS.PLUGIN_SCAN_HEADERS]: (projectPath: string) => PluginHeaderScan
   [IPC_CHANNELS.DIALOG_OPEN_FOLDER]: (options?: OpenFolderOptions) => OpenFolderResult | null
   [IPC_CHANNELS.DIALOG_SAVE_FILE]: (options?: SaveFileOptions) => string | null
   [IPC_CHANNELS.DIALOG_OPEN_FILE]: (options?: OpenFileOptions) => string | null

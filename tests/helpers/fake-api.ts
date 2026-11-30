@@ -79,7 +79,9 @@ export function createFakeApi(overrides: FakeApiOverrides = {}): Window['api'] {
         .mockResolvedValue({ content: '', path: '', sha256: '' }),
       list: vi.fn<Api['plugin']['list']>().mockResolvedValue([]),
       readByPath: vi.fn<Api['plugin']['readByPath']>().mockResolvedValue(''),
-      scanHeaders: vi.fn<Api['plugin']['scanHeaders']>().mockResolvedValue([])
+      scanHeaders: vi
+        .fn<Api['plugin']['scanHeaders']>()
+        .mockResolvedValue({ headers: [], skipped: [] })
     },
     dialog: {
       openFolder: vi.fn<Api['dialog']['openFolder']>().mockResolvedValue(null),

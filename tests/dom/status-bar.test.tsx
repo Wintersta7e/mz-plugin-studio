@@ -28,7 +28,9 @@ async function openProject(headers: ScannedPluginHeader[]): Promise<void> {
     'api',
     createFakeApi({
       plugin: {
-        scanHeaders: vi.fn<Window['api']['plugin']['scanHeaders']>().mockResolvedValue(headers)
+        scanHeaders: vi
+          .fn<Window['api']['plugin']['scanHeaders']>()
+          .mockResolvedValue({ headers, skipped: [] })
       }
     })
   )

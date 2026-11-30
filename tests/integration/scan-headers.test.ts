@@ -9,7 +9,12 @@ import log from 'electron-log/main'
 import * as ts from 'typescript'
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { setCurrentProjectRoot } from '../../src/main/file-access'
-import { IPC_CHANNELS, type ScannedPluginHeader } from '../../src/shared/ipc-types'
+import {
+  IPC_CHANNELS,
+  type PluginHeaderScan,
+  type ScannedPluginHeader,
+  type SkippedPluginFile
+} from '../../src/shared/ipc-types'
 import { registerMainHandlers } from '../helpers/fake-ipc'
 import { sourceFiles } from '../helpers/source-files'
 
@@ -43,6 +48,29 @@ function isHeaderList(value: unknown): value is ScannedPluginHeader[] {
   return isList(value) && value.every((entry) => isHeader(entry))
 }
 
+function isSkippedFile(value: unknown): value is SkippedPluginFile {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'filename' in value &&
+    typeof value.filename === 'string' &&
+    'reason' in value &&
+    typeof value.reason === 'string'
+  )
+}
+
+function isHeaderScan(value: unknown): value is PluginHeaderScan {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'headers' in value &&
+    isHeaderList(value.headers) &&
+    'skipped' in value &&
+    isList(value.skipped) &&
+    value.skipped.every((entry) => isSkippedFile(entry))
+  )
+}
+
 /**
 A fresh project whose plugins folder holds `files`: text, raw bytes, or a folder for `'folder'`
 */
@@ -66,8 +94,8 @@ async function scan(files: Record<string, string>): Promise<ScannedPluginHeader[
   // The scan acts only on the open project; this folder holds plugins only, so it is set directly
   setCurrentProjectRoot(project)
   const results = await ipc.invoke(IPC_CHANNELS.PLUGIN_SCAN_HEADERS, project)
-  if (!isHeaderList(results)) throw new Error('the scan did not answer a list of plugin headers')
-  return results.toSorted((a, b) => a.filename.localeCompare(b.filename))
+  if (!isHeaderScan(results)) throw new Error('the scan did not answer plugin headers')
+  return results.headers.toSorted((a, b) => a.filename.localeCompare(b.filename))
 }
 
 const order = (h: ScannedPluginHeader) => [h.filename, h.base, h.orderAfter, h.orderBefore]
@@ -172,21 +200,31 @@ async function releaseHeld(): Promise<void> {
   for (const release of held.splice(0)) await release()
 }
 
+interface ProjectScan {
+  scanned: unknown[][]
+  skipped: SkippedPluginFile[]
+  leftOut: string[]
+}
+
 /**
-Runs the scan over `project` as the open project: each header's load order, and the files it
-logged as left out
+Runs the scan over `project` as the open project: each header's load order, the files it
+answered as skipped and the files it logged as left out
 */
-async function scanProject(project: string): Promise<{ scanned: unknown[][]; leftOut: string[] }> {
+async function scanProject(project: string): Promise<ProjectScan> {
   const ipc = registerMainHandlers()
   setCurrentProjectRoot(project)
   const before = warn.mock.calls.length
-  const headers = await ipc.invoke(IPC_CHANNELS.PLUGIN_SCAN_HEADERS, project)
-  if (!isHeaderList(headers)) throw new Error('the scan did not answer a list of plugin headers')
+  const answer = await ipc.invoke(IPC_CHANNELS.PLUGIN_SCAN_HEADERS, project)
+  if (!isHeaderScan(answer)) throw new Error('the scan did not answer plugin headers')
   const leftOut = warn.mock.calls
     .slice(before)
     .map((call) => String(call[0]))
     .filter((line) => line.startsWith('[plugin:scan-headers] Left out'))
-  return { scanned: headers.map((header) => order(header)), leftOut }
+  return {
+    scanned: answer.headers.map((header) => order(header)),
+    skipped: answer.skipped,
+    leftOut
+  }
 }
 
 const VALID =
@@ -235,13 +273,23 @@ describe('the header scan with a file it cannot read', () => {
       })
       held.push(await holdUnreadable(path.join(project, 'js', 'plugins', 'Locked.js')))
 
-      const { scanned, leftOut } = await scanProject(project)
+      const { scanned, skipped, leftOut } = await scanProject(project)
+      process.stdout.write(`scanned ${String(scanned.length)}, skipped ${String(skipped.length)}\n`)
 
       expect(
-        { scanned, leftOut: leftOut.toSorted((a, b) => a.localeCompare(b)) },
-        `scanned ${String(scanned.length)}, left out ${String(leftOut.length)}`
+        {
+          scanned,
+          skipped: skipped.toSorted((a, b) => a.filename.localeCompare(b.filename)),
+          leftOut: leftOut.toSorted((a, b) => a.localeCompare(b))
+        },
+        `scanned ${String(scanned.length)}, skipped ${String(skipped.length)}`
       ).toStrictEqual({
         scanned: [['Good.js', ['CoreLib'], [], []]],
+        skipped: [
+          { filename: 'Latin1.js', reason: 'not UTF-8' },
+          { filename: 'Locked.js', reason: 'could not be read' },
+          { filename: 'x.js', reason: 'not a file' }
+        ],
         leftOut: [
           '[plugin:scan-headers] Left out Latin1.js: not UTF-8',
           '[plugin:scan-headers] Left out Locked.js: could not be read',
@@ -288,6 +336,7 @@ describe('the header scan with a file it cannot read', () => {
     expect.assertions(1)
 
     const { decoders, decodeCalls } = mainSites()
+    process.stdout.write(`strict decoders in main: ${String(decoders)}\n`)
 
     expect(
       { decoders, decodeCalls },

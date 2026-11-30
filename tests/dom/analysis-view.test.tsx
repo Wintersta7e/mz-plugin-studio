@@ -53,12 +53,13 @@ describe('analysis view', () => {
     expect.hasAssertions()
 
     const user = userEvent.setup()
-    const scanHeaders = vi
-      .fn<Window['api']['plugin']['scanHeaders']>()
-      .mockResolvedValue([
+    const scanHeaders = vi.fn<Window['api']['plugin']['scanHeaders']>().mockResolvedValue({
+      headers: [
         header('Alpha', ['Scene_Map.prototype.update']),
         header('Beta', ['Scene_Map.prototype.update'])
-      ])
+      ],
+      skipped: []
+    })
     vi.stubGlobal('api', createFakeApi({ plugin: { scanHeaders } }))
     act(() => {
       useProjectStore.getState().setProject(sampleProject())

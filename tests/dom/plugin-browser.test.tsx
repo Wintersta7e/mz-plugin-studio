@@ -283,10 +283,13 @@ describe('plugin browser: the plugin list', () => {
       orderBefore: [],
       overrides: []
     }
-    vi.mocked(globalThis.api.plugin.scanHeaders).mockResolvedValue([
-      { ...header, filename: 'Alpha.js', name: 'Alpha' },
-      { ...header, filename: 'Beta.js', name: 'Beta', base: ['Gamma'] }
-    ])
+    vi.mocked(globalThis.api.plugin.scanHeaders).mockResolvedValue({
+      headers: [
+        { ...header, filename: 'Alpha.js', name: 'Alpha' },
+        { ...header, filename: 'Beta.js', name: 'Beta', base: ['Gamma'] }
+      ],
+      skipped: []
+    })
     await act(async () => {
       await useProjectStore.getState().scanDependencies()
     })
