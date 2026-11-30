@@ -89,8 +89,10 @@ test('the main views have no accessibility violations', async ({ twin }) => {
   await page.getByTestId('editor-tab-commands').click()
   await page.getByTestId('command-add').click()
   await page.getByTestId('command-arg-add').click()
-  // The plugin still holds the parameter added above
-  await previewShows(page, 'newParameter', 'args')
+  // The preview shows the new argument's tag, the last edit, and still the parameter added
+  // above. Both sit in the header, in view in a window of the smallest screen; the command's
+  // handler below them is not.
+  await previewShows(page, 'newParameter', 'arg')
   results.push(await scan(page, 'commands'))
 
   await page.getByTestId('settings-open').click()
