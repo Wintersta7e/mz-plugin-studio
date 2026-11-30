@@ -13,6 +13,7 @@ import { Button } from '../ui/button'
 import { cn } from '../../lib/utilities'
 import type { ConflictReport, PluginConflict } from '../../lib/conflict-detector'
 import type { DependencyIssue, DependencyReport } from '../../lib/dependency-analyzer'
+import type { SkippedPluginFile } from '../../../../shared/ipc-types'
 
 // Each entry keyed by its text and how often it came before, so a repeat keeps a key of its own
 function keyedByText<T>(
@@ -146,10 +147,35 @@ function NoneFound({ text }: Readonly<{ text: string }>) {
   )
 }
 
-function ConflictList({ conflicts }: Readonly<{ conflicts: readonly PluginConflict[] }>) {
-  if (conflicts.length === 0) return <NoneFound text="No conflicts detected" />
+// How many plugin files the conflict check could not cover, as the scan could not read them
+function NotReadNote({ count }: Readonly<{ count: number }>) {
+  const files = count === 1 ? '1 plugin file' : `${String(count)} plugin files`
+  return (
+    <div className="flex items-center gap-2 pt-3 text-sm text-amber-500">
+      <AlertTriangle className="h-4 w-4" />
+      {`${files} could not be read and ${count === 1 ? 'was' : 'were'} not checked for conflicts`}
+    </div>
+  )
+}
+
+function ConflictList({
+  conflicts,
+  notRead
+}: Readonly<{ conflicts: readonly PluginConflict[]; notRead: number }>) {
+  if (notRead === 0 && conflicts.length === 0) return <NoneFound text="No conflicts detected" />
+  if (conflicts.length === 0) {
+    return (
+      <>
+        <div className="pt-3 text-sm text-muted-foreground">
+          No conflicts among the plugins read
+        </div>
+        <NotReadNote count={notRead} />
+      </>
+    )
+  }
   return (
     <div className="divide-y divide-border">
+      {notRead > 0 && <NotReadNote count={notRead} />}
       {keyedByText(conflicts, (conflict) => conflict.method).map(({ key, entry: conflict }) => (
         <div key={key} className="py-3">
           <div className="flex items-center gap-2">
@@ -213,10 +239,55 @@ function IssueList({ issues }: Readonly<{ issues: readonly DependencyIssue[] }>)
   )
 }
 
-// The overview and the conflicts and dependencies cards of the last scan
+// The plugin files the last scan could not read, each with why
+function SkippedCard({ skipped }: Readonly<{ skipped: readonly SkippedPluginFile[] }>) {
+  const [isOpen, setIsOpen] = useState(true)
+  return (
+    <AnalysisCard
+      title="Plugin Files Not Read"
+      isOpen={isOpen}
+      setIsOpen={setIsOpen}
+      badge={
+        <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-500">
+          {skipped.length}
+        </span>
+      }
+    >
+      <ul className="space-y-1 pt-3 text-sm">
+        {skipped.map((file) => (
+          <li key={file.filename} className="text-amber-500">
+            {`${file.filename} \u{2014} ${file.reason}`}
+          </li>
+        ))}
+      </ul>
+    </AnalysisCard>
+  )
+}
+
+// A scan that failed as a whole: nothing was read, so no report is shown
+function ScanFailed({ reason }: Readonly<{ reason: string }>) {
+  return (
+    <div
+      role="alert"
+      className="mb-4 flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-500"
+    >
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+      <div>
+        <p>
+          {"The project's plugins could not be scanned; no claim about dependencies or conflicts."}
+        </p>
+        <p className="pt-1 text-xs">{reason}</p>
+      </div>
+    </div>
+  )
+}
+
+// The overview and the conflicts and dependencies cards of the last scan, and the files it
+// could not read
 function AnalysisReport({
   conflictReport,
   dependencyReport,
+  skipped,
   isConflictsOpen,
   setIsConflictsOpen,
   isDependenciesOpen,
@@ -224,6 +295,7 @@ function AnalysisReport({
 }: Readonly<{
   conflictReport: ConflictReport | null
   dependencyReport: DependencyReport | null
+  skipped: readonly SkippedPluginFile[]
   isConflictsOpen: boolean
   setIsConflictsOpen: (isOpen: boolean) => void
   isDependenciesOpen: boolean
@@ -254,7 +326,7 @@ function AnalysisReport({
           )
         }
       >
-        <ConflictList conflicts={conflicts} />
+        <ConflictList conflicts={conflicts} notRead={skipped.length} />
       </AnalysisCard>
       <AnalysisCard
         title="Dependencies"
@@ -277,6 +349,7 @@ function AnalysisReport({
       >
         <IssueList issues={issues} />
       </AnalysisCard>
+      {skipped.length > 0 && <SkippedCard skipped={skipped} />}
     </>
   )
 }
@@ -285,6 +358,8 @@ export function AnalysisView() {
   const project = useProjectStore((s) => s.project)
   const conflictReport = useProjectStore((s) => s.conflictReport)
   const dependencyReport = useProjectStore((s) => s.dependencyReport)
+  const scanSkipped = useProjectStore((s) => s.scanSkipped)
+  const scanFailure = useProjectStore((s) => s.scanFailure)
   const isScanning = useProjectStore((s) => s.isScanning)
   const scanDependencies = useProjectStore((s) => s.scanDependencies)
 
@@ -317,10 +392,13 @@ export function AnalysisView() {
       {/* Loading state during initial scan */}
       {isInitialScan && <ScanSkeleton />}
 
-      {!isInitialScan && (
+      {!isInitialScan && scanFailure !== null && <ScanFailed reason={scanFailure} />}
+
+      {!isInitialScan && scanFailure === null && (
         <AnalysisReport
           conflictReport={conflictReport}
           dependencyReport={dependencyReport}
+          skipped={scanSkipped}
           isConflictsOpen={isConflictsOpen}
           setIsConflictsOpen={setIsConflictsOpen}
           isDependenciesOpen={isDependenciesOpen}

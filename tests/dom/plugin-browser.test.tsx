@@ -283,10 +283,13 @@ describe('plugin browser: the plugin list', () => {
       orderBefore: [],
       overrides: []
     }
-    vi.mocked(globalThis.api.plugin.scanHeaders).mockResolvedValue([
-      { ...header, filename: 'Alpha.js', name: 'Alpha' },
-      { ...header, filename: 'Beta.js', name: 'Beta', base: ['Gamma'] }
-    ])
+    vi.mocked(globalThis.api.plugin.scanHeaders).mockResolvedValue({
+      headers: [
+        { ...header, filename: 'Alpha.js', name: 'Alpha' },
+        { ...header, filename: 'Beta.js', name: 'Beta', base: ['Gamma'] }
+      ],
+      skipped: []
+    })
     await act(async () => {
       await useProjectStore.getState().scanDependencies()
     })
@@ -325,6 +328,44 @@ describe('plugin browser: the plugin list', () => {
     await user.click(screen.getByRole('button', { name: 'Close plugin browser' }))
 
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('plugin browser: a plugins folder that cannot be read', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('shows why the plugins folder could not be read and lists nothing, on opening and on refresh', async () => {
+    expect.hasAssertions()
+
+    // The rejection as it crosses the IPC boundary from main
+    const denied = new Error(
+      "Error invoking remote method 'plugin:list': Error: EACCES: permission denied, scandir 'js/plugins'"
+    )
+    const notRead =
+      "The plugins folder could not be read: EACCES: permission denied, scandir 'js/plugins'"
+    vi.mocked(globalThis.api.plugin.list)
+      .mockRejectedValueOnce(denied)
+      .mockResolvedValueOnce([FILE])
+      .mockRejectedValueOnce(denied)
+    const user = userEvent.setup()
+    renderBrowser()
+    const onOpening = await screen.findByRole('alert')
+
+    expect(onOpening).toHaveTextContent(notRead)
+    expect(screen.queryByText('No plugins found in js/plugins.')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Refresh plugin list' }))
+    await screen.findByTitle(FILE)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Refresh plugin list' }))
+    const onRefresh = await screen.findByRole('alert')
+
+    expect(onRefresh).toHaveTextContent(notRead)
+    expect(screen.queryByTitle(FILE)).not.toBeInTheDocument()
   })
 })
 

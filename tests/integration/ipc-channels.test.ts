@@ -171,6 +171,16 @@ function queueDialogAnswers(project: string, chosen: string): void {
   showMessageBox.mockResolvedValueOnce({ response: 1, checkboxChecked: false })
 }
 
+/**
+The header scan's answer: `plugin`'s header among the read ones, and no file skipped
+*/
+function scanHolding(plugin: string): unknown {
+  return {
+    headers: expect.arrayContaining([expect.objectContaining({ filename: plugin })]) as unknown,
+    skipped: []
+  }
+}
+
 describe('ipc channels: valid calls', () => {
   beforeEach(clearCalls)
 
@@ -199,11 +209,11 @@ describe('ipc channels: valid calls', () => {
     })
 
     expect({ folder, validated, loaded, listed, headers, load: keysOf(load) }).toStrictEqual({
-      folder: project,
+      folder: { kind: 'project', root: project },
       validated: { valid: true },
       loaded: expect.objectContaining({ gameTitle: expect.any(String) as unknown }) as unknown,
       listed: expect.arrayContaining([plugin]) as unknown,
-      headers: expect.arrayContaining([expect.objectContaining({ filename: plugin })]) as unknown,
+      headers: scanHolding(plugin),
       load: new Set(['path', 'plugin', 'sha256'])
     })
     expect({ raw: keysOf(raw), parsed, saved }).toStrictEqual({

@@ -259,11 +259,11 @@ test("reads by path only inside the project's plugins folder or from a chosen fi
   const project = await loadFixtureProject(app, page)
 
   // The open project's own channels answer the window: the scan reads every plugin header
-  const headers = await page.evaluate(
+  const scan = await page.evaluate(
     async (project) => globalThis.api.plugin.scanHeaders(project),
     project
   )
-  expect(headers.find((header) => header.filename === 'Fixture_Dependent.js')).toMatchObject({
+  expect(scan.headers.find((header) => header.filename === 'Fixture_Dependent.js')).toMatchObject({
     name: 'Fixture_Dependent',
     base: ['Fixture_HandWritten'],
     orderAfter: ['Fixture_HandWritten']

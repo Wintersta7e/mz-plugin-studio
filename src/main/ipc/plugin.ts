@@ -7,11 +7,13 @@ import { compileCheck } from '../services/syntax-check'
 import type { PluginDefinition } from '../../shared/types/plugin'
 import type {
   LoadedPlugin,
+  PluginHeaderScan,
   RawPluginFile,
   SaveConflict,
   SaveGuard,
   SaveResult,
   ScannedPluginHeader,
+  SkippedPluginFile,
   SyntaxProblem
 } from '../../shared/ipc-types'
 import { extractOverrides } from '../../shared/override-extractor'
@@ -316,11 +318,11 @@ async function scanPluginFile(pluginsDirectory: string, filename: string): Promi
 }
 
 /**
-The load-order tags and prototype overrides of every plugin file in a project, in listing
-order; a file that cannot be read or parsed is left out. None when `js/plugins` is missing;
+The load-order tags and prototype overrides of every plugin file in a project, and the files
+it could not read or parse, each in listing order. None of either when `js/plugins` is missing;
 any other failure to list it rejects.
 */
-async function scanPluginHeaders(projectPath: string): Promise<ScannedPluginHeader[]> {
+async function scanPluginHeaders(projectPath: string): Promise<PluginHeaderScan> {
   const jsFiles = await pluginFileNames(projectPath, 'plugin:scan-headers')
   const pluginsDirectory = path.join(projectPath, 'js', 'plugins')
 
@@ -329,17 +331,19 @@ async function scanPluginHeaders(projectPath: string): Promise<ScannedPluginHead
     jsFiles.map(async (file) => scanPluginFile(pluginsDirectory, file))
   )
   const headers: ScannedPluginHeader[] = []
+  const skipped: SkippedPluginFile[] = []
   for (const result of results) {
     if (result.ok) {
       headers.push(result.header)
     } else {
       log.warn(`[plugin:scan-headers] Left out ${result.filename}: ${result.reason}`)
+      skipped.push({ filename: result.filename, reason: result.reason })
     }
   }
   log.info(
-    `[plugin:scan-headers] Scanned ${String(headers.length)} plugins, left out ${String(results.length - headers.length)}`
+    `[plugin:scan-headers] Scanned ${String(headers.length)} plugins, skipped ${String(skipped.length)}`
   )
-  return headers
+  return { headers, skipped }
 }
 
 type PluginChannel =

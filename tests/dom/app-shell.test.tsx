@@ -58,7 +58,7 @@ const validateRefused = (reason: string): Mock<ProjectApi['validate']> => {
 
 // Renders the app with `project` behind the fake api and opens `FOLDER` with Ctrl+O
 const openFolder = async (project: NonNullable<FakeApiOverrides['project']>): Promise<void> => {
-  const openFolderDialog = vi.fn<OpenFolder>().mockResolvedValue(FOLDER)
+  const openFolderDialog = vi.fn<OpenFolder>().mockResolvedValue({ kind: 'project', root: FOLDER })
   vi.stubGlobal('api', createFakeApi({ dialog: { openFolder: openFolderDialog }, project }))
   render(<App />)
   fireEvent.keyDown(globalThis.window, { key: 'o', code: 'KeyO', ctrlKey: true })
@@ -208,7 +208,9 @@ const openFixtureProject = async (
 ): Promise<void> => {
   const project = await createFakeApi().project.load(PROJECT)
   const overrides: FakeApiOverrides = {
-    dialog: { openFolder: vi.fn<OpenFolder>().mockResolvedValue(PROJECT) },
+    dialog: {
+      openFolder: vi.fn<OpenFolder>().mockResolvedValue({ kind: 'project', root: PROJECT })
+    },
     project: {
       validate: validatesAs({ valid: true }),
       load: vi.fn<ProjectApi['load']>().mockResolvedValue({ ...project, path: PROJECT })
@@ -446,7 +448,9 @@ describe('app shell: welcome screen and views', APP_TIMEOUT, () => {
 
     const user = userEvent.setup()
     const overrides: FakeApiOverrides = {
-      dialog: { openFolder: vi.fn<OpenFolder>().mockResolvedValue('/project') },
+      dialog: {
+        openFolder: vi.fn<OpenFolder>().mockResolvedValue({ kind: 'project', root: '/project' })
+      },
       project: {
         validate: validatesAs({ valid: true }),
         load: vi.fn<ProjectApi['load']>().mockResolvedValue(sampleProject())

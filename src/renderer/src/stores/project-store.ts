@@ -22,6 +22,7 @@ import type {
 import { validateDependencies, type DependencyReport } from '../lib/dependency-analyzer'
 import { detectConflicts, type ConflictReport } from '../lib/conflict-detector'
 import mzClasses from '../data/mz-classes.json'
+import type { SkippedPluginFile } from '../../../shared/ipc-types'
 
 /**
 A loaded project's game data: the project's lists, without its path, title and map list
@@ -35,6 +36,14 @@ interface ProjectState extends GameData {
   error: string | null
   dependencyReport: DependencyReport | null
   conflictReport: ConflictReport | null
+  /**
+  The plugin files the last scan could not read, with why; kept in memory only
+  */
+  scanSkipped: readonly SkippedPluginFile[]
+  /**
+  Why the last scan failed as a whole, or null; kept in memory only
+  */
+  scanFailure: string | null
   isScanning: boolean
 
   setProject: (project: MZProject | null) => void
@@ -103,12 +112,14 @@ export const useProjectStore = create<ProjectState>()(
       ...noGameData(),
       dependencyReport: null,
       conflictReport: null,
+      scanSkipped: [],
+      scanFailure: null,
       isScanning: false,
 
       setProject: (project) => {
         set({ project, error: null })
         if (!project) {
-          set({ dependencyReport: null, conflictReport: null })
+          set({ dependencyReport: null, conflictReport: null, scanSkipped: [], scanFailure: null })
         }
       },
       addRecentProject: (path) =>
@@ -138,6 +149,8 @@ export const useProjectStore = create<ProjectState>()(
           ...noGameData(),
           dependencyReport: null,
           conflictReport: null,
+          scanSkipped: [],
+          scanFailure: null,
           isScanning: false,
           error: null
         }),
@@ -147,13 +160,26 @@ export const useProjectStore = create<ProjectState>()(
 
         set({ isScanning: true })
         try {
-          const headers = await globalThis.api.plugin.scanHeaders(project.path)
+          const { headers, skipped } = await globalThis.api.plugin.scanHeaders(project.path)
           const report = validateDependencies(headers)
           const conflicts = detectConflicts(headers, mzClasses)
-          set({ dependencyReport: report, conflictReport: conflicts, isScanning: false })
+          set({
+            dependencyReport: report,
+            conflictReport: conflicts,
+            scanSkipped: skipped,
+            scanFailure: null,
+            isScanning: false
+          })
         } catch (error) {
           log.error('Dependency scan failed:', error)
-          set({ isScanning: false })
+          // A failed scan reads nothing, so no earlier report may stand for it
+          set({
+            dependencyReport: null,
+            conflictReport: null,
+            scanSkipped: [],
+            scanFailure: error instanceof Error ? error.message : String(error),
+            isScanning: false
+          })
         }
       },
       clearDependencyReport: () => set({ dependencyReport: null, conflictReport: null })

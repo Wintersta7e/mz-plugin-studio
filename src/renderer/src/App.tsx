@@ -177,6 +177,10 @@ function useUnloadGuard(): void {
   }, [])
 }
 
+// Why a folder picked in Open Project opened nothing
+const NOT_A_PROJECT =
+  'no RPG Maker MZ project in this folder or the two above it — choose the folder that holds data and js.'
+
 // Shows why the folder at `path` could not be opened as a project
 function notifyOpenFailure(path: string, detail: string): void {
   useToastStore.getState().addToast({
@@ -247,7 +251,8 @@ function useProjectOpening(): ProjectOpening {
 
         const projectData = await globalThis.api.project.load(path)
         setProject(projectData)
-        addRecentProject(path)
+        // The folder main loaded, so every way of opening a project keeps one recent entry
+        addRecentProject(projectData.path)
 
         // Use data already loaded by parseProject — avoids 14 redundant IPC file reads
         setAllGameData(gameDataOf(projectData))
@@ -273,11 +278,15 @@ function useProjectOpening(): ProjectOpening {
   const openProject = useCallback(async () => {
     // Opens beside the most recent project, so its siblings show
     const recent = recentProjects.at(0)
-    const path = await globalThis.api.dialog.openFolder(
+    const found = await globalThis.api.dialog.openFolder(
       recent === undefined ? {} : { defaultPath: recent }
     )
-    if (path === null || path === '') return
-    await loadProject(path)
+    if (found === null) return
+    if (found.kind === 'not-project') {
+      notifyOpenFailure(found.picked, NOT_A_PROJECT)
+      return
+    }
+    await loadProject(found.root)
   }, [loadProject, recentProjects])
 
   const openRecentProject = useCallback(

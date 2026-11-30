@@ -26,8 +26,9 @@ vi.mock<{ default: RendererLoggerView }>(import('electron-log/renderer'), () => 
   }
 }))
 
+import { isRecord } from '../../src/renderer/src/stores/persist'
 import { useProjectStore } from '../../src/renderer/src/stores/project-store'
-import { unstubGlobals } from './support/load-persisted'
+import { flushStores, unstubGlobals } from './support/load-persisted'
 
 type ScanHeaders = Window['api']['plugin']['scanHeaders']
 
@@ -71,7 +72,9 @@ describe('projectStore: setProject', () => {
         loadOrder: [],
         pluginNames: []
       },
-      conflictReport: { conflicts: [], totalOverrides: 0, health: 'clean' as const }
+      conflictReport: { conflicts: [], totalOverrides: 0, health: 'clean' as const },
+      scanSkipped: [{ filename: 'Bad.js', reason: 'not UTF-8' }],
+      scanFailure: 'EACCES'
     })
 
     useProjectStore.getState().setProject(null)
@@ -81,6 +84,10 @@ describe('projectStore: setProject', () => {
     expect(state.project).toBeNull()
     expect(state.dependencyReport).toBeNull()
     expect(state.conflictReport).toBeNull()
+    expect({ skipped: state.scanSkipped, failure: state.scanFailure }).toStrictEqual({
+      skipped: [],
+      failure: null
+    })
   })
 })
 
@@ -145,22 +152,25 @@ describe('projectStore: clearProject', () => {
       },
       conflictReport: { conflicts: [], totalOverrides: 0, health: 'clean' as const },
       error: 'some error',
-      isScanning: true
+      isScanning: true,
+      scanSkipped: [{ filename: 'Bad.js', reason: 'not UTF-8' }],
+      scanFailure: 'EACCES'
     })
 
     useProjectStore.getState().clearProject()
 
-    const { project, switches, variables, dependencyReport, conflictReport, error, isScanning } =
-      useProjectStore.getState()
+    const state = useProjectStore.getState()
 
     expect({
-      project,
-      switches,
-      variables,
-      dependencyReport,
-      conflictReport,
-      error,
-      isScanning
+      project: state.project,
+      switches: state.switches,
+      variables: state.variables,
+      dependencyReport: state.dependencyReport,
+      conflictReport: state.conflictReport,
+      error: state.error,
+      isScanning: state.isScanning,
+      scanSkipped: state.scanSkipped,
+      scanFailure: state.scanFailure
     }).toStrictEqual({
       project: null,
       switches: [],
@@ -168,7 +178,9 @@ describe('projectStore: clearProject', () => {
       dependencyReport: null,
       conflictReport: null,
       error: null,
-      isScanning: false
+      isScanning: false,
+      scanSkipped: [],
+      scanFailure: null
     })
   })
 
@@ -201,7 +213,9 @@ describe('projectStore: scanDependencies', () => {
       }
     ]
 
-    const scanHeadersMock = vi.fn<ScanHeaders>().mockResolvedValue(mockHeaders)
+    const scanHeadersMock = vi
+      .fn<ScanHeaders>()
+      .mockResolvedValue({ headers: mockHeaders, skipped: [] })
     stubScanHeaders(scanHeadersMock)
 
     useProjectStore.setState({ project: sampleProject('/games/project') })
@@ -239,7 +253,7 @@ describe('projectStore: scanDependencies', () => {
     const p1 = useProjectStore.getState().scanDependencies()
     const p2 = useProjectStore.getState().scanDependencies()
 
-    resolveFirst([])
+    resolveFirst({ headers: [], skipped: [] })
     await Promise.all([p1, p2])
 
     expect(scanHeadersMock).toHaveBeenCalledTimes(1)
@@ -256,5 +270,63 @@ describe('projectStore: scanDependencies', () => {
     await useProjectStore.getState().scanDependencies()
 
     expect(useProjectStore.getState().isScanning).toBe(false)
+  })
+})
+
+describe('projectStore: what a scan could not read', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('keeps the skipped plugin files of the last scan in memory and never saves them', async () => {
+    expect.hasAssertions()
+
+    const skipped = [
+      { filename: 'Latin1.js', reason: 'not UTF-8' },
+      { filename: 'x.js', reason: 'not a file' }
+    ]
+    stubScanHeaders(vi.fn<ScanHeaders>().mockResolvedValue({ headers: [], skipped }))
+    useProjectStore.setState({ project: sampleProject('/games/p'), scanFailure: 'earlier failure' })
+    useProjectStore.getState().addRecentProject('/games/p')
+
+    await useProjectStore.getState().scanDependencies()
+    flushStores()
+    const saved: unknown = JSON.parse(localStorage.getItem('mz-plugin-studio-project') ?? 'null')
+    const state = useProjectStore.getState()
+
+    expect({
+      skipped: state.scanSkipped,
+      failure: state.scanFailure,
+      savedKeys: isRecord(saved) && isRecord(saved['state']) ? Object.keys(saved['state']) : []
+    }).toStrictEqual({ skipped, failure: null, savedKeys: ['recentProjects', 'schemaVersion'] })
+  })
+
+  it('clears both reports when a scan fails and keeps why', async () => {
+    expect.hasAssertions()
+
+    stubScanHeaders(vi.fn<ScanHeaders>().mockRejectedValue(new Error('EACCES: permission denied')))
+    useProjectStore.setState({
+      project: sampleProject('/games/p'),
+      dependencyReport: { issues: [], health: 'healthy', loadOrder: [], pluginNames: [] },
+      conflictReport: { conflicts: [], totalOverrides: 0, health: 'clean' },
+      scanSkipped: [{ filename: 'Bad.js', reason: 'not UTF-8' }]
+    })
+
+    await useProjectStore.getState().scanDependencies()
+    const state = useProjectStore.getState()
+
+    expect({
+      dependencyReport: state.dependencyReport,
+      conflictReport: state.conflictReport,
+      skipped: state.scanSkipped,
+      failure: state.scanFailure,
+      isScanning: state.isScanning
+    }).toStrictEqual({
+      dependencyReport: null,
+      conflictReport: null,
+      skipped: [],
+      failure: 'EACCES: permission denied',
+      isScanning: false
+    })
   })
 })

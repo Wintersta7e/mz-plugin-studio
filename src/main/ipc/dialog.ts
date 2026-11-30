@@ -6,6 +6,7 @@ import type {
   MessageDialogOptions,
   OpenFileOptions,
   OpenFolderOptions,
+  OpenFolderResult,
   SaveFileOptions
 } from '../../shared/ipc-types'
 import {
@@ -84,14 +85,71 @@ export async function showMessageDialog(
 }
 
 /**
-Shows the folder picker; returns the chosen folder, or null when cancelled.
-A chosen folder that is an RPG Maker MZ project becomes a project folder `project:load` opens
-without asking; any other folder is returned and granted nothing.
+The most folders a pick names its project by: the pick and two folders above it
+*/
+const MAX_PROJECT_ROOT_CANDIDATES = 3
+
+/**
+The folders a pick in the folder dialog may name its project by, nearest first: the resolved
+pick, then up to two folders above it. The list stops before the first folder that cannot be a
+project folder (a drive, filesystem or network share root), so a walk never leaves the share
+the user browsed.
+@internal exported for tests
+*/
+export function projectRootCandidates(picked: string, pathImpl: PlatformPath = path): string[] {
+  const candidates: string[] = []
+  let candidate = pathImpl.resolve(picked)
+  while (
+    candidates.length < MAX_PROJECT_ROOT_CANDIDATES &&
+    isProjectPathSafe(candidate, pathImpl)
+  ) {
+    candidates.push(candidate)
+    candidate = pathImpl.dirname(candidate)
+  }
+  return candidates
+}
+
+/**
+Why `folder` cannot be a project folder, or undefined when it can
+*/
+function projectPathRefusal(folder: string, pathImpl: PlatformPath = path): string | undefined {
+  try {
+    assertSafeProjectPath(folder, pathImpl)
+    return undefined
+  } catch (error) {
+    return reasonOf(error)
+  }
+}
+
+const isProjectPathSafe = (folder: string, pathImpl: PlatformPath): boolean =>
+  projectPathRefusal(folder, pathImpl) === undefined
+
+/**
+The first of `candidates` that is an RPG Maker MZ project, and why the first one is not when
+none is; each is checked only after the one before it was refused
+*/
+async function firstProject(
+  candidates: readonly string[]
+): Promise<{ root: string } | { reason: string | undefined }> {
+  let reason: string | undefined
+  for (const candidate of candidates) {
+    const validation = await ProjectParser.validateProject(candidate)
+    if (validation.valid) return { root: candidate }
+    reason ??= validation.error ?? 'not an RPG Maker MZ project'
+  }
+  return { reason }
+}
+
+/**
+Shows the folder picker; returns the RPG Maker MZ project that holds the chosen folder, the
+chosen folder itself or one up to two folders above it, nearest first, or null when cancelled.
+That project folder becomes one `project:load` opens without asking; a chosen folder in no
+project is returned with the reason and grants nothing.
 */
 async function openFolderDialog(
   dialog: Pick<Dialog, 'showOpenDialog'>,
   options: Omit<OpenFolderOptions, 'defaultPath'> & { defaultPath?: string | undefined } = {}
-): Promise<string | null> {
+): Promise<OpenFolderResult | null> {
   const result = await dialog.showOpenDialog({
     ...(options.defaultPath !== undefined && { defaultPath: options.defaultPath }),
     properties: ['openDirectory'],
@@ -104,16 +162,19 @@ async function openFolderDialog(
     return null
   }
 
-  log.info(`[dialog:open-folder] Selected: ${selected}`)
-  const validation = await ProjectParser.validateProject(path.resolve(selected))
-  if (validation.valid) {
-    await recordProjectRoot(selected)
-  } else {
-    log.info(
-      `[dialog:open-folder] Not a project folder, granted nothing: ${selected} (${validation.error ?? 'not valid'})`
-    )
+  const candidates = projectRootCandidates(selected)
+  const found = await firstProject(candidates)
+  const count = String(candidates.length)
+  if ('root' in found) {
+    log.info(`[dialog:open-folder] Picked ${selected}; project ${found.root} (${count} candidates)`)
+    await recordProjectRoot(found.root)
+    return { kind: 'project', root: found.root }
   }
-  return selected
+  log.info(`[dialog:open-folder] Picked ${selected}; project none (${count} candidates)`)
+  const picked = path.resolve(selected)
+  // A pick that cannot be a project folder itself, such as a drive root, is never validated
+  const reason = found.reason ?? projectPathRefusal(picked) ?? 'not an RPG Maker MZ project'
+  return { kind: 'not-project', picked, reason }
 }
 
 /**
@@ -314,7 +375,6 @@ type DefaultingDialog = 'open-folder' | 'open-file' | 'save-file'
 /**
 Which dialogs share a remembered folder: the folder dialog, or the channel with the first
 extension of its first filter (the handler's own filter, `.js`, when there is none).
-@internal exported for tests
 */
 export function dialogKind(
   channel: DefaultingDialog,
@@ -392,12 +452,11 @@ export async function resolveDialogDefaultPath(
   const { rendererValue } = request
   switch (request.channel) {
     case 'open-folder': {
-      // Beside the suggested project, so its siblings show
-      if (rendererValue !== undefined) {
-        const parent = pathImpl.dirname(rendererValue)
-        if (await request.directoryExists(parent)) return parent
-      }
-      return existingLastDirectory(request)
+      // Where the last pick or load was, else beside the suggested project so its siblings show
+      const last = await existingLastDirectory(request)
+      if (last !== undefined || rendererValue === undefined) return last
+      const parent = pathImpl.dirname(rendererValue)
+      return (await request.directoryExists(parent)) ? parent : undefined
     }
     case 'open-file': {
       // A plugin, with a project open: its plugins folder, as save starts there
@@ -491,11 +550,19 @@ type DialogChannel =
   'dialog:open-folder' | 'dialog:save-file' | 'dialog:open-file' | 'dialog:message'
 
 /**
-Each handler reads `dialog`'s method when it runs, so a method replaced later is the one used.
+The folder each kind of dialog last chose, which main shares between the dialog and project
+handlers so a project load moves the folder dialog's too
+*/
+export interface DialogFolderMemory {
+  lastDirectory: (kind: string) => Promise<string | undefined>
+  keepFolder: (kind: string, folder: string) => void
+}
+
+/**
 The open and save dialogs open where their kind last chose, also after a restart once main
 keeps its files in the user data folder (`setProjectRootsDirectory`).
 */
-export function createDialogHandlers(dialog: DialogPort): Pick<InvokeHandlers, DialogChannel> {
+export function createDialogFolderMemory(): DialogFolderMemory {
   /**
   Folders chosen this session; they win over the file, which another app instance may write
   */
@@ -511,19 +578,6 @@ export function createDialogHandlers(dialog: DialogPort): Pick<InvokeHandlers, D
     const kept = await readDialogFolders(file)
     return kept.get(kind)
   }
-  const defaultPath = async (
-    channel: DefaultingDialog,
-    kind: string,
-    rendererValue: string | undefined
-  ): Promise<string | undefined> =>
-    resolveDialogDefaultPath({
-      channel,
-      kind,
-      rendererValue,
-      lastDirectory: await lastDirectory(kind),
-      projectRoot: getCurrentProjectRoot(),
-      directoryExists: isExistingDirectory
-    })
   /**
   Keeps the folder of a chosen path for the next dialog of its kind, in the file too unless it
   is a folder the file does not keep (then the file keeps the kind's earlier one). The dialog
@@ -550,6 +604,30 @@ export function createDialogHandlers(dialog: DialogPort): Pick<InvokeHandlers, D
       }
     })()
   }
+  return { lastDirectory, keepFolder }
+}
+
+/**
+Each handler reads `dialog`'s method when it runs, so a method replaced later is the one used.
+*/
+export function createDialogHandlers(
+  dialog: DialogPort,
+  memory: DialogFolderMemory = createDialogFolderMemory()
+): Pick<InvokeHandlers, DialogChannel> {
+  const { lastDirectory, keepFolder } = memory
+  const defaultPath = async (
+    channel: DefaultingDialog,
+    kind: string,
+    rendererValue: string | undefined
+  ): Promise<string | undefined> =>
+    resolveDialogDefaultPath({
+      channel,
+      kind,
+      rendererValue,
+      lastDirectory: await lastDirectory(kind),
+      projectRoot: getCurrentProjectRoot(),
+      directoryExists: isExistingDirectory
+    })
   const remember = (kind: string, chosen: string | null): string | null => {
     if (chosen !== null) keepFolder(kind, path.dirname(chosen))
     return chosen
@@ -562,7 +640,11 @@ export function createDialogHandlers(dialog: DialogPort): Pick<InvokeHandlers, D
       run: async (options = {}) => {
         const kind = dialogKind('open-folder')
         const seed = await defaultPath('open-folder', kind, options.defaultPath)
-        return remember(kind, await openFolderDialog(dialog, { defaultPath: seed }))
+        const found = await openFolderDialog(dialog, { defaultPath: seed })
+        // The next folder dialog opens beside the project found, else beside the pick
+        if (found !== null)
+          keepFolder(kind, path.dirname(found.kind === 'project' ? found.root : found.picked))
+        return found
       }
     },
     'dialog:save-file': {

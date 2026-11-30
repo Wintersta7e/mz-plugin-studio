@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { MessageBoxReturnValue, OpenDialogReturnValue, SaveDialogReturnValue } from 'electron'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import type * as FileAccess from '../../src/main/file-access'
 import {
   ACCESS_DENIED,
   INVOKE_CHANNELS,
@@ -17,6 +16,7 @@ import {
 } from '../../src/shared/ipc-types'
 import { afterAllTests } from '../helpers/after-all-tests'
 import { copyFixtureProject } from '../helpers/fixture-project'
+import { mainSession } from '../helpers/main-session'
 
 vi.mock<{ ipcMain: object }>(import('electron'), () => ({ ipcMain: {} }))
 
@@ -84,39 +84,9 @@ Fresh main modules registered on a stand-in for `ipcMain`, the dialogs answering
 queued
 */
 async function session(userData?: string) {
-  vi.resetModules()
-  const access: typeof FileAccess = await import('../../src/main/file-access')
-  const { registerMainHandlers } = await import('../helpers/fake-ipc')
+  const main = await mainSession(userData)
   const { default: log } = await import('electron-log/main')
-  if (userData !== undefined) access.setProjectRootsDirectory(userData)
-  const dialog = {
-    showOpenDialog: vi
-      .fn<(...args: unknown[]) => Promise<OpenDialogReturnValue>>()
-      .mockRejectedValue(new Error('no folder chosen')),
-    showMessageBox: vi
-      .fn<(...args: unknown[]) => Promise<MessageBoxReturnValue>>()
-      .mockRejectedValue(new Error('unexpected message box'))
-  }
-  const ipc = registerMainHandlers(dialog)
-  return {
-    access,
-    ipc,
-    dialog,
-    log,
-    /**
-    The user picks `folder` in the Open Project dialog
-    */
-    choose: async (folder: string): Promise<unknown> => {
-      dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [folder] })
-      return await ipc.invoke('dialog:open-folder')
-    },
-    /**
-    The next confirm is answered with `response`
-    */
-    answer: (response: number): void => {
-      dialog.showMessageBox.mockResolvedValueOnce({ response, checkboxChecked: false })
-    }
-  }
+  return { ...main, log }
 }
 
 async function freshFolder(prefix: string): Promise<string> {

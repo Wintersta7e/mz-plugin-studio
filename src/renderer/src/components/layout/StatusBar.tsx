@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { useProjectStore, usePluginStore } from '../../stores'
 import { CheckCircle, AlertTriangle, XCircle } from 'lucide-react'
 import { cn } from '../../lib/utilities'
 import type { DependencyIssue, DependencyReport } from '../../lib/dependency-analyzer'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog'
 import { ScrollArea } from '../ui/scroll-area'
+import type { SkippedPluginFile } from '../../../../shared/ipc-types'
 
 // Each issue keyed by its text and how often it came before, so a repeat keeps a key of its own
 function keyedIssues(
@@ -34,6 +35,80 @@ function IssueRow({ issue }: Readonly<{ issue: DependencyIssue }>) {
       )}
       <span>{issue.message}</span>
     </div>
+  )
+}
+
+// A dialog listing what a status entry counts, scrolled once it outgrows the window
+function StatusListDialog({
+  isOpen,
+  setIsOpen,
+  title,
+  description,
+  children
+}: Readonly<{
+  isOpen: boolean
+  setIsOpen: (isOpen: boolean) => void
+  title: string
+  description: ReactNode
+  children: ReactNode
+}>) {
+  return (
+    <Dialog open={isOpen} onOpenChange={setIsOpen}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <ScrollArea className="max-h-80">{children}</ScrollArea>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// How many plugin files the last scan could not read; a click lists each with why
+function SkippedStatus({
+  skipped,
+  isShowingSkipped,
+  setIsShowingSkipped
+}: Readonly<{
+  skipped: readonly SkippedPluginFile[]
+  isShowingSkipped: boolean
+  setIsShowingSkipped: (isShowing: boolean) => void
+}>) {
+  const count = skipped.length
+  const text = `${String(count)} plugin${count === 1 ? '' : 's'} not read`
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={text}
+        className="flex items-center gap-1 text-amber-400 hover:text-amber-300"
+        onClick={() => {
+          setIsShowingSkipped(true)
+        }}
+      >
+        <AlertTriangle className="h-3 w-3" />
+        {text}
+      </button>
+      <StatusListDialog
+        isOpen={isShowingSkipped}
+        setIsOpen={setIsShowingSkipped}
+        title="Plugins Not Read"
+        description={`${String(count)} plugin file${count === 1 ? '' : 's'} the scan could not read`}
+      >
+        <ul className="space-y-2 pr-4">
+          {skipped.map((file) => (
+            <li
+              key={file.filename}
+              className="rounded bg-amber-500/10 px-2 py-1.5 text-sm text-amber-400"
+            >
+              {`${file.filename} \u{2014} ${file.reason}`}
+            </li>
+          ))}
+        </ul>
+      </StatusListDialog>
+    </>
   )
 }
 
@@ -72,24 +147,23 @@ function DependencyStatus({
         {report.health === 'errors' && <XCircle className="h-3 w-3" />}
         {isHealthy ? 'Dependencies OK' : issuesText}
       </button>
-      <Dialog open={isShowingIssues} onOpenChange={setIsShowingIssues}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Dependency Issues</DialogTitle>
-            <DialogDescription>
-              {count} issue
-              {plural} found in project plugins
-            </DialogDescription>
-          </DialogHeader>
-          <ScrollArea className="max-h-80">
-            <div className="space-y-2 pr-4">
-              {keyedIssues(report.issues).map(({ key, issue }) => (
-                <IssueRow key={key} issue={issue} />
-              ))}
-            </div>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
+      <StatusListDialog
+        isOpen={isShowingIssues}
+        setIsOpen={setIsShowingIssues}
+        title="Dependency Issues"
+        description={
+          <>
+            {count} issue
+            {plural} found in project plugins
+          </>
+        }
+      >
+        <div className="space-y-2 pr-4">
+          {keyedIssues(report.issues).map(({ key, issue }) => (
+            <IssueRow key={key} issue={issue} />
+          ))}
+        </div>
+      </StatusListDialog>
     </>
   )
 }
@@ -100,8 +174,10 @@ export function StatusBar() {
   const savedPath = usePluginStore((s) => s.savedPath)
   const pluginName = usePluginStore((s) => s.plugin.meta.name)
   const dependencyReport = useProjectStore((s) => s.dependencyReport)
+  const scanSkipped = useProjectStore((s) => s.scanSkipped)
 
   const [isShowingIssues, setIsShowingIssues] = useState(false)
+  const [isShowingSkipped, setIsShowingSkipped] = useState(false)
   const [isShowingSaved, setIsShowingSaved] = useState(false)
   const previousDirtyRef = useRef(isDirty)
 
@@ -138,6 +214,13 @@ export function StatusBar() {
             report={dependencyReport}
             isShowingIssues={isShowingIssues}
             setIsShowingIssues={setIsShowingIssues}
+          />
+        )}
+        {scanSkipped.length > 0 && (
+          <SkippedStatus
+            skipped={scanSkipped}
+            isShowingSkipped={isShowingSkipped}
+            setIsShowingSkipped={setIsShowingSkipped}
           />
         )}
       </div>

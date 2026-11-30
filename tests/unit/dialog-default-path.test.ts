@@ -1,6 +1,6 @@
 // Where each file dialog opens: the folder the renderer suggests when it is safe and still there,
 // else the folder the same kind of dialog last chose while it is still there, else the app's own
-// default. The folder check is awaited, so a slow drive never holds up the main process.
+// default. The folder dialog checks the folder it last chose before the suggestion. The folder check is awaited, so a slow drive never holds up the main process.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -55,7 +55,7 @@ function request(
 }
 
 // Describe blocks run in shuffled order: the count prints once the last counting one ends
-const DESCRIBES = 2
+const DESCRIBES = 3
 
 function rowProblems(): string[] {
   counted.describes += 1
@@ -243,13 +243,13 @@ describe('dialog default path', () => {
     expect(checks).toHaveLength(1)
 
     checks[0]?.(false)
-    // Then the folder last chosen is checked the same way
+    // Then the suggested project's parent is checked the same way
     await vi.waitFor(() => {
       expect(checks).toHaveLength(2)
     })
     checks[1]?.(true)
 
-    await expect(resolved).resolves.toBe('/work/Other')
+    await expect(resolved).resolves.toBe('/work/Games')
   })
 
   it.each(open)('open: %s', async (_label, partial, expected) => {
@@ -267,6 +267,25 @@ describe('dialog default path', () => {
     counted.rows++
 
     expect(dialogKind(channel, filters)).toBe(expected)
+  })
+})
+
+describe('dialog default path: the folder dialog', () => {
+  afterAll(afterAllTests(rowProblems))
+
+  it('opens the folder dialog where the last pick was, before beside the suggested project', async () => {
+    expect.assertions(1)
+
+    counted.rows++
+    const seed = {
+      channel: 'open-folder',
+      rendererValue: '/work/Games/Proj',
+      lastDirectory: '/work/Other'
+    } as const
+
+    await expect(
+      resolveDialogDefaultPath(request(seed, ['/work/Games', '/work/Other']), path.posix)
+    ).resolves.toBe('/work/Other')
   })
 })
 
