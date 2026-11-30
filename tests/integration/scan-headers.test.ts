@@ -124,6 +124,11 @@ const HOLD_SCRIPT = [
   '$held.Close()'
 ].join('; ')
 
+// A test that holds a file on Windows first waits for a cold PowerShell start: the whole test
+// measured 360, 452, 2687 and 5009 ms across four CI runs, its own work near the 360, so the 5 s
+// default is not enough. Its bound covers the holder's start and the scan.
+const HELD_TEST_BOUND_MS = 30_000
+
 /**
 Makes `file` unreadable until the returned release runs: no permissions on Linux and macOS,
 held open with no sharing by a child process on Windows
@@ -216,31 +221,35 @@ describe('the header scan with a file it cannot read', () => {
     await removeProjects()
   })
 
-  it('leaves out each file it cannot read and returns the others', async () => {
-    expect.assertions(1)
+  it(
+    'leaves out each file it cannot read and returns the others',
+    { timeout: HELD_TEST_BOUND_MS },
+    async () => {
+      expect.assertions(1)
 
-    const project = await projectWith({
-      'Good.js': VALID,
-      'Latin1.js': Uint8Array.from([0x2f, 0x2f, 0x20, 0xe9, 0x0a]),
-      'x.js': 'folder',
-      'Locked.js': VALID
-    })
-    held.push(await holdUnreadable(path.join(project, 'js', 'plugins', 'Locked.js')))
+      const project = await projectWith({
+        'Good.js': VALID,
+        'Latin1.js': Uint8Array.from([0x2f, 0x2f, 0x20, 0xe9, 0x0a]),
+        'x.js': 'folder',
+        'Locked.js': VALID
+      })
+      held.push(await holdUnreadable(path.join(project, 'js', 'plugins', 'Locked.js')))
 
-    const { scanned, leftOut } = await scanProject(project)
+      const { scanned, leftOut } = await scanProject(project)
 
-    expect(
-      { scanned, leftOut: leftOut.toSorted((a, b) => a.localeCompare(b)) },
-      `scanned ${String(scanned.length)}, left out ${String(leftOut.length)}`
-    ).toStrictEqual({
-      scanned: [['Good.js', ['CoreLib'], [], []]],
-      leftOut: [
-        '[plugin:scan-headers] Left out Latin1.js: not UTF-8',
-        '[plugin:scan-headers] Left out Locked.js: could not be read',
-        '[plugin:scan-headers] Left out x.js: not a file'
-      ]
-    })
-  })
+      expect(
+        { scanned, leftOut: leftOut.toSorted((a, b) => a.localeCompare(b)) },
+        `scanned ${String(scanned.length)}, left out ${String(leftOut.length)}`
+      ).toStrictEqual({
+        scanned: [['Good.js', ['CoreLib'], [], []]],
+        leftOut: [
+          '[plugin:scan-headers] Left out Latin1.js: not UTF-8',
+          '[plugin:scan-headers] Left out Locked.js: could not be read',
+          '[plugin:scan-headers] Left out x.js: not a file'
+        ]
+      })
+    }
+  )
 
   it('scans a plugin whose file starts with a byte order mark', async () => {
     expect.assertions(1)
