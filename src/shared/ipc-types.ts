@@ -171,6 +171,13 @@ export interface OpenFolderOptions {
 }
 
 /**
+What a pick in the folder dialog found: the RPG Maker MZ project folder that holds the picked
+folder (the pick itself or up to two folders above it), or why there is none
+*/
+export type OpenFolderResult =
+  { kind: 'project'; root: string } | { kind: 'not-project'; picked: string; reason: string }
+
+/**
 Request/reply channels: the window calls, main answers; each entry is main's handler signature
 */
 interface InvokeContract {
@@ -193,7 +200,7 @@ interface InvokeContract {
   [IPC_CHANNELS.PLUGIN_LIST]: (projectPath: string) => string[]
   [IPC_CHANNELS.PLUGIN_READ_BY_PATH]: (filePath: string) => string
   [IPC_CHANNELS.PLUGIN_SCAN_HEADERS]: (projectPath: string) => ScannedPluginHeader[]
-  [IPC_CHANNELS.DIALOG_OPEN_FOLDER]: (options?: OpenFolderOptions) => string | null
+  [IPC_CHANNELS.DIALOG_OPEN_FOLDER]: (options?: OpenFolderOptions) => OpenFolderResult | null
   [IPC_CHANNELS.DIALOG_SAVE_FILE]: (options?: SaveFileOptions) => string | null
   [IPC_CHANNELS.DIALOG_OPEN_FILE]: (options?: OpenFileOptions) => string | null
   [IPC_CHANNELS.DIALOG_MESSAGE]: (options: MessageDialogOptions) => number

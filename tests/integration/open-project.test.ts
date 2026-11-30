@@ -1,14 +1,14 @@
 // Opening a project through the real main handlers: which folder `project:load` and
 // `project:validate` act on, and the one string every later request names that project by.
 // Each case starts from fresh main modules, as a new app session does.
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { MessageBoxReturnValue, OpenDialogReturnValue } from 'electron'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import type * as FileAccess from '../../src/main/file-access'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { ACCESS_DENIED, PROJECT_OPEN_CANCELLED } from '../../src/shared/ipc-types'
-import { copyFixtureProject } from '../helpers/fixture-project'
+import { afterAllTests } from '../helpers/after-all-tests'
+import { copyFixtureProject, fixturePath } from '../helpers/fixture-project'
+import { mainSession } from '../helpers/main-session'
 
 vi.mock<{ ipcMain: object }>(import('electron'), () => ({ ipcMain: {} }))
 
@@ -40,34 +40,13 @@ async function project(): Promise<string> {
 }
 
 /**
-Fresh main modules registered on a stand-in for `ipcMain`, the dialogs answering what the test
-queued
+A new session's main handlers, and where its folder dialog opens
 */
 async function session(userData?: string) {
-  vi.resetModules()
-  const access: typeof FileAccess = await import('../../src/main/file-access')
-  const { registerMainHandlers } = await import('../helpers/fake-ipc')
-  if (userData !== undefined) access.setProjectRootsDirectory(userData)
-  const dialog = {
-    showOpenDialog: vi
-      .fn<(...args: unknown[]) => Promise<OpenDialogReturnValue>>()
-      .mockRejectedValue(new Error('no folder chosen')),
-    showMessageBox: vi
-      .fn<(...args: unknown[]) => Promise<MessageBoxReturnValue>>()
-      .mockRejectedValue(new Error('unexpected message box'))
-  }
-  const ipc = registerMainHandlers(dialog)
+  const main = await mainSession(userData)
+  const { dialog, ipc } = main
   return {
-    access,
-    ipc,
-    dialog,
-    /**
-    The user picks `folder` in the Open Project dialog
-    */
-    choose: async (folder: string): Promise<unknown> => {
-      dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [folder] })
-      return await ipc.invoke('dialog:open-folder')
-    },
+    ...main,
     /**
     Where the next folder dialog opens with `suggested` as the renderer's suggestion; the user
     cancels it
@@ -76,12 +55,6 @@ async function session(userData?: string) {
       dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
       await ipc.invoke('dialog:open-folder', { defaultPath: suggested })
       return field(dialog.showOpenDialog.mock.lastCall?.[0], 'defaultPath')
-    },
-    /**
-    The next confirm is answered with `response`
-    */
-    answer: (response: number): void => {
-      dialog.showMessageBox.mockResolvedValueOnce({ response, checkboxChecked: false })
     }
   }
 }
@@ -173,6 +146,173 @@ describe('open project: where the folder dialog opens', () => {
       )
 
       expect(kept).toStrictEqual({ folders: { 'open-folder': path.dirname(loaded) } })
+    })
+  })
+})
+
+/**
+What `project-roots.json` in `userData` holds, or 'absent' when it was never written
+*/
+async function rootsFile(userData: string): Promise<unknown> {
+  try {
+    const kept: unknown = JSON.parse(
+      await readFile(path.join(userData, 'project-roots.json'), 'utf8')
+    )
+    return kept
+  } catch {
+    return 'absent'
+  }
+}
+
+/**
+Fails until the file of dialog folders keeps `folder` as the folder dialog's last choice
+*/
+async function folderDialogKeeps(userData: string, folder: string): Promise<void> {
+  const kept: unknown = JSON.parse(
+    await readFile(path.join(userData, 'dialog-folders.json'), 'utf8')
+  )
+
+  expect(kept).toStrictEqual({ folders: { 'open-folder': folder } })
+}
+
+const MISSING_SYSTEM = 'Missing required file: data/System.json'
+
+/**
+Where a fixture copy at `root` is picked, and the project folder the pick should find there
+(undefined: none)
+*/
+type PickShape = (root: string) => Promise<{ picked: string; found?: string }>
+
+const inside =
+  (...segments: string[]): PickShape =>
+  async (root) => {
+    const picked = path.join(root, ...segments)
+    await mkdir(picked, { recursive: true })
+    return { picked, found: root }
+  }
+
+const PICK_ROWS: [string, PickShape][] = [
+  ['the project folder', inside()],
+  ['its js folder', inside('js')],
+  ['its js/plugins folder', inside('js', 'plugins')],
+  ['its data folder', inside('data')],
+  ['its img/pictures folder', inside('img', 'pictures')],
+  [
+    'a folder three below the project',
+    async (root) => {
+      const picked = path.join(root, 'js', 'plugins', 'sub')
+      await mkdir(picked)
+      return { picked }
+    }
+  ],
+  ['an empty folder', async () => ({ picked: await freshFolder('open-project-empty-') })],
+  [
+    'the js folder of a project inside a project',
+    async (root) => {
+      const nested = path.join(root, 'Nested')
+      await cp(fixturePath(), nested, { recursive: true })
+      return { picked: path.join(nested, 'js'), found: nested }
+    }
+  ],
+  ['a folder two below the project, the one between not a project', inside('mid', 'leaf')]
+]
+
+/**
+What a pick of `picked` answers and leaves behind when it finds the project folder `found`, or
+none: the answer, the roots file, whether the folder it names is granted, and where the next
+folder dialog opens
+*/
+function pickOutcome(picked: string, found: string | undefined) {
+  if (found === undefined) {
+    const resolved = path.resolve(picked)
+    return {
+      result: { kind: 'not-project', picked: resolved, reason: MISSING_SYSTEM },
+      kept: 'absent',
+      named: resolved,
+      isGranted: false,
+      seed: path.dirname(resolved)
+    }
+  }
+  return {
+    result: { kind: 'project', root: found },
+    kept: { roots: [found] },
+    named: found,
+    isGranted: true,
+    seed: path.dirname(found)
+  }
+}
+
+const counted = { rows: 0, granted: 0 }
+
+function countPick(kept: unknown): void {
+  counted.rows += 1
+  if (kept !== 'absent') counted.granted += 1
+}
+
+function walkUpProblems(): string[] {
+  process.stdout.write(
+    `walk-up rows: ${String(counted.rows)}, roots granted: ${String(counted.granted)}\n`
+  )
+  if (counted.rows === 0) return ['no folder pick ran']
+  return counted.rows === PICK_ROWS.length
+    ? []
+    : [`${String(counted.rows)} of ${String(PICK_ROWS.length)} folder picks ran`]
+}
+
+/**
+A recent project the renderer suggests, never the folder a pick opens beside
+*/
+const SUGGESTED = path.join(tmpdir(), 'Synthetic Recent')
+
+describe('open project: picking a folder', () => {
+  afterEach(removeTemps)
+
+  afterAll(afterAllTests(walkUpProblems))
+
+  it.each(PICK_ROWS)(
+    'a pick of %s opens the project folder that holds it, or none',
+    async (_shape, shape) => {
+      expect.hasAssertions()
+
+      const { picked, found } = await shape(await project())
+      const expected = pickOutcome(picked, found)
+      const userData = await freshFolder('open-project-user-data-')
+      const { access, choose, seedFor } = await session(userData)
+
+      const result = await choose(picked)
+      const kept = await rootsFile(userData)
+      countPick(kept)
+
+      expect({
+        result,
+        kept,
+        named: expected.named,
+        isGranted: await access.isProjectRootGranted(expected.named),
+        seed: await seedFor(SUGGESTED)
+      }).toStrictEqual(expected)
+
+      // The dialog answers before it keeps its folder: let that write end before the folder goes
+      await vi.waitFor(async () => {
+        await folderDialogKeeps(userData, expected.seed)
+      })
+    }
+  )
+
+  it('opens the next folder dialog beside a folder that is not a project, even with a recent project suggested', async () => {
+    expect.hasAssertions()
+
+    const suggested = await project()
+    const root = await project()
+    const picked = path.join(root, 'js', 'plugins', 'sub')
+    await mkdir(picked)
+    const userData = await freshFolder('open-project-user-data-')
+    const { choose, seedFor } = await session(userData)
+
+    await expect(choose(picked)).resolves.toMatchObject({ kind: 'not-project' })
+    await expect(seedFor(suggested)).resolves.toBe(path.join(root, 'js', 'plugins'))
+
+    await vi.waitFor(async () => {
+      await folderDialogKeeps(userData, path.join(root, 'js', 'plugins'))
     })
   })
 })

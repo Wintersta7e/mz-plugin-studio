@@ -763,11 +763,11 @@ Loading your RPG Maker MZ project enables powerful features.
 
 1. Click **Open Project** in the sidebar
 2. Navigate to your RPG Maker MZ project folder
-3. Select the folder (the one containing `Game.rpgproject`)
+3. Select the project folder (the one containing `Game.rpgproject`), or a folder inside it up to two levels down, such as `js` or `js/plugins`: the app opens the project that holds it
 
 If the folder cannot be opened as a project, a message names the folder and the reason.
 
-A project in the recent projects list opens straight away only when the app trusts its folder: you chose it with **Open Project**, or confirmed opening it, in this version or later on this computer (the app keeps the 20 folders used most recently). Otherwise the app first asks whether to open that folder, saying "The app has no record of this folder being chosen with Open Project or confirmed here.", and **Cancel** is the default; choosing **Open** trusts the folder from then on. A project folder on a network share is never asked about: until you choose it with **Open Project**, the app refuses to open it from the list. Saving, loading and listing plugins in a project works only on the project that is open.
+A project in the recent projects list opens straight away only when the app trusts its folder: it is the RPG Maker MZ project folder that holds a folder you picked with **Open Project**, the pick itself or up to two folders above it, or you confirmed opening it, in this version or later on this computer (the app keeps the 20 folders used most recently). Otherwise the app first asks whether to open that folder, saying "The app has no record of this folder being chosen with Open Project or confirmed here.", and **Cancel** is the default; choosing **Open** trusts the folder from then on. A picked folder that is not in a project is never trusted. A project folder on a network share is never asked about: until you pick it, or a folder inside it, with **Open Project**, the app refuses to open it from the list. Saving, loading and listing plugins in a project works only on the project that is open.
 
 ### Plugin Browser
 

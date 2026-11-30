@@ -63,9 +63,11 @@ upkeep — tests, CI, dependency updates and security fixes — rather than new 
   - **Save All** skips an imported plugin with raw mode off until a **Ctrl+S** save of it is
     confirmed.
 - **Upgrading from 1.7.x** ([details](./docs/USER_GUIDE.md#loading-a-project)): the app now keeps
-  its own record of the project folders you chose with **Open Project**, so the first time you open
-  each project from the recent projects list it asks whether to open that folder. Choose **Open** if
-  it is your project; after that it opens straight away.
+  its own record of the project folders it trusts: the RPG Maker MZ project folder that holds a
+  folder you picked with **Open Project**, the pick itself or up to two folders above it. A picked
+  folder that is not in a project is never trusted. The first time you open each project from the
+  recent projects list, the app asks whether to open that folder. Choose **Open** if it is your
+  project; after that it opens straight away.
 - **Upgrading from 1.6.x** ([details](./docs/USER_GUIDE.md#upgrading-from-16x)):
   - Imported plugin tabs opened in 1.6.x have no file text, and raw mode refuses to save them
     until you open the project and click **Reload** in the notice that names them, or

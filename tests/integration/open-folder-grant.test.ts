@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { OpenDialogReturnValue } from 'electron'
 import * as ts from 'typescript'
-import { afterAll, afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import type * as FileAccess from '../../src/main/file-access'
 import { afterAllTests } from '../helpers/after-all-tests'
 import { copyFixtureProject } from '../helpers/fixture-project'
@@ -74,8 +74,6 @@ async function session(userData: string) {
   const access: typeof FileAccess = await import('../../src/main/file-access')
   access.setProjectRootsDirectory(userData)
   const { registerMainHandlers } = await import('../helpers/fake-ipc')
-  const { default: log } = await import('electron-log/main')
-  const info: MockInstance<(...params: unknown[]) => void> = vi.mocked(log.info)
   const dialog = {
     showOpenDialog: vi
       .fn<(...args: unknown[]) => Promise<OpenDialogReturnValue>>()
@@ -83,29 +81,30 @@ async function session(userData: string) {
   }
   const ipc = registerMainHandlers(dialog)
   /**
-  Picks `folder` in the folder dialog; what the channel returned and what main now keeps
+  Picks `folder` in the folder dialog; what the channel returned, the project folders main now
+  keeps, and whether the project folder it returned is granted
   */
   const pick = async (folder: string) => {
     counted.rows += 1
     dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [folder] })
-    const infoBefore = info.mock.calls.length
     const returned = await ipc.invoke('dialog:open-folder')
-    const kept = rootsOf(await keptRoots(userData, access.PROJECT_ROOTS_FILE))
-    const isKept = kept.includes(path.resolve(folder))
-    if (isKept) counted.granted += 1
-    const refusals = info.mock.calls
-      .slice(infoBefore)
-      .map((call) => String(call[0]))
-      .filter((line) => line.includes('Not a project folder') && line.includes(folder))
-    return {
-      returned,
-      kept: isKept,
-      session: await access.isProjectRootGranted(folder),
-      refusalLines: refusals.length
-    }
+    const roots = rootsOf(await keptRoots(userData, access.PROJECT_ROOTS_FILE))
+    const root: unknown =
+      typeof returned === 'object' && returned !== null ? Reflect.get(returned, 'root') : undefined
+    const isGranted = typeof root === 'string' && (await access.isProjectRootGranted(root))
+    if (isGranted) counted.granted += 1
+    return { returned, roots, granted: isGranted }
   }
   return { pick }
 }
+
+/**
+A pick of `folder`, in no project, as the folder dialog answers it: nothing granted
+*/
+const refused = (folder: string, reason: string) => ({
+  returned: { kind: 'not-project', picked: folder, reason },
+  granted: false
+})
 
 const RECORD_PROJECT_ROOT = 'recordProjectRoot'
 
@@ -168,13 +167,13 @@ describe('the folder dialog grants only a project', () => {
       await lastFolderKept(userData, path.dirname(project))
     })
 
-    const refused = { kept: false, session: false, refusalLines: 1 }
+    const opened = { returned: { kind: 'project', root: project }, roots: [project], granted: true }
 
     expect(rows).toStrictEqual({
-      empty: { returned: empty, ...refused },
-      plugins: { returned: path.join(project, 'js', 'plugins'), ...refused },
-      dataOnly: { returned: dataOnly, ...refused },
-      project: { returned: project, kept: true, session: true, refusalLines: 0 }
+      empty: { ...refused(empty, 'Missing required file: data/System.json'), roots: [] },
+      plugins: opened,
+      dataOnly: { ...refused(dataOnly, 'Missing required file: js/plugins.js'), roots: [project] },
+      project: opened
     })
   })
 
@@ -182,6 +181,7 @@ describe('the folder dialog grants only a project', () => {
     expect.assertions(1)
 
     const callers = recordProjectRootCallers()
+    process.stdout.write(`recordProjectRoot call sites: ${String(callers.length)}\n`)
 
     expect(callers, `recordProjectRoot call sites: ${String(callers.length)}`).toStrictEqual([
       'src/main/ipc/dialog.ts',

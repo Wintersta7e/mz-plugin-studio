@@ -199,7 +199,7 @@ describe('ipc channels: valid calls', () => {
     })
 
     expect({ folder, validated, loaded, listed, headers, load: keysOf(load) }).toStrictEqual({
-      folder: project,
+      folder: { kind: 'project', root: project },
       validated: { valid: true },
       loaded: expect.objectContaining({ gameTitle: expect.any(String) as unknown }) as unknown,
       listed: expect.arrayContaining([plugin]) as unknown,
