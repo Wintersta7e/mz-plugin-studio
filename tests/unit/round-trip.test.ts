@@ -25,7 +25,8 @@ const NAMES = [
   'lf-twin',
   'main-block-by-rule',
   'command-text',
-  'code-body'
+  'code-body',
+  'raw-off-compiles'
 ] as const
 
 type PropertyName = (typeof NAMES)[number]
@@ -204,6 +205,12 @@ function load(file: string): Loaded {
   }
   return loaded
 }
+
+/**
+The whole file a save with raw mode off writes for the fixture as it was opened.
+*/
+const regenerated = (file: string): string =>
+  generatePlugin({ ...load(file).base, importedFrom: file })
 
 const HEADER_EDITS = new Set([
   'meta-description',
@@ -426,6 +433,22 @@ const PROPERTIES: Record<PropertyName, (file: string) => string[]> = {
         .trim()
       ? []
       : ['codeBody is not the text outside the blocks']
+  },
+
+  'raw-off-compiles': (file) => {
+    const { base, compiles } = load(file)
+    if (!compiles) return []
+    const out = regenerated(file)
+    const problem = compileCheck(out, file)
+    if (problem !== null) {
+      return [`raw-off save does not compile: ${problem.message} (line ${String(problem.line)})`]
+    }
+    const written = new Set(out.split('\n').map((line) => line.trim()))
+    const missing = (base.customCode ?? '')
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line !== '' && !written.has(line))
+    return missing === undefined ? [] : [`raw-off save leaves out the kept line: ${missing}`]
   }
 }
 
@@ -458,6 +481,34 @@ describe('round trip of imported plugins', () => {
 
     expect(FIXTURES.length).toBeGreaterThan(0)
     expect(Object.keys(KNOWN_FAILING).filter((f) => !FIXTURES.includes(f))).toStrictEqual([])
+  })
+})
+
+// ---- Saving with raw mode off ----
+
+const linesEqualTo = (text: string, line: string): number =>
+  text.split('\n').filter((candidate) => candidate.trim() === line).length
+
+describe('saving an imported plugin with raw mode off', () => {
+  it('closes the code block once for a file that starts with a licence notice', () => {
+    const file = 'Fixture_HandWritten.js'
+    const out = regenerated(file)
+
+    expect({
+      problem: compileCheck(out, file),
+      updates: count(out, 'Scene_Map.prototype.update = function() {'),
+      closes: linesEqualTo(out, '})();')
+    }).toStrictEqual({ problem: null, updates: 1, closes: 1 })
+  })
+
+  it('reads the parameters once for a file that ends with its last command', () => {
+    const file = 'Fixture_Bom.js'
+    const out = regenerated(file)
+
+    expect({
+      problem: compileCheck(out, file),
+      reads: count(out, 'PluginManager.parameters(')
+    }).toStrictEqual({ problem: null, reads: 1 })
   })
 })
 

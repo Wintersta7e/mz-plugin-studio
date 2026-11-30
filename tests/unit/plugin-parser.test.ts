@@ -715,6 +715,22 @@ describe('pluginParser: parseCommands/parseArgs edge cases', () => {
   })
 })
 
+const HEADER = `/*:
+ * @plugindesc Test
+ * @author Test
+ */
+`
+const WRAPPED = `(() => {
+    'use strict';
+    Game_Map.prototype.extra = function() {
+        return 1;
+    };
+})();`
+const INNER = `'use strict';
+Game_Map.prototype.extra = function() {
+    return 1;
+};`
+
 // COV-11: extractCustomCode
 describe('pluginParser: extractCustomCode', () => {
   it('extracts code after custom code marker comment', () => {
@@ -779,6 +795,40 @@ describe('pluginParser: extractCustomCode', () => {
     expect(result.codeBody).toContain('(function()')
     // inner content should have been extracted into customCode
     expect(result.customCode).toContain('MyPlugin.init')
+  })
+
+  it.each([
+    ['line comments', '// Header.js\n// What the plugin does\n\n'],
+    ['a block comment', '/*!\n * Header.js\n * Released under the MIT License.\n */\n\n']
+  ])('unwraps the wrapper written after %s', (_what, comment) => {
+    const result = PluginParser.parsePlugin(`${comment}${HEADER}\n${WRAPPED}`)
+
+    expect(result.customCode).toBe(INNER)
+  })
+
+  it('keeps the whole body when an unclosed block comment comes before the wrapper', () => {
+    const result = PluginParser.parsePlugin(`${HEADER}\n/* unclosed\n${WRAPPED}`)
+
+    expect(result.customCode).toBe(`/* unclosed\n${WRAPPED}`)
+  })
+
+  it('keeps no code when the body ends with its last command', () => {
+    const content = `${HEADER}
+(() => {
+    'use strict';
+    const params = PluginManager.parameters('Test');
+    PluginManager.registerCommand('Test', 'DoThing', args => {
+        console.log(params, args);
+    });
+})();`
+
+    expect(PluginParser.parsePlugin(content).customCode).toBe('')
+  })
+
+  it('keeps no code when the body ends with its parameter read', () => {
+    const content = `${HEADER}\n(() => {\n    const params = PluginManager.parameters('Test');})();`
+
+    expect(PluginParser.parsePlugin(content).customCode).toBe('')
   })
 })
 

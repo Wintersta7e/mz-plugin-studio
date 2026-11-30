@@ -291,6 +291,8 @@ Heuristics used:
 3. Look for code after the last PluginManager.registerCommand block
 4. Look for code after PluginManager.parameters parsing
 5. If no boilerplate detected, return the entire (unwrapped) body
+
+Found boilerplate with nothing after it gives ''.
 */
 function extractCustomCode(codeBody: string): string {
   if (!codeBody) return ''
@@ -311,7 +313,7 @@ function extractCustomCode(codeBody: string): string {
       : codeAfterCommand(workingCode, lastRegisterCommand)
 
   // No boilerplate detected - return the entire working content
-  return afterBoilerplate || workingCode.trim()
+  return afterBoilerplate ?? workingCode.trim()
 }
 
 /**
@@ -337,34 +339,38 @@ function codeFromMarker(code: string): string | undefined {
 }
 
 /**
-The code after the registerCommand block that starts at `start`: '' when the block has no end.
+The code after the registerCommand block that starts at `start`, '' when nothing follows it;
+undefined when the block has no end.
 */
-function codeAfterCommand(code: string, start: number): string {
+function codeAfterCommand(code: string, start: number): string | undefined {
   const closingIndex = findBlockEnd(code.slice(start))
-  return closingIndex === -1 ? '' : code.slice(start + closingIndex + 1).trim()
+  return closingIndex === -1 ? undefined : code.slice(start + closingIndex + 1).trim()
 }
 
 /**
-The code after the line of the last parameter read: '' without one.
+The code after the line of the last parameter read, '' when nothing follows it; undefined
+without a parameter read.
 Matches various patterns: params["x"], parameters["x"], PluginManager.parameters(...)
 */
-function codeAfterParameters(code: string): string {
+function codeAfterParameters(code: string): string | undefined {
   const paramsEndMarkers = [
     /const\s+\w+\s*=\s*(?:params|parameters|param)\[["']/g,
     /PluginManager\.parameters\(/g,
     /PluginManagerEx\.createParameter\(/g
   ]
 
-  let lastParamLine = -1
+  let lastParamLine: number | undefined
   for (const marker of paramsEndMarkers) {
     let match: RegExpExecArray | null
     while ((match = marker.exec(code)) !== null) {
+      // A read on the last line ends where the code ends
       const lineEnd = code.indexOf('\n', match.index)
-      if (lineEnd > lastParamLine) lastParamLine = lineEnd
+      const end = lineEnd === -1 ? code.length : lineEnd
+      if (lastParamLine === undefined || end > lastParamLine) lastParamLine = end
     }
   }
 
-  return lastParamLine === -1 ? '' : code.slice(lastParamLine + 1).trim()
+  return lastParamLine === undefined ? undefined : code.slice(lastParamLine + 1).trim()
 }
 
 /**
@@ -377,13 +383,38 @@ function matchWrapperClose(code: string): number | undefined {
 }
 
 /**
+The index after the whitespace at `from`.
+*/
+function afterSpace(code: string, from: number): number {
+  let at = from
+  while (at < code.length && code.charAt(at).trim() === '') at++
+  return at
+}
+
+/**
+The index after the leading whitespace, `//` line comments and closed block comments; an
+unclosed block comment stops the scan at its opening `/*`.
+*/
+function codeStart(code: string): number {
+  let at = afterSpace(code, 0)
+  while (code.startsWith('//', at) || code.startsWith('/*', at)) {
+    const isLineComment = code.startsWith('//', at)
+    const end = isLineComment ? code.indexOf('\n', at) : code.indexOf('*/', at + 2)
+    if (end === -1) return isLineComment ? code.length : at
+    at = afterSpace(code, end + (isLineComment ? 1 : 2))
+  }
+  return at
+}
+
+/**
 Unwrap an IIFE wrapper, returning the inner content.
-Handles: (() => { ... })(); and (function() { ... })();
+Handles: (() => { ... })(); and (function() { ... })();, after any leading comments.
 Returns null if the code is not wrapped in an IIFE.
 */
 function unwrapIIFE(code: string): string | null {
-  // Check for IIFE opening pattern
-  const iifeOpen = /^\s*\(\s*(?:\(\s*\)\s*=>|function\s*\(\s*\))\s*\{/.exec(code)
+  // Check for IIFE opening pattern after the leading comments
+  const start = codeStart(code)
+  const iifeOpen = /^\(\s*(?:\(\s*\)\s*=>|function\s*\(\s*\))\s*\{/.exec(code.slice(start))
   if (!iifeOpen) return null
 
   // Check for IIFE closing pattern at the end
@@ -391,7 +422,7 @@ function unwrapIIFE(code: string): string | null {
   if (innerEnd === undefined) return null
 
   // Extract inner content between opening { and closing }
-  const innerStart = iifeOpen[0].length
+  const innerStart = start + iifeOpen[0].length
   if (innerEnd <= innerStart) return null
 
   const inner = code.slice(innerStart, innerEnd)
