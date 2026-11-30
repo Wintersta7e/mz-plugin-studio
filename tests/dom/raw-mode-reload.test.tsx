@@ -7,7 +7,7 @@ import { createElement } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { PluginParser } from '../../src/main/services/plugin-parser'
-import { scriptParseError } from '../../src/renderer/src/lib/generator/parse'
+import { sourceParseError } from '../../src/renderer/src/lib/generator'
 import type * as StoresModule from '../../src/renderer/src/stores'
 import type * as RawModeModule from '../../src/renderer/src/lib/raw-mode'
 import { toBaseline, type PluginDefinition } from '../../src/shared/types/plugin'
@@ -366,7 +366,7 @@ describe('reloading a tab with no unsaved edits', () => {
     const saved = await rawMode.prepareSave(id, { ask: true })
     const code = saved.status === 'ready' ? saved.code : ''
 
-    expect({ status: saved.status, parseError: scriptParseError(code) }).toStrictEqual({
+    expect({ status: saved.status, parseError: sourceParseError(code) }).toStrictEqual({
       status: 'ready',
       parseError: undefined
     })
