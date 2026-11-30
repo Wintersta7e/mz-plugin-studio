@@ -9,6 +9,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -410,10 +411,19 @@ export async function serveCopy(
 }
 
 /**
-The editor's playtest command: the engine runs the copy's folder with the test option.
+The editor's playtest command: the engine runs the copy's folder with the test option, its
+profile in `profile`, so a run never writes the engine's default profile, the user's own
+playtest data.
 */
-export function nwjsCommand(exe: string, copy: string): [string, string[]] {
-  return [exe, [copy, 'test']]
+export function nwjsCommand(exe: string, copy: string, profile: string): [string, string[]] {
+  return [exe, [`--user-data-dir=${profile}`, copy, 'test']]
+}
+
+/**
+Creates an empty folder under the run's `root` for the engine's profile; it goes with the root.
+*/
+export function nwjsProfile(root: string): string {
+  return mkdtempSync(path.join(root, 'nwjs-profile-'))
 }
 
 /**

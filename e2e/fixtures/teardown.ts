@@ -33,13 +33,22 @@ export interface ProcessRecord {
 }
 
 /**
-Runs `file` with `args` and hands its standard output to `done`, with no error when it exited 0
+Runs `file` with `args`, `environment` added to this process's own, and hands its standard
+output to `done`, with no error when it exited 0
 */
 export type RunFile = (
   file: string,
   args: readonly string[],
-  done: (error: Error | undefined, stdout: string) => void
+  done: (error: Error | undefined, stdout: string) => void,
+  environment?: Readonly<Record<string, string>>
 ) => void
+
+// A process the system's restart manager names as holding a file, and its kind of application
+export interface LockHolder {
+  pid: number
+  name: string
+  type: string
+}
 
 export interface TeardownOptions {
   platform?: NodeJS.Platform
@@ -58,10 +67,15 @@ const printLine = (line: string): void => {
   process.stdout.write(`${line}\n`)
 }
 
-const runFile: RunFile = (file, args, done) => {
-  execFile(file, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
-    done(error ?? undefined, stdout)
-  })
+const runFile: RunFile = (file, args, done, environment = {}) => {
+  execFile(
+    file,
+    args,
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...environment } },
+    (error, stdout) => {
+      done(error ?? undefined, stdout)
+    }
+  )
 }
 
 const valueOf = (value: unknown, key: string): unknown =>
@@ -193,16 +207,33 @@ function textOf(value: unknown, key: string): string | undefined {
 const WIN32_QUERY =
   'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress'
 
-async function win32Processes(run: RunFile): Promise<ProcessRecord[]> {
+/**
+Runs PowerShell with `args` and reads the JSON it printed as a list: one item comes back as an
+object, more as a list
+*/
+async function powershellItems(
+  run: RunFile,
+  args: readonly string[],
+  environment?: Readonly<Record<string, string>>
+): Promise<unknown[]> {
   const stdout = await new Promise<string>((resolve, reject) => {
-    run('powershell', ['-NoProfile', '-Command', WIN32_QUERY], (error, text) => {
-      if (error === undefined) resolve(text)
-      else reject(error)
-    })
+    run(
+      'powershell',
+      ['-NoProfile', ...args],
+      (error, text) => {
+        if (error === undefined) resolve(text)
+        else reject(error)
+      },
+      environment
+    )
   })
   const parsed: unknown = JSON.parse(stdout)
-  // One process comes back as an object, more as a list
   const items: unknown[] = Array.isArray(parsed) ? parsed : [parsed]
+  return items
+}
+
+async function win32Processes(run: RunFile): Promise<ProcessRecord[]> {
+  const items = await powershellItems(run, ['-Command', WIN32_QUERY])
   const records: ProcessRecord[] = []
   for (const item of items) {
     const pid = valueOf(item, 'ProcessId')
@@ -268,6 +299,148 @@ export async function liveProcesses(options: TeardownOptions = {}): Promise<Proc
   return platform === 'win32' ? win32Processes(run) : procProcesses()
 }
 
+// The environment variable that carries the file list, as JSON, to the restart manager query
+const LOCKED_FILES_VARIABLE = 'MZ_LOCKED_FILES'
+
+// Asks the system's restart manager which processes hold the files listed in the variable, and
+// prints each as { pid, name, type }, type being the restart manager's application type name
+const RESTART_MANAGER_QUERY = [
+  "$ErrorActionPreference = 'Stop'",
+  "$ProgressPreference = 'SilentlyContinue'",
+  "Add-Type -TypeDefinition @'",
+  'using System;',
+  'using System.ComponentModel;',
+  'using System.Runtime.InteropServices;',
+  'public static class LockQuery {',
+  '  [StructLayout(LayoutKind.Sequential)]',
+  '  public struct UniqueProcess { public int ProcessId; public System.Runtime.InteropServices.ComTypes.FILETIME StartTime; }',
+  '  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]',
+  '  public struct ProcessInfo {',
+  '    public UniqueProcess Process;',
+  '    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string AppName;',
+  '    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string ServiceShortName;',
+  '    public int ApplicationType;',
+  '    public uint AppStatus;',
+  '    public uint SessionId;',
+  '    [MarshalAs(UnmanagedType.Bool)] public bool Restartable;',
+  '  }',
+  '  [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]',
+  '  static extern int RmStartSession(out uint session, int flags, string key);',
+  '  [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]',
+  '  static extern int RmRegisterResources(uint session, uint fileCount, string[] files, uint appCount, UniqueProcess[] apps, uint serviceCount, string[] services);',
+  '  [DllImport("rstrtmgr.dll")]',
+  '  static extern int RmGetList(uint session, out uint needed, ref uint count, [In, Out] ProcessInfo[] apps, ref uint reasons);',
+  '  [DllImport("rstrtmgr.dll")]',
+  '  static extern int RmEndSession(uint session);',
+  '  static void Check(int result) { if (result != 0) throw new Win32Exception(result); }',
+  '  public static ProcessInfo[] Holders(string[] files) {',
+  '    uint session;',
+  '    Check(RmStartSession(out session, 0, Guid.NewGuid().ToString()));',
+  '    try {',
+  '      Check(RmRegisterResources(session, (uint)files.Length, files, 0, null, 0, null));',
+  '      uint needed;',
+  '      uint count = 0;',
+  '      uint reasons = 0;',
+  '      ProcessInfo[] apps = new ProcessInfo[0];',
+  '      int result = RmGetList(session, out needed, ref count, null, ref reasons);',
+  // ERROR_MORE_DATA: the list grew between the calls, or the first call asked for its size
+  '      while (result == 234) {',
+  '        apps = new ProcessInfo[needed];',
+  '        count = needed;',
+  '        result = RmGetList(session, out needed, ref count, apps, ref reasons);',
+  '      }',
+  '      Check(result);',
+  '      Array.Resize(ref apps, (int)count);',
+  '      return apps;',
+  '    } finally {',
+  '      RmEndSession(session);',
+  '    }',
+  '  }',
+  '  public static string TypeName(int type) {',
+  '    switch (type) {',
+  '      case 1: return "RmMainWindow";',
+  '      case 2: return "RmOtherWindow";',
+  '      case 3: return "RmService";',
+  '      case 4: return "RmExplorer";',
+  '      case 5: return "RmConsole";',
+  '      case 1000: return "RmCritical";',
+  '      default: return "RmUnknownApp";',
+  '    }',
+  '  }',
+  '}',
+  "'@",
+  `$files = [string[]](ConvertFrom-Json $env:${LOCKED_FILES_VARIABLE})`,
+  '$holders = @([LockQuery]::Holders($files) | ForEach-Object {',
+  '  [pscustomobject]@{ pid = $_.Process.ProcessId; name = $_.AppName; type = [LockQuery]::TypeName($_.ApplicationType) }',
+  '})',
+  'ConvertTo-Json -Compress -InputObject $holders'
+].join('\n')
+
+/**
+The processes the system's restart manager names as holding `files`: one PowerShell query on
+Windows, given the list through its environment; elsewhere none, and nothing runs
+*/
+export async function lockHolders(
+  files: readonly string[],
+  options: TeardownOptions = {}
+): Promise<LockHolder[]> {
+  const { platform = process.platform, execFile: run = runFile } = options
+  if (platform !== 'win32' || files.length === 0) return []
+  const items = await powershellItems(
+    run,
+    [
+      '-NonInteractive',
+      '-EncodedCommand',
+      Buffer.from(RESTART_MANAGER_QUERY, 'utf16le').toString('base64')
+    ],
+    { [LOCKED_FILES_VARIABLE]: JSON.stringify(files) }
+  )
+  const holders: LockHolder[] = []
+  for (const item of items) {
+    const pid = valueOf(item, 'pid')
+    if (typeof pid === 'number') {
+      holders.push({ pid, name: textOf(item, 'name') ?? '', type: textOf(item, 'type') ?? '' })
+    }
+  }
+  return holders
+}
+
+/**
+What a failed query said: the first line it wrote to its error output, else its error
+*/
+function reasonOf(error: unknown): string {
+  const line = textOf(error, 'stderr')
+    ?.split(/\r?\n/)
+    .find((text) => text.trim() !== '')
+  if (line !== undefined) return line.trim()
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+Prints which processes hold the locked files, by the restart manager; a held folder registers
+no file there, so the process list names its holder
+*/
+async function printLockHolders(
+  directory: string,
+  locked: readonly string[],
+  options: TeardownOptions,
+  print: (line: string) => void
+): Promise<void> {
+  const files = locked
+    .filter((entry) => !entry.endsWith(path.sep))
+    .map((entry) => path.join(directory, entry))
+  if (files.length === 0) return
+  try {
+    const holders = await lockHolders(files, options)
+    print(`e2e: rm-holders ${String(holders.length)}`)
+    for (const { pid, name, type } of holders) {
+      print(`e2e: rm-holder pid=${String(pid)} name=${name} type=${type}`)
+    }
+  } catch (error) {
+    print(`e2e: rm-holders unreadable: ${reasonOf(error)}`)
+  }
+}
+
 /**
 Prints which processes started from the app folders are alive
 */
@@ -312,7 +485,8 @@ async function printHoldTime(
 
 /**
 Deletes a launch's folder. When Windows refuses, prints the files and folders under it that are
-held, the app processes still alive and how long the folder stayed held, then rethrows the
+held, the processes holding those files, the app processes still alive and how long the folder
+stayed held, then rethrows the
 original error, so the failure names its holder
 */
 export async function removeDirectory(
@@ -327,6 +501,7 @@ export async function removeDirectory(
     if (platform === 'win32' && (code === 'EPERM' || code === 'EBUSY')) {
       const locked = lockedEntries(directory, options)
       print(`e2e: locked after teardown ${String(locked.length)}: ${locked.join(', ')}`)
+      await printLockHolders(directory, locked, options, print)
       await printHolders(options, print)
       await printHoldTime(directory, retryBoundMs, print)
     }

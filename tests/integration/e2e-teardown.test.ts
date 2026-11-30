@@ -112,13 +112,22 @@ function report({ outcome, lines }: Removal, holderPid?: number) {
     outcome,
     locked: lines.filter((line) => line.startsWith('e2e: locked after teardown ')),
     isHolderNamed: lines.some((line) => line.startsWith(`e2e: holder pid=${String(holderPid)} `)),
+    // How many holders the system's restart manager named for the locked files: a count of one or
+    // more reads as `<n>`, so a zero or an unreadable query shows as printed
+    fileHolders: lines
+      .filter((line) => line.startsWith('e2e: rm-holders '))
+      .map((line) => line.replace(/^e2e: rm-holders [1-9]\d*$/, 'e2e: rm-holders <n>')),
+    isFileHolderNamed: lines.some((line) =>
+      line.startsWith(`e2e: rm-holder pid=${String(holderPid)} `)
+    ),
     hasHoldTime: lines.some((line) => HOLD_TIME.test(line))
   }
 }
 
 /**
 What the removal of a held launch folder gives on this machine: on Windows the refusal and the
-lines naming `held` and its holder, elsewhere a removed folder and no output
+lines naming `held` and its holder, elsewhere a removed folder and no output. A held folder holds
+no file, so no file holder is asked for
 */
 const expectedHeld = (held: string): ReturnType<typeof report> =>
   IS_WINDOWS
@@ -126,9 +135,18 @@ const expectedHeld = (held: string): ReturnType<typeof report> =>
         outcome: 'refused',
         locked: [`e2e: locked after teardown 1: ${held}`],
         isHolderNamed: true,
+        fileHolders: [],
+        isFileHolderNamed: false,
         hasHoldTime: true
       }
-    : { outcome: 'removed', locked: [], isHolderNamed: false, hasHoldTime: false }
+    : {
+        outcome: 'removed',
+        locked: [],
+        isHolderNamed: false,
+        fileHolders: [],
+        isFileHolderNamed: false,
+        hasHoldTime: false
+      }
 
 const NODE_HOLD = "process.stdout.write('ready'); setInterval(() => {}, 1000)"
 // A holder whose open fails: it prints, but never its ready line
@@ -153,7 +171,8 @@ async function fileHolder(file: string, folder: string): Promise<ChildProcess | 
 }
 
 /**
-What the removal of a launch folder holding an open file gives on this machine
+What the removal of a launch folder holding an open file gives on this machine: on Windows the
+holder is no app process, so the restart manager names it, whatever its executable
 */
 const expectedHeldFile = (entry: string): ReturnType<typeof report> & { isGone: boolean } =>
   IS_WINDOWS
@@ -161,10 +180,20 @@ const expectedHeldFile = (entry: string): ReturnType<typeof report> & { isGone: 
         outcome: 'refused',
         locked: [`e2e: locked after teardown 1: ${entry}`],
         isHolderNamed: false,
+        fileHolders: ['e2e: rm-holders <n>'],
+        isFileHolderNamed: true,
         hasHoldTime: true,
         isGone: false
       }
-    : { outcome: 'removed', locked: [], isHolderNamed: false, hasHoldTime: false, isGone: true }
+    : {
+        outcome: 'removed',
+        locked: [],
+        isHolderNamed: false,
+        fileHolders: [],
+        isFileHolderNamed: false,
+        hasHoldTime: false,
+        isGone: true
+      }
 
 describe('e2e teardown', () => {
   it(
@@ -202,7 +231,7 @@ describe('e2e teardown', () => {
         const result = await removal(folder)
         process.stdout.write(`e2e teardown held file: ${String(result.lines.length)} lines\n`)
 
-        expect({ ...report(result), isGone: !existsSync(folder) }).toStrictEqual(
+        expect({ ...report(result, child?.pid), isGone: !existsSync(folder) }).toStrictEqual(
           expectedHeldFile('held.log')
         )
       } finally {

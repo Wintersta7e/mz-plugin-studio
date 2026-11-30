@@ -7,7 +7,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FullConfig, FullResult, Suite, TestCase } from '@playwright/test/reporter'
-import { isRunning, killTree, liveProcesses, type RunFile } from '../../e2e/fixtures/teardown'
+import {
+  isRunning,
+  killTree,
+  liveProcesses,
+  lockHolders,
+  type RunFile
+} from '../../e2e/fixtures/teardown'
 import EndToEndReporter from '../../e2e/reporter'
 import { REUSE_FLAG } from '../../scripts/e2e-prepare.mjs'
 import {
@@ -145,6 +151,10 @@ function testCase(outcome: ReturnType<TestCase['outcome']>, runs = 1): TestCase 
 
 const WORKFLOWS = path.join(ROOT, '.github/workflows')
 const WORKFLOW_FILES = ['ci.yml', 'release.yml']
+const SCREENSHOTS = path.join(ROOT, 'e2e/__screenshots__')
+
+// Every workflow file on disk, so a rule every workflow must keep reaches one added later.
+const workflowFiles = (): string[] => readdirSync(WORKFLOWS).filter((f) => f.endsWith('.yml'))
 
 function jobIn(file: string, id: string): Job {
   const job = readJobs(path.join(WORKFLOWS, file)).find((each) => each.id === id)
@@ -311,9 +321,7 @@ describe('e2e harness', () => {
       valueAt(lock, 'packages', 'node_modules/@electron/fuses', 'version')
     ]).toStrictEqual(['1.64.1', '2.1.3', '1.64.1', '2.1.3'])
 
-    const workflows = readdirSync(path.join(ROOT, '.github/workflows')).filter((f) =>
-      f.endsWith('.yml')
-    )
+    const workflows = workflowFiles()
     const installs = [
       ...workflows.flatMap((file) => workflowLinesWith(file, 'playwright install')),
       ...stringEntries(valueAt(manifest, 'scripts'))
@@ -512,7 +520,8 @@ describe('e2e harness: Windows', () => {
       isPortableAfterSmoke: true
     })
 
-    const windowsJobs = WORKFLOW_FILES.flatMap((file) =>
+    const files = workflowFiles()
+    const windowsJobs = files.flatMap((file) =>
       readJobs(path.join(WORKFLOWS, file)).filter(
         (each) => each.keys.get('runs-on') === 'windows-2025'
       )
@@ -525,14 +534,27 @@ describe('e2e harness: Windows', () => {
         )
         .map((line) => `${each.id}: ${line}`)
     )
+    // A baseline folder for any platform but linux would mean a pixel comparison on it.
+    const platforms = readdirSync(SCREENSHOTS, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .toSorted(byCodeUnit)
     process.stdout.write(
       `e2e Windows jobs scanned ${String(windowsJobs.length)}, pixel steps ${String(pixelLines.length)}\n`
+    )
+    process.stdout.write(
+      `e2e workflow files scanned ${String(files.length)}; baseline platforms: ${platforms.join(', ')}\n`
     )
 
     expect({
       jobs: windowsJobs.map((each) => each.id).toSorted(byCodeUnit),
-      pixelLines
-    }).toStrictEqual({ jobs: ['build', 'package-win', 'unit-win'], pixelLines: [] })
+      pixelLines,
+      platforms
+    }).toStrictEqual({
+      jobs: ['build', 'package-win', 'unit-win'],
+      pixelLines: [],
+      platforms: ['linux']
+    })
 
     const needs = jobIn('ci.yml', 'test').keys.get('needs') ?? ''
 
@@ -648,6 +670,70 @@ describe('e2e harness: teardown', () => {
     process.stdout.write(`Win32_Process queries in e2e: ${String(queries)}\n`)
 
     expect(queries).toBe(1)
+  })
+})
+
+// A restart manager query that cannot run
+const failingQuery: RunFile = (_file, _args, done) => {
+  done(new Error('the query failed'), '')
+}
+
+describe('e2e harness: file holders', () => {
+  it('asks the restart manager for the holders of the files it is given, and only on Windows', async () => {
+    expect.hasAssertions()
+
+    const asked: { command: string; environment: Readonly<Record<string, string>> | undefined }[] =
+      []
+    const answering =
+      (stdout: string): RunFile =>
+      (file, args, done, environment) => {
+        asked.push({ command: [file, ...args].join(' '), environment })
+        done(undefined, stdout)
+      }
+    const files = ['C:\\run\\a b.log', 'C:\\run\\ü.ldb']
+    const one = JSON.stringify({ pid: 7, name: 'Holder', type: 'RmConsole' })
+    // The query gives null for a name it may not read
+    const many = '[{"pid":4,"name":null,"type":"RmUnknownApp"},{"pid":"not a number"}]'
+    const read = await Promise.all([
+      lockHolders(files, { platform: 'win32', execFile: answering(one) }),
+      lockHolders(files, { platform: 'win32', execFile: answering(many) }),
+      lockHolders(files, { platform: 'win32', execFile: answering('[]') }),
+      lockHolders([], { platform: 'win32', execFile: answering(one) }),
+      lockHolders(files, { platform: 'linux', execFile: answering(one) })
+    ])
+
+    await expect(lockHolders(files, { platform: 'win32', execFile: failingQuery })).rejects.toThrow(
+      'the query failed'
+    )
+    expect({
+      read,
+      queries: asked.map(({ command, environment }) => {
+        const encoded = command.split(' ').at(-1) ?? ''
+        const script = Buffer.from(encoded, 'base64').toString('utf16le')
+        return {
+          isEncoded: command.startsWith('powershell -NoProfile -NonInteractive -EncodedCommand '),
+          isRestartManager: script.includes('rstrtmgr.dll'),
+          namesNoFile: files.every((file) => !script.includes(file) && !command.includes(file)),
+          isProcessQuery: script.includes('Win32_Process'),
+          environment
+        }
+      })
+    }).toStrictEqual({
+      read: [
+        [{ pid: 7, name: 'Holder', type: 'RmConsole' }],
+        [{ pid: 4, name: '', type: 'RmUnknownApp' }],
+        [],
+        [],
+        []
+      ],
+      queries: Array.from({ length: 3 }, () => ({
+        isEncoded: true,
+        isRestartManager: true,
+        namesNoFile: true,
+        isProcessQuery: false,
+        environment: { MZ_LOCKED_FILES: JSON.stringify(files) }
+      }))
+    })
   })
 })
 

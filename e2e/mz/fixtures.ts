@@ -18,6 +18,7 @@ import {
   installCase,
   launchOnce,
   nwjsCommand,
+  nwjsProfile,
   removeCopy,
   requireProjectFiles,
   resetCopy,
@@ -387,6 +388,8 @@ function nwjsExecutable(): string {
 interface NwjsLevel {
   exe: string
   copy: string
+  // The engine's profile, a folder under the run's root, removed with it
+  profile: string
   launches: number
   reports: number
 }
@@ -403,7 +406,7 @@ async function launchNwjs(
   install(level.copy, config, kase)
   level.launches += 1
   const { report, timedOut } = await launchOnce(
-    nwjsCommand(level.exe, level.copy),
+    nwjsCommand(level.exe, level.copy, level.profile),
     path.join(level.copy, config.reportFile),
     NWJS_BOUND_MS
   )
@@ -440,7 +443,13 @@ async function provideNwjsLevel(
   mz: MzHarness,
   provide: (harness: MzHarness) => Promise<void>
 ): Promise<void> {
-  const level: NwjsLevel = { exe: nwjsExecutable(), copy: mz.copy, launches: 0, reports: 0 }
+  const level: NwjsLevel = {
+    exe: nwjsExecutable(),
+    copy: mz.copy,
+    profile: nwjsProfile(runRoot()),
+    launches: 0,
+    reports: 0
+  }
   const baseline = await bootNwjs(level)
   if (baseline.failure !== undefined) {
     throw new Error(`the copy does not boot in NW.js with no case plugin: ${baseline.failure}`)

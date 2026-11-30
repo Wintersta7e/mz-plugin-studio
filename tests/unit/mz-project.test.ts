@@ -25,6 +25,7 @@ import {
   installCase,
   launchOnce,
   nwjsCommand,
+  nwjsProfile,
   removeCopy,
   requireProjectFiles,
   resetCopy,
@@ -34,6 +35,7 @@ import {
   UNLOAD_DISALLOWED,
   takeManifest
 } from '../../e2e/fixtures/mz-project'
+import { isWithin } from '../../e2e/fixtures/teardown'
 import { PluginParser } from '../../src/main/services/plugin-parser'
 import type { PluginParameter } from '../../src/shared/types/plugin'
 
@@ -524,10 +526,24 @@ describe('one launch of the engine', () => {
   afterEach(removeFolders)
 
   it('runs the copy as the editor playtests it', () => {
-    expect(nwjsCommand('/engine/nw', '/run/copy')).toStrictEqual([
+    expect(nwjsCommand('/engine/nw', '/run/copy', '/run/profile')).toStrictEqual([
       '/engine/nw',
-      ['/run/copy', 'test']
+      ['--user-data-dir=/run/profile', '/run/copy', 'test']
     ])
+  })
+
+  it("keeps the engine's profile in a new folder under the run's own root", () => {
+    const root = temporaryFolder()
+    const copy = path.join(root, 'mz-project')
+    const profile = nwjsProfile(root)
+    const [, args] = nwjsCommand('/engine/nw', copy, profile)
+    const flags = args.filter((arg) => arg.startsWith('--user-data-dir='))
+
+    expect(flags).toStrictEqual([`--user-data-dir=${profile}`])
+    expect(isWithin(profile, root)).toBe(true)
+    expect(profile).not.toBe(root)
+    expect(isWithin(profile, copy)).toBe(false)
+    expect(readdirSync(profile)).toStrictEqual([])
   })
 
   it('returns the report the engine wrote before it exited', async () => {
