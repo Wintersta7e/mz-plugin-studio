@@ -20,6 +20,9 @@ updates:
       # Hold TypeScript at 6.0.x: typescript-eslint 8.72.1 supports typescript >=4.8.4 <6.1.0. Remove when its range admits the next minor.
       - dependency-name: typescript
         update-types: [version-update:semver-major, version-update:semver-minor]
+      # Hold the Node types at 24.x: Electron 45 bundles Node 24. Remove when the app's Electron bundles the next Node major.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /
