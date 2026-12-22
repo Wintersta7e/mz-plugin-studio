@@ -393,7 +393,9 @@ describe('settings: defaults and data', () => {
     await user.click(screen.getByRole('tab', { name: 'Defaults' }))
     await user.type(screen.getByLabelText('Default Author'), 'Sample Author')
     await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
     await user.click(screen.getByRole('button', { name: 'New Plugin' }))
 
     expect(screen.getByLabelText('Author')).toHaveValue('Sample Author')

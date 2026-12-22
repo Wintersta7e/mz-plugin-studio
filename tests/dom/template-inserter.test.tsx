@@ -143,7 +143,9 @@ function renderInserter(): {
 // lose keys to the move.
 async function searchBox(): Promise<HTMLElement> {
   const search = screen.getByPlaceholderText(/search/i)
-  await waitFor(() => expect(search).toHaveFocus())
+  await waitFor(() => {
+    expect(search).toHaveFocus()
+  })
   return search
 }
 
