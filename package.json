@@ -148,6 +148,14 @@
     "typed-rest-client": {
       "qs": "6.17.1"
     },
-    "minimatch@>=7.0.0 <11.0.1": "^11.0.1"
+    "minimatch@>=7.0.0 <11.0.1": "^11.0.1",
+    "app-builder-lib": {
+      "plist": "^5.0.1",
+      "semver@~7.7.3": "^7.8.6",
+      "tar": "^8.0.2",
+      "@electron/rebuild": {
+        "node-gyp": "^13.2.0"
+      }
+    }
   }
 }
