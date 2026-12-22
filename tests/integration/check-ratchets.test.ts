@@ -129,12 +129,17 @@ const commit = (
   return git(directory, ['rev-parse', 'HEAD'])
 }
 
+// What the fake jscpd reports beside its total.
+interface Findings {
+  clones?: Clone[]
+  sourceTotal?: JscpdTotal
+}
+
 // A repository holding the fake jscpd and one commit of `files`.
 const repository = (
   files: Record<string, string>,
   total: JscpdTotal | undefined,
-  clones: Clone[] = CLONES,
-  sourceTotal: JscpdTotal = AT_SOURCE_CEILINGS
+  { clones = CLONES, sourceTotal = AT_SOURCE_CEILINGS }: Findings = {}
 ): string => {
   const directory = mkdtempSync(path.join(tmpdir(), 'check-ratchets-'))
   directories.push(directory)
@@ -161,11 +166,9 @@ const run = (directory: string, args: string[], variables: Record<string, string
 // only the exact jscpd check can fail).
 const check = (
   total: JscpdTotal | undefined,
-  ratchets: Record<string, unknown> = JSCPD_CEILINGS,
-  clones: Clone[] = CLONES,
-  sourceTotal: JscpdTotal = AT_SOURCE_CEILINGS
+  { ratchets = JSCPD_CEILINGS, ...findings }: Findings & { ratchets?: Record<string, unknown> } = {}
 ): Run =>
-  run(repository({ 'ratchets.json': JSON.stringify(ratchets) }, total, clones, sourceTotal), [], {
+  run(repository({ 'ratchets.json': JSON.stringify(ratchets) }, total, findings), [], {
     RATCHETS_BASE: 'HEAD'
   })
 
@@ -230,7 +233,7 @@ describe('ratchets: jscpd', () => {
 
   it('names each clone above the ceiling', () => {
     const third = { first: 'src/d.ts:2-9', second: 'src/e.ts:2-9' }
-    const result = check({ ...AT_CEILINGS, clones: 3 }, JSCPD_CEILINGS, [...CLONES, third])
+    const result = check({ ...AT_CEILINGS, clones: 3 }, { clones: [...CLONES, third] })
     const printed = result.out.split('\n').filter((line) => line.startsWith('ratchets: clone '))
 
     expect(printed).toStrictEqual(
@@ -258,7 +261,7 @@ describe('ratchets: jscpd', () => {
 
   it('(t) fails a jscpd run that wrote no report, and ceilings that are not named', () => {
     const missing = check(undefined)
-    const unnamed = check(AT_CEILINGS, {})
+    const unnamed = check(AT_CEILINGS, { ratchets: {} })
 
     expect(missing.out).toContain('ratchets: the jscpd run wrote no report (exit 0)')
     expect(missing.status).toBe(1)
@@ -285,7 +288,7 @@ describe('ratchets: jscpd over src alone', () => {
 
   it('fails a src clone above the jscpd.src ceiling, naming the clone', () => {
     const ratchets = { jscpd: { ...CEILINGS, src: { ...SOURCE_CEILINGS, clones: 0 } } }
-    const result = check(AT_CEILINGS, ratchets)
+    const result = check(AT_CEILINGS, { ratchets })
 
     expect(result.out).toContain(
       'ratchets: jscpd.src.clones 1 rose above the ceiling 0 in ratchets.json'
@@ -296,7 +299,7 @@ describe('ratchets: jscpd over src alone', () => {
 
   it('fails without jscpd.src ceilings', () => {
     const { clones, duplicatedLines } = CEILINGS
-    const result = check(AT_CEILINGS, { jscpd: { clones, duplicatedLines } })
+    const result = check(AT_CEILINGS, { ratchets: { jscpd: { clones, duplicatedLines } } })
 
     expect(result.out).toContain('ratchets: ratchets.json holds no jscpd.src.clones ceiling')
     expect(result.out).toContain(
@@ -306,9 +309,8 @@ describe('ratchets: jscpd over src alone', () => {
   })
 
   it('fails a src run that scanned no file', () => {
-    const result = check(AT_CEILINGS, JSCPD_CEILINGS, CLONES, {
-      ...AT_SOURCE_CEILINGS,
-      sources: 0
+    const result = check(AT_CEILINGS, {
+      sourceTotal: { ...AT_SOURCE_CEILINGS, sources: 0 }
     })
 
     expect(result.out).toContain('ratchets: the jscpd.src run scanned no file')

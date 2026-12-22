@@ -511,11 +511,15 @@ const selectParam = (name: string, text: string, value: string): PluginParameter
 Opens a plugin named Alpha holding `parameters` and `structs`; renders the tab, beside the
 code preview unless `withPreview` is false (the preview has an Export button of its own).
 */
-function openTab(
-  parameters: PluginParameter[] = [],
-  structs: PluginStruct[] = [],
-  { withPreview = true } = {}
-): UserEvent {
+function openTab({
+  parameters = [],
+  structs = [],
+  withPreview = true
+}: {
+  parameters?: PluginParameter[]
+  structs?: PluginStruct[]
+  withPreview?: boolean
+} = {}): UserEvent {
   const plugin = createEmptyPlugin()
   usePluginStore
     .getState()
@@ -558,7 +562,7 @@ async function addParameter(user: UserEvent): Promise<void> {
 
 // Adds a parameter beside a parameter named speed and types its name; the name input
 async function nameNewParameter(text: string): Promise<{ user: UserEvent; name: HTMLElement }> {
-  const user = openTab([param('speed', 'Speed')])
+  const user = openTab({ parameters: [param('speed', 'Speed')] })
   await addParameter(user)
   const name = screen.getByPlaceholderText('paramName')
   await user.clear(name)
@@ -621,7 +625,7 @@ describe('parameter rows: name and label', () => {
   it('marks both rows sharing a name as taken, and neither once one is renamed', async () => {
     expect.hasAssertions()
 
-    const user = openTab([param('speed', 'First'), param('speed', 'Second')])
+    const user = openTab({ parameters: [param('speed', 'First'), param('speed', 'Second')] })
     await user.click(screen.getByRole('button', { name: 'First' }))
 
     expect(isNameTaken('First')).toBe(true)
@@ -696,7 +700,7 @@ describe('parameter rows: types', () => {
       name: 'Point',
       parameters: [{ ...param('x', 'Horizontal'), type: 'number' }]
     }
-    const user = openTab([], [point])
+    const user = openTab({ structs: [point] })
     await addParameter(user)
     await pickType(user, 'Struct')
     await user.click(combobox('Select struct...'))
@@ -740,17 +744,19 @@ describe('parameter rows: select options', () => {
   it('keeps loaded select options holding a "|" when the options are typed in', async () => {
     expect.hasAssertions()
 
-    const user = openTab([
-      {
-        ...param('mode', 'Mode'),
-        type: 'select',
-        options: [
-          { value: 'a|b', text: 'Label' },
-          { value: 'A|B', text: 'A|B' },
-          { value: 'c', text: 'c' }
-        ]
-      }
-    ])
+    const user = openTab({
+      parameters: [
+        {
+          ...param('mode', 'Mode'),
+          type: 'select',
+          options: [
+            { value: 'a|b', text: 'Label' },
+            { value: 'A|B', text: 'A|B' },
+            { value: 'c', text: 'c' }
+          ]
+        }
+      ]
+    })
     await user.click(screen.getByText('Mode'))
     const options = screen.getByPlaceholderText(/^option1\|Option 1/)
 
@@ -768,7 +774,9 @@ describe('parameter rows: select options', () => {
   it('shows the options of the select row opened after a "|" was typed in another', async () => {
     expect.hasAssertions()
 
-    const user = openTab([selectParam('first', 'First', 'a'), selectParam('second', 'Second', 'b')])
+    const user = openTab({
+      parameters: [selectParam('first', 'First', 'a'), selectParam('second', 'Second', 'b')]
+    })
     await user.click(screen.getByText('First'))
     await user.type(screen.getByPlaceholderText(/^option1\|Option 1/), '|')
 
@@ -788,7 +796,7 @@ describe('parameter rows: order and removal', () => {
   it('moves a row dropped onto another, in the list and in the plugin code', async () => {
     expect.hasAssertions()
 
-    openTab([param('speed', 'Speed'), param('power', 'Power')])
+    openTab({ parameters: [param('speed', 'Speed'), param('power', 'Power')] })
     const dataTransfer = {
       setData: vi.fn<DataTransfer['setData']>(),
       setDragImage: vi.fn<DataTransfer['setDragImage']>(),
@@ -858,7 +866,7 @@ async function dialogClosed(): Promise<void> {
 }
 
 const openToolbar = (parameters: PluginParameter[]): UserEvent =>
-  openTab(parameters, [], { withPreview: false })
+  openTab({ parameters, withPreview: false })
 
 describe('parameter toolbar: selection', () => {
   beforeEach(setUp)

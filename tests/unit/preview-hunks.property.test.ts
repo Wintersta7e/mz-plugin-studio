@@ -94,8 +94,7 @@ describe('preview hunks', () => {
         const shared = sides(oldText, hunks).filter(
           ({ old, next }) =>
             old.length + next.length === 0 ||
-            (old.length > 0 && old[0] === next[0]) ||
-            (old.length > 0 && old.at(-1) === next.at(-1))
+            (old.length > 0 && (old[0] === next[0] || old.at(-1) === next.at(-1)))
         )
         const touching = hunks.filter(
           (hunk, index) =>

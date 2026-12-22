@@ -33,7 +33,10 @@ function makeRoot(files: Record<string, string>): string {
 /**
 Runs vitest on a throwaway tree with only the counter reporting; returns status and lines.
 */
-function run(root: string, args: string[] = [], environment: Record<string, string> = {}): Run {
+function run(
+  root: string,
+  { args = [], environment = {} }: { args?: string[]; environment?: Record<string, string> } = {}
+): Run {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       ([key]) => !key.startsWith('VITEST') && key !== 'MZ_CORESCRIPT_DIR'
@@ -106,7 +109,7 @@ describe('no-skips reporter', { timeout: 60_000 }, () => {
     const root = makeRoot({ 'tests/integration/mz-parity.test.ts': PARITY_SKIPPED })
 
     expect(run(root)).toStrictEqual({ status: 0, lines: [counter(0, 0, 2)] })
-    expect(run(root, [], { MZ_CORESCRIPT_DIR: 'x' })).toMatchObject({ status: 1 })
+    expect(run(root, { environment: { MZ_CORESCRIPT_DIR: 'x' } })).toMatchObject({ status: 1 })
 
     const other = makeRoot({ 'tests/integration/other.test.ts': PARITY_SKIPPED })
     const outside = run(other)
@@ -117,7 +120,7 @@ describe('no-skips reporter', { timeout: 60_000 }, () => {
   it('counts but does not fail a run filtered by test name', () => {
     const root = makeRoot({ 'a.test.js': "it('kept', () => {})\nit('dropped', () => {})\n" })
 
-    expect(run(root, ['-t', 'kept'])).toStrictEqual({
+    expect(run(root, { args: ['-t', 'kept'] })).toStrictEqual({
       status: 0,
       lines: [
         counter(1, 0, 0, '; not failed: the run is filtered by test name'),

@@ -67,9 +67,15 @@ Writes a summary with one entry per directory (`full` unless overridden) plus on
 */
 function check(
   directory: string,
-  entries: Record<string, Entry> = {},
-  directories: string[] = DIRS,
-  extra: Record<string, Entry> = {}
+  {
+    entries = {},
+    directories = DIRS,
+    extra = {}
+  }: {
+    entries?: Record<string, Entry>
+    directories?: string[]
+    extra?: Record<string, Entry>
+  } = {}
 ): Run {
   const summary: Record<string, Entry> = {}
   const total = { lines: { covered: 0, total: 0 }, branches: { covered: 0, total: 0 } }
@@ -181,7 +187,7 @@ describe('check-coverage suite: passing runs', () => {
 
   it('passes with every directory at its floors and prints both figures per directory', () => {
     const repository = makeRepository()
-    const run = check(repository, atFloors(check(repository)))
+    const run = check(repository, { entries: atFloors(check(repository)) })
 
     expect(run.status).toBe(0)
 
@@ -211,7 +217,9 @@ describe('check-coverage suite: passing runs', () => {
       branches: { covered: floor, total: 100 }
     }
 
-    expect(check(directory, { ...atFloors(floors), 'src/main': atFloor }).status).toBe(0)
+    expect(check(directory, { entries: { ...atFloors(floors), 'src/main': atFloor } }).status).toBe(
+      0
+    )
   })
 
   it('prints each floor with its measured value and slack', () => {
@@ -223,7 +231,7 @@ describe('check-coverage suite: passing runs', () => {
       lines: { covered: 80, total: 100 },
       branches: { covered: 905, total: 1000 }
     }
-    const run = check(directory, { 'src/main': measured })
+    const run = check(directory, { entries: { 'src/main': measured } })
 
     expect(run.lines).toContain(
       `floor src/main lines: measured 80.00%, floor ${String(lineFloor)}%, ` +
@@ -259,9 +267,9 @@ describe('check-coverage suite: floors', () => {
       branches: halfAbove(branchFloor(floors, 'src/main'))
     }
 
-    expect(check(repository, base).status).toBe(0)
+    expect(check(repository, { entries: base }).status).toBe(0)
 
-    const run = check(repository, { ...base, 'src/main': above })
+    const run = check(repository, { entries: { ...base, 'src/main': above } })
 
     expect(run.status).toBe(1)
     expect(run.lines).toContain(
@@ -277,7 +285,7 @@ describe('check-coverage suite: floors', () => {
       lines: halfAbove(printedFloor(floors, 'src/main', 'lines')),
       branches: { covered: floor - 1, total: 100 }
     }
-    const run = check(directory, { ...atFloors(floors), 'src/main': below })
+    const run = check(directory, { entries: { ...atFloors(floors), 'src/main': below } })
 
     expect(run.status).toBe(1)
     expect(run.lines).toContainEqual(
@@ -295,7 +303,7 @@ describe('check-coverage suite: floors', () => {
     const floors = check(directory)
     const base = atFloors(floors)
 
-    expect(check(directory, base).status).toBe(0)
+    expect(check(directory, { entries: base }).status).toBe(0)
 
     const results = DIRS.map((source) => {
       const floor = printedFloor(floors, source, 'lines')
@@ -306,7 +314,7 @@ describe('check-coverage suite: floors', () => {
       return {
         source,
         floorAboveZero: floor > 0,
-        status: check(directory, { ...base, [source]: below }).status
+        status: check(directory, { entries: { ...base, [source]: below } }).status
       }
     })
     process.stdout.write(`line floors checked ${String(DIRS.length)}\n`)
@@ -321,7 +329,9 @@ describe('check-coverage suite: missing figures and owners', () => {
   afterEach(removeRepositories)
 
   it('fails when a summary entry has no branch figures', () => {
-    const run = check(makeRepository(), { 'src/shared': { lines: { covered: 10, total: 10 } } })
+    const run = check(makeRepository(), {
+      entries: { 'src/shared': { lines: { covered: 10, total: 10 } } }
+    })
 
     expect(run.status).toBe(1)
     expect(run.lines).toContain('coverage summary entry without branches: src/shared/file.ts')
@@ -348,7 +358,7 @@ describe('check-coverage suite: missing figures and owners', () => {
 
   it('fails when a directory has no reported file', () => {
     const directories = DIRS.filter((d) => d !== 'src/renderer/src/components')
-    const run = check(makeRepository(directories), {}, directories)
+    const run = check(makeRepository(directories), { directories })
 
     expect(run.status).toBe(1)
     expect(run.lines).toContainEqual(
@@ -371,7 +381,7 @@ describe('check-coverage suite: missing figures and owners', () => {
     }
     const directories = Object.keys(weights)
     const directory = makeRepository(directories, [APP])
-    const floors = check(directory, {}, directories, { [APP]: full })
+    const floors = check(directory, { directories, extra: { [APP]: full } })
     const entries: Record<string, Entry> = {}
     for (const [source, [lines, branches]] of Object.entries(weights)) {
       entries[source] = {
@@ -383,7 +393,7 @@ describe('check-coverage suite: missing figures and owners', () => {
       lines: { covered: 0, total: 179 },
       branches: { covered: 0, total: 90 }
     }
-    const run = check(directory, entries, directories, { [APP]: uncovered })
+    const run = check(directory, { entries, directories, extra: { [APP]: uncovered } })
 
     expect(run.status).toBe(1)
     expect(run.lines).toContainEqual(
@@ -394,7 +404,7 @@ describe('check-coverage suite: missing figures and owners', () => {
   it('fails when a tracked file with lines has no owning directory', () => {
     const stray = 'src/tools/file.ts'
     const directory = makeRepository(DIRS, [stray])
-    const run = check(directory, {}, DIRS, { [stray]: full })
+    const run = check(directory, { extra: { [stray]: full } })
 
     expect(run.status).toBe(1)
     expect(run.lines).toContain(`coverage file without a floor directory: ${stray}`)
@@ -402,7 +412,7 @@ describe('check-coverage suite: missing figures and owners', () => {
     // A file with no lines (a type-only module) needs no owner.
     const empty: Entry = { lines: { covered: 0, total: 0 }, branches: { covered: 0, total: 0 } }
 
-    expect(check(directory, atFloors(run), DIRS, { [stray]: empty }).status).toBe(0)
+    expect(check(directory, { entries: atFloors(run), extra: { [stray]: empty } }).status).toBe(0)
   })
 })
 
