@@ -2,7 +2,7 @@
 // preview's Export button. The app starts over the state v1.6.0 saved, whose second tab was
 // imported and comes back without its file text.
 import { readFileSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createElement } from 'react'
@@ -15,6 +15,7 @@ import type { PluginDefinition } from '../../src/shared/types/plugin'
 import { createFakeApi } from '../helpers/fake-api'
 import { fixturePath } from '../helpers/fixture-project'
 import { readV160Payloads } from '../helpers/persist-v160'
+import { readText } from './support/disk'
 import { resetStoreModules, seed, unstubGlobals } from './support/load-persisted'
 import { createMainApi } from './support/main-api'
 import { previewShown } from './support/preview'
@@ -159,6 +160,11 @@ async function waitUntil(isDone: () => boolean): Promise<void> {
   await waitFor(() => {
     if (!isDone()) throw new Error('still waiting')
   })
+}
+
+// The app is still mounted when a test removes its project, so the removal runs inside act too
+async function removeProject(project: string): Promise<void> {
+  await act(async () => rm(project, { recursive: true, force: true }))
 }
 
 const savedFiles = (api: Window['api']): string[] =>
@@ -466,10 +472,10 @@ describe('saving an imported plugin: legacy save record', () => {
           'Not saved, cannot confirm the file is unchanged (save it with Ctrl+S to confirm): Synthetic_Tool.'
         )
       }).toStrictEqual({ changedOnDisk: false, unconfirmed: true })
-      await expect(readFile(file, 'utf8')).resolves.toBe('// saved by v1.6.0\n')
+      await expect(readText(file)).resolves.toBe('// saved by v1.6.0\n')
       expect(api.dialog.message).not.toHaveBeenCalled()
     } finally {
-      await rm(project, { recursive: true, force: true })
+      await removeProject(project)
     }
   }, 60_000)
 })
@@ -511,10 +517,10 @@ describe('saving an imported plugin: missing save record', () => {
           'Not saved, cannot confirm the file is unchanged (save it with Ctrl+S to confirm): Fixture_HandWritten.'
         )
       }).toStrictEqual({ differentFile: false, unconfirmed: true })
-      await expect(readFile(file, 'utf8')).resolves.toBe(text)
+      await expect(readText(file)).resolves.toBe(text)
       expect(api.dialog.message).not.toHaveBeenCalled()
     } finally {
-      await rm(project, { recursive: true, force: true })
+      await removeProject(project)
     }
   }, 60_000)
 })

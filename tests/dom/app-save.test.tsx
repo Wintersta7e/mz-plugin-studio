@@ -2,7 +2,7 @@
 // (Ctrl+Shift+S) every unsaved tab. Behind `window.api` sit the main-process save and load
 // functions, writing to a fresh temporary project, so every conflict is the file check's own.
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -46,6 +46,7 @@ import {
 } from '../../src/shared/ipc-types'
 import { afterAllTests } from '../helpers/after-all-tests'
 import { copyFixtureProject } from '../helpers/fixture-project'
+import { readBytes, readText } from './support/disk'
 import { unstubGlobals } from './support/load-persisted'
 import { LOAD_PREVIEW_TIMEOUT_MS, loadPreview } from './support/load-preview'
 import { createMainApi, viaIpc } from './support/main-api'
@@ -72,12 +73,6 @@ const sha = (bytes: string | Buffer): string => createHash('sha256').update(byte
 
 const fileIn = (name: string, project = temporary.root): string =>
   path.join(project, 'js', 'plugins', name)
-
-// The tests read the disk through these two. While a test waits on the disk its app stays mounted,
-// and a timer or an exit animation can end meanwhile and update it: inside act that is part of the
-// wait, outside React reports it, on whichever machine is slow enough to see it happen.
-const readBytes = async (file: string): Promise<Buffer> => act(async () => readFile(file))
-const readText = async (file: string): Promise<string> => act(async () => readFile(file, 'utf8'))
 
 /**
 Returns the removal of the test's folders: a function `beforeEach` returns runs after every
