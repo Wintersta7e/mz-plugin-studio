@@ -30,6 +30,7 @@ import {
   type Payload
 } from '../helpers/hostile'
 import { contextsOf, isContained } from '../helpers/js-context'
+import { LINE_SEPARATOR, PARAGRAPH_SEPARATOR } from '../helpers/characters'
 
 const INJECTED = `globalThis.${SENTINEL}`
 
@@ -463,8 +464,8 @@ describe('generated plugin annotations', () => {
 const LINE_BREAKS: [string, string][] = [
   ['lf', '\n'],
   ['crlf', '\r\n'],
-  ['u2028', '\u{2028}'],
-  ['u2029', '\u{2029}']
+  ['u2028', LINE_SEPARATOR],
+  ['u2029', PARAGRAPH_SEPARATOR]
 ]
 
 const SNIPPET_NAMES: { name: string; text: string }[] = [

@@ -9,6 +9,7 @@ import type { ScannedPluginHeader } from '../../src/shared/ipc-types'
 import { createFakeApi, sampleProject } from '../helpers/fake-api'
 import { unstubGlobals } from './support/load-persisted'
 import { resetStores } from './support/reset-stores'
+import { EM_DASH } from '../helpers/characters'
 
 const header = (name: string, overrides: string[]): ScannedPluginHeader => ({
   filename: `${name}.js`,
@@ -111,8 +112,8 @@ describe('analysis view: what the scan could not read', () => {
       })
     )
 
-    expect(screen.getByText('Latin1.js \u{2014} not UTF-8')).toBeInTheDocument()
-    expect(screen.getByText('x.js \u{2014} not a file')).toBeInTheDocument()
+    expect(screen.getByText(`Latin1.js ${EM_DASH} not UTF-8`)).toBeInTheDocument()
+    expect(screen.getByText(`x.js ${EM_DASH} not a file`)).toBeInTheDocument()
     expect(screen.getByText('No conflicts among the plugins read')).toBeInTheDocument()
     expect(
       screen.getByText('2 plugin files could not be read and were not checked for conflicts')

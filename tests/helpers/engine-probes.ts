@@ -1,6 +1,7 @@
 // One syntax probe per form each ECMAScript edition added, so an engine's JavaScript level can be
 // read off which probes it compiles. A probe's source is a function body: an engine compiles it
 // with `new Function(source)` and never calls it.
+import { LINE_SEPARATOR } from './characters'
 
 export interface EditionForm {
   id: string
@@ -139,7 +140,7 @@ export const ENGINE_PROBES: readonly EngineProbe[] = [
   { id: 'template-invalid-escape', year: 2018, source: 'return String.raw`\\unicode`' },
   { id: 'optional-catch', year: 2019, source: 'try { return 1 } catch { return 2 }' },
   // A line separator inside a string literal
-  { id: 'json-superset', year: 2019, source: 'return "\u{2028}"' },
+  { id: 'json-superset', year: 2019, source: `return "${LINE_SEPARATOR}"` },
   { id: 'optional-chaining', year: 2020, source: 'return globalThis?.a' },
   { id: 'nullish', year: 2020, source: 'return null ?? 1' },
   { id: 'bigint', year: 2020, source: 'return 1n' },

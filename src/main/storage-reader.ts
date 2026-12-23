@@ -7,6 +7,8 @@ import { rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 
+const BYTE_ONE = '\u{1}'
+
 /**
 A localStorage key and its value
 */
@@ -17,7 +19,7 @@ What every key of a page from disk starts with, and the first key after all of t
 own `META:` and `VERSION` keys sort outside.
 */
 const ORIGIN_START = Buffer.from('_file://\0', 'latin1')
-const ORIGIN_END = Buffer.from('_file://\u{1}', 'latin1')
+const ORIGIN_END = Buffer.from(`_file://${BYTE_ONE}`, 'latin1')
 
 /**
 Copies the database folder `source` to `target`, replacing what `target` held; its lock file stays

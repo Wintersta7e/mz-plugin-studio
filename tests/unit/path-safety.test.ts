@@ -8,6 +8,12 @@ import {
   isUncText,
   type PlatformPath
 } from '../../src/shared/path-safety'
+import {
+  SUPERSCRIPT_FOUR,
+  SUPERSCRIPT_ONE,
+  SUPERSCRIPT_THREE,
+  SUPERSCRIPT_TWO
+} from '../helpers/characters'
 
 type Platform = 'posix' | 'win32'
 
@@ -330,8 +336,8 @@ const ROWS: Row[] = [
     'C:/Games/lpt9/Synthetic.js',
     '\\\\host\\share\\NUL\\Synthetic.js',
     // Windows also reserves COM and LPT with a superscript 1-3, and the console names
-    'C:\\Games\\Proj\\js\\plugins\\COM\u{B9}.js',
-    'C:\\Games\\LPT\u{B2}\\Synthetic.js',
+    `C:\\Games\\Proj\\js\\plugins\\COM${SUPERSCRIPT_ONE}.js`,
+    `C:\\Games\\LPT${SUPERSCRIPT_TWO}\\Synthetic.js`,
     'C:\\Games\\Proj\\js\\plugins\\CONOUT$.js',
     'C:\\Games\\conin$\\Synthetic.js'
   ].map((input): Row => ({
@@ -354,7 +360,7 @@ const ROWS: Row[] = [
     'C:\\Games\\COM10\\Synthetic.js',
     'C:\\Games\\LPT0\\Synthetic.js',
     'C:\\Games\\COM0\\Synthetic.js',
-    'C:\\Games\\Proj\\js\\plugins\\COM\u{2074}.js',
+    `C:\\Games\\Proj\\js\\plugins\\COM${SUPERSCRIPT_FOUR}.js`,
     'C:\\Games\\Proj\\js\\plugins\\CONIN.js',
     'C:\\Games\\NULL\\Synthetic.js',
     'C:\\Games\\Proj\\js\\plugins\\Synthetic_AUX.js',
@@ -375,9 +381,9 @@ const ROWS: Row[] = [
       'LPT9.js',
       'prn .js',
       'AUX.backup.js',
-      'COM\u{B9}.js',
-      'lpt\u{B2}.js',
-      'COM\u{B3} .js',
+      `COM${SUPERSCRIPT_ONE}.js`,
+      `lpt${SUPERSCRIPT_TWO}.js`,
+      `COM${SUPERSCRIPT_THREE} .js`,
       'CONIN$.js',
       'conout$.backup.js'
     ].map((input): Row => ({

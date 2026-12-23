@@ -7,8 +7,8 @@ import config from '../../vitest.config'
 // The one golden suite that reads what stores saved to localStorage, which only jsdom provides.
 const PERSISTED_SUITE = 'tests/golden/persisted.test.ts'
 
-const isMatchedBy = (file: string, globs: string[] | undefined): boolean =>
-  (globs ?? []).some((glob) => path.matchesGlob(file, glob))
+const isMatchedBy = (file: string, globs: string[] = []): boolean =>
+  globs.some((glob) => path.matchesGlob(file, glob))
 
 describe('vitest config', () => {
   it('keeps console output from tests', () => {

@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = path.resolve(import.meta.dirname, '../../scripts/typecov.mjs')
 const PROGRAMS = ['node', 'web', 'test', 'tools', 'scripts', 'e2e']
@@ -28,7 +29,7 @@ const typecov = (
   test: string,
   files: Record<string, string> = {},
   programs: string[] = PROGRAMS
-): { status: number | null; out: string } => {
+): { status: ExitStatus; out: string } => {
   const prefix = path.join(tmpdir(), 'typecov-')
   const directory = realpathSync(mkdtempSync(prefix))
   directories.push(directory)

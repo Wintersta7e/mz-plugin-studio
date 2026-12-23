@@ -585,11 +585,12 @@ function declarations(text: string): {
   const interfaces: Record<string, string[]> = {}
   const visit = (node: ts.Node): void => {
     if (ts.isInterfaceDeclaration(node)) {
-      interfaces[node.name.text] = node.members.flatMap((m) => {
-        const name = m.name
-        if (name === undefined) return []
-        return [ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : name.getText(sf)]
-      })
+      interfaces[node.name.text] = node.members
+        .map((m) => m.name)
+        .filter((name) => name !== undefined)
+        .map((name) =>
+          ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : name.getText(sf)
+        )
     }
     ts.forEachChild(node, visit)
   }

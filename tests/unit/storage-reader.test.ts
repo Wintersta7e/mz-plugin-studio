@@ -28,6 +28,7 @@ import {
   readFileOriginEntries
 } from '../../src/main/storage-reader'
 import { afterAllTests } from '../helpers/after-all-tests'
+import { BYTE_ONE, E_ACUTE } from '../helpers/characters'
 
 const { listFailures } = vi.hoisted(() => ({
   /**
@@ -229,14 +230,14 @@ describe('saved entries', () => {
 })
 
 const PREFIX = Buffer.from('_file://\0', 'latin1')
-const LATIN_KEY = Buffer.concat([PREFIX, Buffer.from('\u{1}key', 'latin1')])
+const LATIN_KEY = Buffer.concat([PREFIX, Buffer.from(`${BYTE_ONE}key`, 'latin1')])
 
 describe('text encodings', () => {
   afterAll(afterAllTests(readerProblems))
 
   it.each([
     ['UTF-16 behind byte 0', Buffer.from('\0速度', 'utf16le').subarray(1), '速度'],
-    ['Latin-1 behind byte 1', Buffer.from('\u{1}caf\u{E9}', 'latin1'), 'caf\u{E9}']
+    ['Latin-1 behind byte 1', Buffer.from(`${BYTE_ONE}caf${E_ACUTE}`, 'latin1'), `caf${E_ACUTE}`]
   ])('reads %s', async (_what, stored, text) => {
     expect.assertions(1)
 
@@ -252,7 +253,7 @@ describe('text encodings', () => {
     expect.assertions(2)
 
     counted.rows += 1
-    const readable: [Buffer, Buffer] = [LATIN_KEY, Buffer.from('\u{1}x', 'latin1')]
+    const readable: [Buffer, Buffer] = [LATIN_KEY, Buffer.from(`${BYTE_ONE}x`, 'latin1')]
     const stored = Buffer.from(bytes)
 
     await expect(decodeEntries([readable, [LATIN_KEY, stored]])).rejects.toThrow(

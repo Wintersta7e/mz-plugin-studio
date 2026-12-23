@@ -5,10 +5,11 @@ import {
   useLayoutEffect,
   useState,
   useSyncExternalStore,
+  type createRef,
   type CSSProperties,
   type FocusEvent,
   type ReactNode,
-  type RefObject
+  type RefCallback
 } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -478,13 +479,13 @@ function createListWindow({ estimate, gap }: RowSizes) {
       for (const node of unmeasured) if (node.isConnected) virtualizer.measureElement(node)
       unmeasured.clear()
     },
-    measureRef: (node: HTMLDivElement | null) => {
+    measureRef: ((node) => {
       if (node !== null && !canMeasure(virtualizer, node)) {
         unmeasured.add(node)
         return
       }
       virtualizer?.measureElement(node)
-    },
+    }) satisfies RefCallback<HTMLDivElement>,
     reveal: (index: number) => {
       if (index !== -1 && virtualizer?.options.enabled === true) virtualizer.scrollToIndex(index)
     }
@@ -499,11 +500,14 @@ The indexes to mount: those in view and `LIST_OVERSCAN` on each side, with the p
 const windowIndexes = (range: Range, pinned: readonly number[]): number[] =>
   [...new Set([...defaultRangeExtractor(range), ...pinned])].toSorted(byNumber)
 
+// A ref to a `div`, as React makes one
+type DivRef = ReturnType<typeof createRef<HTMLDivElement>>
+
 /**
 Where a list starts inside the content its viewport scrolls, for a list below other content
 */
-const listStart = (list: HTMLElement | null | undefined, viewport: HTMLElement | null): number =>
-  list === null || list === undefined || viewport === null
+const listStart = (list: HTMLElement | undefined, viewport: HTMLElement | undefined): number =>
+  list === undefined || viewport === undefined
     ? 0
     : list.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop
 
@@ -515,10 +519,10 @@ starts. `reveal` scrolls a row into the viewport. At or below the threshold noth
 */
 export function useListWindow(
   items: readonly Readonly<{ id: string }>[],
-  viewportRef: RefObject<HTMLDivElement | null>,
-  pinnedIds: readonly (string | null | undefined)[],
+  viewportRef: DivRef,
+  pinnedIds: readonly (string | undefined)[],
   sizes: RowSizes,
-  listRef?: RefObject<HTMLDivElement | null>
+  listRef?: DivRef
 ) {
   const isWindowed = items.length > VIRTUALIZE_ABOVE
   const [listWindow] = useState(() => createListWindow(sizes))
@@ -530,7 +534,7 @@ export function useListWindow(
       enabled: isWindowed,
       getScrollElement: () => viewportRef.current,
       getItemKey: (index) => items[index]?.id ?? index,
-      scrollMargin: listStart(listRef?.current, viewportRef.current)
+      scrollMargin: listStart(listRef?.current ?? undefined, viewportRef.current ?? undefined)
     })
   }, [listWindow, items, isWindowed, viewportRef, listRef])
   useLayoutEffect(update, [update])
@@ -592,7 +596,7 @@ export interface WindowedRowProps {
   /**
   In a windowed list: measures the row's height once mounted
   */
-  measureRef?: ((node: HTMLDivElement | null) => void) | undefined
+  measureRef?: RefCallback<HTMLDivElement> | undefined
   /**
   Told when focus enters (true) or leaves (false) the row, in a short list too: a list that
   grows past the threshold keeps the row holding focus mounted

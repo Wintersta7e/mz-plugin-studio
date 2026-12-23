@@ -7,7 +7,7 @@ Templates for RPG Maker MZ audio control:
 - Audio fade and crossfade effects
 */
 
-import { defineTemplate, type CodeTemplate, type ValidationResult } from './types'
+import { defineTemplate, type CodeTemplate, type Unsettable, type ValidationResult } from './types'
 import { escapeJSString, escapeLineComment } from '../escape'
 import { expectText, functionLines, providedOr, valueOr } from './values'
 import { isIdentifierName } from '../naming'
@@ -23,8 +23,8 @@ function bgmNameText(filename: unknown, placeholder: string): string {
 The values of a template that can wrap its code in a named function.
 */
 interface FunctionWrapValues {
-  readonly wrapInFunction: boolean | null | undefined
-  readonly functionName: string | null | undefined
+  readonly wrapInFunction: Unsettable<boolean>
+  readonly functionName: Unsettable<string>
 }
 
 /**
@@ -50,9 +50,9 @@ function rangeErrors(value: unknown, min: number, max: number, message: string):
 The values of a sound's volume, pitch and pan.
 */
 interface SoundValues {
-  readonly volume: number | null | undefined
-  readonly pitch: number | null | undefined
-  readonly pan: number | null | undefined
+  readonly volume: Unsettable<number>
+  readonly pitch: Unsettable<number>
+  readonly pan: Unsettable<number>
 }
 
 /**

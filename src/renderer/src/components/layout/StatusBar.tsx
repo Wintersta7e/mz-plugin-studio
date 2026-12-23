@@ -7,6 +7,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { ScrollArea } from '../ui/scroll-area'
 import type { SkippedPluginFile } from '../../../../shared/ipc-types'
 
+const EM_DASH = '\u{2014}'
+
 // Each issue keyed by its text and how often it came before, so a repeat keeps a key of its own
 function keyedIssues(
   issues: readonly DependencyIssue[]
@@ -103,7 +105,7 @@ function SkippedStatus({
               key={file.filename}
               className="rounded bg-amber-500/10 px-2 py-1.5 text-sm text-amber-400"
             >
-              {`${file.filename} \u{2014} ${file.reason}`}
+              {`${file.filename} ${EM_DASH} ${file.reason}`}
             </li>
           ))}
         </ul>

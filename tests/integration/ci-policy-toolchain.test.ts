@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = fileURLToPath(new URL('../../scripts/ci-policy.mjs', import.meta.url))
 const MAJOR_NUMBER = Number(process.versions.node.split('.', 1)[0])
@@ -37,7 +38,7 @@ function project(options: { engines?: string; types: string; electron?: string }
   return root
 }
 
-function toolchain(cwd: string, args: string[] = []): { status: number | null; out: string } {
+function toolchain(cwd: string, args: string[] = []): { status: ExitStatus; out: string } {
   const result = spawnSync(process.execPath, [SCRIPT, 'toolchain', ...args], {
     cwd,
     encoding: 'utf8'

@@ -481,8 +481,7 @@ function readDependencies() {
   const text = readInput('package.json', (file) => readFileSync(file, 'utf8'))
   if (text === undefined) return text
   const manifest = parseJson(text)
-  const { dependencies: declared } = fieldsOf(manifest)
-  const dependencies = declared ?? {}
+  const { dependencies = {} } = fieldsOf(manifest)
   if (manifest === NOT_JSON) {
     printError('unreadable: package.json (not JSON)')
   } else if (!isObject(dependencies)) {

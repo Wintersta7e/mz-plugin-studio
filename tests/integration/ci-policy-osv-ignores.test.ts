@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = fileURLToPath(new URL('../../scripts/ci-policy.mjs', import.meta.url))
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
@@ -19,7 +20,7 @@ function configDirectory(text: string | undefined): string {
   return directory
 }
 
-function osvIgnores(cwd: string): { status: number | null; out: string } {
+function osvIgnores(cwd: string): { status: ExitStatus; out: string } {
   const result = spawnSync(process.execPath, [SCRIPT, 'osv-ignores'], { cwd, encoding: 'utf8' })
   return { status: result.status, out: result.stdout + result.stderr }
 }

@@ -71,10 +71,15 @@ interface FieldTypeValues {
   boolean: boolean
 }
 
+/**
+A value that may be unset, or null: how JSON saves a number that is not a number
+*/
+export type Unsettable<T> = T | null | undefined
+
 // The value one field holds: always set when the field is required, else maybe unset or null
 type FieldValue<T extends TemplateField> = T extends { required: true }
   ? FieldTypeValues[T['type']]
-  : FieldTypeValues[T['type']] | null | undefined
+  : Unsettable<FieldTypeValues[T['type']]>
 
 /**
 The values of a template's fields, each by its field's id, of the type its field holds

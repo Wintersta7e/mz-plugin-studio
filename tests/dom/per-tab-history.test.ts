@@ -211,7 +211,9 @@ function reloadFromFile(): void {
 }
 
 // Shows a state from the history as the app does: with the file text of the tab shown
-function showKeepingFile(result: HistorySnapshot | null): void {
+function showKeepingFile(
+  result: ReturnType<ReturnType<typeof useHistoryStore.getState>['undo']>
+): void {
   if (result === null) return
   const { rawSource } = shown()
   usePluginStore

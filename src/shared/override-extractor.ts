@@ -372,14 +372,13 @@ export function extractOverrides(code: string): string[] {
   // while still capturing only the first property after prototype.
   // Negative lookahead (?![=>]) prevents matching ==, ===, =>, !=
   const directRe = /(\w+)\.prototype\.(\w+)(?:\.\w+)*\s*=(?![=>])/g
-  let match: RegExpExecArray | null
-  while ((match = directRe.exec(cleaned)) !== null) {
+  for (const match of cleaned.matchAll(directRe)) {
     seen.add(`${group(match, 1)}.prototype.${group(match, 2)}`)
   }
 
   // Pattern 2: alias capture — const|let|var _x = ClassName.prototype.method;
   const aliasRe = /(?:const|let|var)\s+\w+\s*=\s*(\w+)\.prototype\.(\w+)\s*[;,]/g
-  while ((match = aliasRe.exec(cleaned)) !== null) {
+  for (const match of cleaned.matchAll(aliasRe)) {
     seen.add(`${group(match, 1)}.prototype.${group(match, 2)}`)
   }
 

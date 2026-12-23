@@ -31,6 +31,7 @@ import {
 } from '../../../src/shared/types/plugin'
 import { COMMENT_PAYLOADS } from '../../helpers/hostile'
 import { oneLine } from './normalise'
+import { LINE_SEPARATOR } from '../../helpers/characters'
 
 /**
 Every property required, through nested objects and array items.
@@ -547,7 +548,7 @@ export const GENERATOR_ENTRIES: GeneratorEntry[] = [
     itemAt(definition.parameters, 1).default = '{"a":"*/"}'
   }),
   row('command-name-u2028', (definition) => {
-    itemAt(definition.commands, 0).name = 'A\u{2028}B'
+    itemAt(definition.commands, 0).name = `A${LINE_SEPARATOR}B`
   }),
   row('param-name-lf', (definition) => {
     itemAt(definition.parameters, 0).name = 'a\nb'

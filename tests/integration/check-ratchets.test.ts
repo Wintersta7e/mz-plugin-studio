@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = path.resolve(import.meta.dirname, '../../scripts/check-ratchets.mjs')
 // No user or system git configuration (hooks, signing) reaches the throwaway repositories, and no
@@ -29,7 +30,7 @@ interface Clone {
   second: string
 }
 interface Run {
-  status: number | null
+  status: ExitStatus
   out: string
 }
 // The whole tree's ceilings and, under `src`, the ceilings of the run over `src` alone.

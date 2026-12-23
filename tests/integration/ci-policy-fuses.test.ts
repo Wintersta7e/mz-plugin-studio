@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FuseV1Options } from '@electron/fuses'
+import { BYTE_90 } from '../helpers/characters'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = fileURLToPath(new URL('../../scripts/ci-policy.mjs', import.meta.url))
 const BUILDER_CONFIG = fileURLToPath(new URL('../../electron-builder.yml', import.meta.url))
@@ -66,7 +68,7 @@ function binary(...wires: Buffer[]): string {
   return file
 }
 
-function fuses(file: string): { status: number | null; out: string } {
+function fuses(file: string): { status: ExitStatus; out: string } {
   const result = spawnSync(process.execPath, [SCRIPT, 'fuses', file], { encoding: 'utf8' })
   return { status: result.status, out: result.stdout + result.stderr }
 }
@@ -153,7 +155,7 @@ describe('ci-policy fuses', () => {
   })
 
   it('fails a removed or inherited required fuse', () => {
-    const { status, out } = fuses(binary(wire(`r1\u{90}011001`)))
+    const { status, out } = fuses(binary(wire(`r1${BYTE_90}011001`)))
 
     expect(out).toContain('FAIL fuse RunAsNode: removed, required disabled\n')
     expect(out).toContain(NODE_OPTIONS_INHERITED)

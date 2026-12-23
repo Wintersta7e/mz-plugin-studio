@@ -1,17 +1,18 @@
 // Counts the components React renders, through the hook React's developer tools use. React reads
 // the hook once, when `react-dom` loads, so a test imports this module before anything that loads
 // `react-dom`; installed later, the hook sees no commit and every count stays 0.
+import type { ReactElement } from 'react'
 import { vi } from 'vitest'
 
 // The parts of a React fiber the count reads
 interface Fiber {
   readonly tag: number
-  readonly key: string | null
+  readonly key: ReactElement['key']
   readonly flags: number
   readonly type: unknown
-  readonly child: Fiber | null
-  readonly sibling: Fiber | null
-  readonly alternate: Fiber | null
+  readonly child: unknown
+  readonly sibling: unknown
+  readonly alternate: unknown
 }
 
 interface FiberRoot {
@@ -31,7 +32,7 @@ export interface RenderCount {
 // A component a render sits in: its name and key, then the component around it
 interface Ancestor {
   readonly name: string
-  readonly key: string | null
+  readonly key: ReactElement['key']
   readonly parent: Ancestor | undefined
 }
 
@@ -41,6 +42,10 @@ const COMPONENT_TAGS = new Set([0, 1, 11, 14, 15])
 const PERFORMED_WORK = 1
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null
+
+// Whether a fiber's link leads to another fiber: React ends each chain with no object
+const isFiber = (value: unknown): value is Fiber =>
+  isObject(value) && 'tag' in value && 'sibling' in value
 
 // The component a forwardRef or memo wrapper holds
 function innerOf(wrapper: object): unknown {
@@ -64,14 +69,14 @@ const counting: { rendered: Ancestor[] | undefined } = { rendered: undefined }
 // Visits the fibers of a commit as the developer tools do: a subtree whose child did not change
 // was not rendered again
 function countFibers(parent: Fiber, around: Ancestor | undefined, rendered: Ancestor[]): void {
-  for (let child = parent.child; child !== null; child = child.sibling) {
-    const previous = child.alternate
+  for (let child = parent.child; isFiber(child); child = child.sibling) {
+    const previous = isFiber(child.alternate) ? child.alternate : undefined
     const self = COMPONENT_TAGS.has(child.tag)
       ? { name: nameOf(child.type), key: child.key, parent: around }
       : undefined
     if (
       self !== undefined &&
-      (previous === null || (child.flags & PERFORMED_WORK) === PERFORMED_WORK)
+      (previous === undefined || (child.flags & PERFORMED_WORK) === PERFORMED_WORK)
     ) {
       rendered.push(self)
     }

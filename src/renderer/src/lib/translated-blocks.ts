@@ -1,4 +1,4 @@
-import { findAnnotationBlocks } from '../../../shared/annotation-blocks'
+import { findAnnotationBlocks, type AnnotationBlock } from '../../../shared/annotation-blocks'
 
 /**
 A translated annotation block of a plugin file, with how many parameters and commands it holds
@@ -6,7 +6,7 @@ A translated annotation block of a plugin file, with how many parameters and com
 interface TranslatedBlock {
   lang: string
   kind: 'language' | 'struct'
-  structName: string | null
+  structName: AnnotationBlock['structName']
   params: number
   commands: number
 }

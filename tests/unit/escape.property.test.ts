@@ -11,11 +11,25 @@ import {
 } from '../../src/renderer/src/lib/generator/escape'
 import { evaluatePlugin } from '../helpers/evaluate-plugin'
 import { propertyRuns } from '../helpers/property-runs'
+import { LINE_SEPARATOR, PARAGRAPH_SEPARATOR } from '../helpers/characters'
 
 const RUNS = propertyRuns('escape')
 
 // The characters the escapes rewrite, or that end a literal or a comment
-const SPECIAL = ['\\', "'", '"', '`', '\n', '\r', '\u{2028}', '\u{2029}', '*', '/', '$', '{']
+const SPECIAL = [
+  '\\',
+  "'",
+  '"',
+  '`',
+  '\n',
+  '\r',
+  LINE_SEPARATOR,
+  PARAGRAPH_SEPARATOR,
+  '*',
+  '/',
+  '$',
+  '{'
+]
 // Any text, lone surrogates included, with the special characters drawn often
 const text = fc.string({
   unit: fc.oneof(

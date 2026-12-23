@@ -15,6 +15,9 @@ import type { ConflictReport, PluginConflict } from '../../lib/conflict-detector
 import type { DependencyIssue, DependencyReport } from '../../lib/dependency-analyzer'
 import type { SkippedPluginFile } from '../../../../shared/ipc-types'
 
+const EM_DASH = '\u{2014}'
+const RIGHT_ARROW = '\u{2192}'
+
 // Each entry keyed by its text and how often it came before, so a repeat keeps a key of its own
 function keyedByText<T>(
   entries: readonly T[],
@@ -197,7 +200,7 @@ function ConflictList({
             </span>
           </div>
           <div className="pl-6 pt-1 text-sm text-muted-foreground">
-            {conflict.plugins.map((p) => p || '(unnamed)').join(' \u{2192} ')}
+            {conflict.plugins.map((p) => p || '(unnamed)').join(` ${RIGHT_ARROW} `)}
           </div>
         </div>
       ))}
@@ -256,7 +259,7 @@ function SkippedCard({ skipped }: Readonly<{ skipped: readonly SkippedPluginFile
       <ul className="space-y-1 pt-3 text-sm">
         {skipped.map((file) => (
           <li key={file.filename} className="text-amber-500">
-            {`${file.filename} \u{2014} ${file.reason}`}
+            {`${file.filename} ${EM_DASH} ${file.reason}`}
           </li>
         ))}
       </ul>
@@ -293,8 +296,8 @@ function AnalysisReport({
   isDependenciesOpen,
   setIsDependenciesOpen
 }: Readonly<{
-  conflictReport: ConflictReport | null
-  dependencyReport: DependencyReport | null
+  conflictReport: ConflictReport | undefined
+  dependencyReport: DependencyReport | undefined
   skipped: readonly SkippedPluginFile[]
   isConflictsOpen: boolean
   setIsConflictsOpen: (isOpen: boolean) => void
@@ -396,8 +399,8 @@ export function AnalysisView() {
 
       {!isInitialScan && scanFailure === null && (
         <AnalysisReport
-          conflictReport={conflictReport}
-          dependencyReport={dependencyReport}
+          conflictReport={conflictReport ?? undefined}
+          dependencyReport={dependencyReport ?? undefined}
           skipped={scanSkipped}
           isConflictsOpen={isConflictsOpen}
           setIsConflictsOpen={setIsConflictsOpen}

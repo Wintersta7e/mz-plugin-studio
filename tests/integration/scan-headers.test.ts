@@ -17,6 +17,7 @@ import {
 } from '../../src/shared/ipc-types'
 import { registerMainHandlers } from '../helpers/fake-ipc'
 import { sourceFiles } from '../helpers/source-files'
+import { BOM, ZERO_WIDTH_SPACE } from '../helpers/characters'
 
 vi.mock<{ ipcMain: object }>(import('electron'), () => ({ ipcMain: {} }))
 
@@ -124,7 +125,7 @@ describe('scan headers', () => {
     const results = await scan({
       'Mention.js':
         '/*:\n * @target MZ\n * @help\n * Requires @base CoreLib, @orderAfter A and @orderBefore B\n */\n',
-      'Guarded.js': '/*:\n * @target MZ\n * @help\n * \u{200B}@base CoreLib\n */\n',
+      'Guarded.js': `/*:\n * @target MZ\n * @help\n * ${ZERO_WIDTH_SPACE}@base CoreLib\n */\n`,
       'Empty.js': '/*:\n * @base\n * @orderAfter\n * @orderBefore\n * @target MZ\n */\n'
     })
 
@@ -302,7 +303,7 @@ describe('the header scan with a file it cannot read', () => {
   it('scans a plugin whose file starts with a byte order mark', async () => {
     expect.assertions(1)
 
-    const project = await projectWith({ 'Bom.js': `\u{FEFF}${VALID}` })
+    const project = await projectWith({ 'Bom.js': `${BOM}${VALID}` })
 
     const { scanned } = await scanProject(project)
 

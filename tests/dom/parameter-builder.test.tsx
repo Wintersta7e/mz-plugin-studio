@@ -308,7 +308,7 @@ function exportTo(target: string, { throughDialog = true } = {}): Mock<Message> 
     createFakeApi({
       dialog: {
         saveFile: throughDialog
-          ? async (options) => showSaveFileDialog(dialog, options ?? {})
+          ? async (options = {}) => showSaveFileDialog(dialog, options)
           : vi.fn<Api['dialog']['saveFile']>().mockResolvedValue(target),
         message
       },

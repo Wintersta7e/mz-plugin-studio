@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const KNIP = path.join(ROOT, 'node_modules/knip/bin/knip.js')
@@ -13,7 +14,7 @@ const REPORTER = path.join(ROOT, 'scripts/knip-scanned.mjs')
 const directories: string[] = []
 
 // knip in a package whose only module is src/index.ts, with the entry and project globs `globs`.
-const knip = (globs: string): { status: number | null; out: string } => {
+const knip = (globs: string): { status: ExitStatus; out: string } => {
   const prefix = path.join(tmpdir(), 'knip-scanned-')
   const directory = realpathSync(mkdtempSync(prefix))
   directories.push(directory)

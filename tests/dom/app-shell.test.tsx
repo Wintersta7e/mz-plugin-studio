@@ -388,7 +388,7 @@ async function newPlugin(): Promise<ReturnType<typeof userEvent.setup>> {
   return user
 }
 
-const tabNames = (list: HTMLElement): (string | null)[] =>
+const tabNames = (list: HTMLElement): string[] =>
   within(list)
     .getAllByRole('tab')
     .map((editorTab) => editorTab.textContent)

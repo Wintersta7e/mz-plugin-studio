@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = path.resolve(process.cwd(), 'scripts/check-golden-commits.mjs')
 const GOLDEN = 'tests/golden/__golden__'
@@ -19,7 +20,7 @@ const GIT_TEST_BOUND = { timeout: 30_000 }
 const repos: string[] = []
 
 interface Run {
-  status: number | null
+  status: ExitStatus
   lines: string[]
 }
 

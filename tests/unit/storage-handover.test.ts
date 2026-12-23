@@ -40,6 +40,13 @@ import {
 import { HANDOVER_APP_URL, ORIGIN_HANDOVER_KEY } from '../../src/shared/app-origin'
 import { afterAllTests } from '../helpers/after-all-tests'
 import { closeWorld, counted, FakeWindow, openWorld, world } from '../helpers/handover-window'
+import {
+  BYTE_ONE,
+  BYTE_TWO,
+  HIGH_SURROGATE,
+  LINE_SEPARATOR,
+  PARAGRAPH_SEPARATOR
+} from '../helpers/characters'
 
 vi.mock<Record<'app' | 'dialog' | 'session', unknown>>(import('electron'), async () => {
   const { fakeElectron } = await import('../helpers/handover-window')
@@ -268,7 +275,7 @@ async function saveUnknownEncoding(): Promise<void> {
   mkdirSync(databaseFolder(), { recursive: true })
   const { ClassicLevel } = await import('classic-level')
   const database = new ClassicLevel(databaseFolder())
-  await database.put(`_file://\0\u{1}${SECRET_KEY}`, `\u{2}${SECRET_VALUE}`)
+  await database.put(`_file://\0${BYTE_ONE}${SECRET_KEY}`, `${BYTE_TWO}${SECRET_VALUE}`)
   await database.close()
 }
 
@@ -450,8 +457,8 @@ describe('first start after the upgrade', () => {
 
     const entries: StorageEntry[] = [
       ['quotes', '"); \' \\ ` ${text}'],
-      ['line ends', '\u{2028}\u{2029}\r\n\0'],
-      ['half a pair', '\u{D83D}'],
+      ['line ends', `${LINE_SEPARATOR}${PARAGRAPH_SEPARATOR}\r\n\0`],
+      ['half a pair', HIGH_SURROGATE],
       ['empty', ''],
       ['__proto__', '速度 🗡']
     ]

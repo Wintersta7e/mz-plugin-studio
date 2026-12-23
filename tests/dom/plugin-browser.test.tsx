@@ -370,7 +370,7 @@ describe('plugin browser: a plugins folder that cannot be read', () => {
 })
 
 // The names the rows show, in the order shown
-const rowNames = (): (string | null)[] =>
+const rowNames = (): string[] =>
   screen.getAllByTestId('plugin-browser-row').map((button) => button.textContent)
 
 // A plugin named Alpha made in the app, which has no file yet

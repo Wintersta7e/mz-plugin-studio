@@ -10,6 +10,7 @@ import type { ScannedPluginHeader, SkippedPluginFile } from '../../src/shared/ip
 import { createFakeApi, sampleProject } from '../helpers/fake-api'
 import { unstubGlobals } from './support/load-persisted'
 import { resetStores } from './support/reset-stores'
+import { EM_DASH } from '../helpers/characters'
 
 const header = (name: string, base: string[] = []): ScannedPluginHeader => ({
   filename: `${name}.js`,
@@ -166,13 +167,13 @@ describe('status bar: the plugin files the scan could not read', () => {
     )
 
     // The bar is one line: it counts the files and names none of them
-    expect(screen.queryByText('Latin1.js \u{2014} not UTF-8')).not.toBeInTheDocument()
+    expect(screen.queryByText(`Latin1.js ${EM_DASH} not UTF-8`)).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '2 plugins not read' }))
     const dialog = await screen.findByRole('dialog', { name: 'Plugins Not Read' })
 
-    expect(within(dialog).getByText('Latin1.js \u{2014} not UTF-8')).toBeInTheDocument()
-    expect(within(dialog).getByText('Locked.js \u{2014} could not be read')).toBeInTheDocument()
+    expect(within(dialog).getByText(`Latin1.js ${EM_DASH} not UTF-8`)).toBeInTheDocument()
+    expect(within(dialog).getByText(`Locked.js ${EM_DASH} could not be read`)).toBeInTheDocument()
   })
 
   it('counts fifty plugin files the scan could not read and lists all fifty on click', async () => {
@@ -192,6 +193,6 @@ describe('status bar: the plugin files the scan could not read', () => {
       within(dialog)
         .getAllByRole('listitem')
         .map((item) => item.textContent)
-    ).toStrictEqual(skipped.map((file) => `${file.filename} \u{2014} ${file.reason}`))
+    ).toStrictEqual(skipped.map((file) => `${file.filename} ${EM_DASH} ${file.reason}`))
   })
 })

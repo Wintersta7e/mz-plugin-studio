@@ -7,6 +7,7 @@
 // one), so the `*/` ends some patterns list never match; an argument block never holds a
 // `@command` line with text after it (the command's block ends there first); and a script name
 // found mid-word is never the first one found, so the word-start test only saves time.
+import { LINE_SEPARATOR } from '../../helpers/characters'
 
 export interface ParserPatternCase {
   /**
@@ -61,8 +62,8 @@ const TAG_SHAPES: readonly (readonly [shape: string, source: TagShape])[] = [
   ['twice', (t, a, b) => block(`@${t} ${a}`, `@${t} ${b}`)],
   ['second-last-without-newline', (t, a, b) => `/*:\n * @${t} ${a}\n * @${t} ${b} */\n`],
   ['cr-in-first-value', (t, a, b) => block(`@${t} ${a}\rtail`, `@${t} ${b}`)],
-  ['line-separator-in-value', (t, a) => block(`@${t} ${a}\u{2028}tail`)],
-  ['line-separator-before-value', (t, a) => block(`@${t}\u{2028}${a}`)]
+  ['line-separator-in-value', (t, a) => block(`@${t} ${a}${LINE_SEPARATOR}tail`)],
+  ['line-separator-before-value', (t, a) => block(`@${t}${LINE_SEPARATOR}${a}`)]
 ]
 
 const tagCases: [string, string][] = TAG_VALUES.flatMap(([tag, slug, first, second]) =>
@@ -211,7 +212,10 @@ const ASSET_CASES: [string, string][] = [
     block('@requiredAssets img/pictures/Fixture_One\rimg/pictures/Fixture_Two')
   ],
   ['assets-trailing-star', block('@requiredAssets img/pictures/Fixture_Star *')],
-  ['assets-line-separator-in-value', block('@requiredAssets img/pictures/Fixture\u{2028}Two')],
+  [
+    'assets-line-separator-in-value',
+    block(`@requiredAssets img/pictures/Fixture${LINE_SEPARATOR}Two`)
+  ],
   [
     'assets-glued-and-mid-line',
     block('@requiredAssetsX img/pictures/Fixture_One', 'see @requiredAssets img/faces/Fixture')
@@ -275,7 +279,7 @@ const TAG_VALUE_CASES: [string, string][] = [
   ['param-tag-glued-to-a-word', block('@param p', '@textual not a text', '@text Label')],
   ['param-tag-mid-line', block('@param p', '@desc see @text inline')],
   ['param-tag-ends-at-lone-cr', block('@param p', '@desc First\rhidden')],
-  ['param-tag-keeps-line-separator', block('@param p', '@desc First\u{2028}second')],
+  ['param-tag-keeps-line-separator', block('@param p', `@desc First${LINE_SEPARATOR}second`)],
   [
     'param-tag-trailing-star',
     block('@param p', '@type file', '@desc Help *', '@dir img/pictures/ *')

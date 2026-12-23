@@ -43,15 +43,16 @@ const specifier = (node: ts.Expression): string => (ts.isStringLiteral(node) ? n
 Import and re-export declarations with their specifier and whether they carry values
 */
 function imports(source: ts.SourceFile): { from: string; value: boolean }[] {
-  return source.statements.flatMap((statement) => {
+  const found: { from: string; value: boolean }[] = []
+  for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement)) {
       const isValue = statement.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
-      return [{ from: specifier(statement.moduleSpecifier), value: isValue }]
+      found.push({ from: specifier(statement.moduleSpecifier), value: isValue })
+    } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier !== undefined) {
+      found.push({ from: specifier(statement.moduleSpecifier), value: !statement.isTypeOnly })
     }
-    return ts.isExportDeclaration(statement) && statement.moduleSpecifier !== undefined
-      ? [{ from: specifier(statement.moduleSpecifier), value: !statement.isTypeOnly }]
-      : []
-  })
+  }
+  return found
 }
 
 // The renderer's two aliases, as electron.vite.config.ts and tsconfig.web.json declare them

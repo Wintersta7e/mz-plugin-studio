@@ -10,7 +10,7 @@ import type { OpenDialogReturnValue } from 'electron'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../src/renderer/src/App'
 import { useProjectStore, useToastStore } from '../../src/renderer/src/stores'
-import type { OpenFolderResult, ProjectValidation } from '../../src/shared/ipc-types'
+import type { ProjectValidation } from '../../src/shared/ipc-types'
 import type { MZProject } from '../../src/shared/types/mz'
 import { createFakeApi, sampleProject } from '../helpers/fake-api'
 import { registerMainHandlers } from '../helpers/fake-ipc'
@@ -44,7 +44,9 @@ async function fixtureCopy(): Promise<string> {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
 
-function isOpenFolderResult(value: unknown): value is OpenFolderResult | null {
+function isOpenFolderResult(
+  value: unknown
+): value is Awaited<ReturnType<Api['dialog']['openFolder']>> {
   if (value === null) return true
   if (!isRecord(value)) return false
   if (value['kind'] === 'project') return typeof value['root'] === 'string'

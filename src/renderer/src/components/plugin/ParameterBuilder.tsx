@@ -924,7 +924,7 @@ function ParamList({
   const listWindow = useListWindow(
     parameters,
     viewportRef,
-    [expandedId, drag.draggedId, drag.dropTargetId, focusedId],
+    [expandedId, drag.draggedId, drag.dropTargetId, focusedId].map((id) => id ?? undefined),
     ROW_SIZES
   )
   const handleMove = useParamMove(parameters, readOnly, listWindow.reveal)

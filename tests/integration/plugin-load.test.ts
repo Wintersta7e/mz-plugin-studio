@@ -10,6 +10,7 @@ import { loadPluginFile, readRawPlugin } from '../../src/main/ipc/plugin'
 import { IPC_CHANNELS } from '../../src/shared/ipc-types'
 import { registerMainHandlers } from '../helpers/fake-ipc'
 import { copyFixtureProject } from '../helpers/fixture-project'
+import { BOM } from '../helpers/characters'
 
 vi.mock<{ ipcMain: object }>(import('electron'), () => ({ ipcMain: {} }))
 
@@ -82,8 +83,8 @@ describe('loading a plugin file', () => {
       IPC_CHANNELS.PLUGIN_READ_BY_PATH
     )(path.join(project, 'js', 'plugins', 'Fixture_Bom.js'))
 
-    expect(plugin.rawSource?.startsWith('\u{FEFF}')).toBe(true)
-    expect(raw.content.startsWith('\u{FEFF}')).toBe(true)
+    expect(plugin.rawSource?.startsWith(BOM)).toBe(true)
+    expect(raw.content.startsWith(BOM)).toBe(true)
     expect(byPath).toBe(raw.content)
   })
 

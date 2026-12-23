@@ -1,5 +1,6 @@
 // Makes generated output reproducible: the date the fixed clock (`clock.ts`) shows, and stable
 // placeholders for the random ids the parser and stores create.
+import { LINE_SEPARATOR, PARAGRAPH_SEPARATOR } from '../../helpers/characters'
 
 export const FROZEN_TIME = '2026-01-01T00:00:00.000Z'
 
@@ -7,7 +8,10 @@ export const FROZEN_TIME = '2026-01-01T00:00:00.000Z'
 Keeps a case header on one line: JSON escapes LF but not the two Unicode separators.
 */
 export const oneLine = (text: string): string =>
-  text.replaceAll('\n', '\\n').replaceAll('\u{2028}', '\\u2028').replaceAll('\u{2029}', '\\u2029')
+  text
+    .replaceAll('\n', '\\n')
+    .replaceAll(LINE_SEPARATOR, '\\u2028')
+    .replaceAll(PARAGRAPH_SEPARATOR, '\\u2029')
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 

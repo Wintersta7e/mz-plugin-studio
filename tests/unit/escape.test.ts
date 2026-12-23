@@ -11,9 +11,18 @@ import {
 } from '../../src/renderer/src/lib/generator/escape'
 import { compileCheck } from '../../src/main/services/syntax-check'
 import { evaluatePlugin } from '../helpers/evaluate-plugin'
+import { LINE_SEPARATOR, PARAGRAPH_SEPARATOR } from '../helpers/characters'
 
 const BLOCK_INPUTS = ['*/', '**/', '*/*/', 'a*/b', '*\\/', '', '/*', '*']
-const LINE_INPUTS = ['a\nb', 'a\r\nb', 'a\rb', 'a\u{2028}b', 'a\u{2029}b', '\r\n\r\n', '']
+const LINE_INPUTS = [
+  'a\nb',
+  'a\r\nb',
+  'a\rb',
+  `a${LINE_SEPARATOR}b`,
+  `a${PARAGRAPH_SEPARATOR}b`,
+  '\r\n\r\n',
+  ''
+]
 const LINE_BREAK = /[\n\r\u{2028}\u{2029}]/u
 
 describe(escapeBlockComment, () => {
@@ -56,8 +65,8 @@ describe(annotationText, () => {
   })
 
   it('keeps the line separators, which end no annotation line', () => {
-    expect(annotationText('a\u{2028}b')).toBe('a\u{2028}b')
-    expect(annotationText('a\u{2029}b')).toBe('a\u{2029}b')
+    expect(annotationText(`a${LINE_SEPARATOR}b`)).toBe(`a${LINE_SEPARATOR}b`)
+    expect(annotationText(`a${PARAGRAPH_SEPARATOR}b`)).toBe(`a${PARAGRAPH_SEPARATOR}b`)
   })
 })
 
@@ -106,7 +115,7 @@ const NOT_EXPRESSIONS = [
   "x' + y + 'z",
   "'a' 'b'",
   'a\nb',
-  'a\u{2028}b',
+  `a${LINE_SEPARATOR}b`,
   '0) || (1',
   'x), alert(1), (y'
 ]

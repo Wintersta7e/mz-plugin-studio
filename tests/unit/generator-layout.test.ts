@@ -21,7 +21,7 @@ const modulesRead = (file: ts.SourceFile): string[] =>
     (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) &&
     statement.moduleSpecifier !== undefined &&
     ts.isStringLiteral(statement.moduleSpecifier)
-      ? [statement.moduleSpecifier.text]
+      ? statement.moduleSpecifier.text
       : []
   )
 

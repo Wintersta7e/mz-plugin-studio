@@ -7,7 +7,7 @@ Templates for creating RPG Maker MZ plugin commands:
 - Command with input validation and error handling
 */
 
-import { defineTemplate, type CodeTemplate, type ValidationResult } from './types'
+import { defineTemplate, type CodeTemplate, type Unsettable, type ValidationResult } from './types'
 import { escapeJSString } from '../escape'
 import { definedOr, expectText, valueOr } from './values'
 import { JS_RESERVED, isIdentifierName } from '../naming'
@@ -43,8 +43,8 @@ function generateArgParsing(args: { name: string; type: unknown }[]): string[] {
 The values naming a command and the plugin that registers it, which every command template has.
 */
 interface CommandNameValues {
-  readonly commandName: string | null | undefined
-  readonly pluginName: string | null | undefined
+  readonly commandName: Unsettable<string>
+  readonly pluginName: Unsettable<string>
 }
 
 /**
@@ -75,8 +75,8 @@ const COMMAND_GLOBALS: ReadonlySet<string> = new Set(['String', 'Number', 'JSON'
 // The argument names the command cannot declare, and a name both arguments share; compared
 // trimmed, as the code is written with them trimmed
 function argNameErrors(values: {
-  readonly arg1Name: string | null | undefined
-  readonly arg2Name: string | null | undefined
+  readonly arg1Name: Unsettable<string>
+  readonly arg2Name: Unsettable<string>
 }): string[] {
   const names = [values.arg1Name, values.arg2Name].map((name) =>
     typeof name === 'string' ? name.trim() : ''

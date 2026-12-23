@@ -13,6 +13,7 @@ import { ENABLING_VALUES, baseValues, templateCases, templateIds } from '../gold
 import { evaluatePlugin } from '../helpers/evaluate-plugin'
 import { ALL_PAYLOADS, PREFIX_PAYLOADS, SENTINEL, type Payload } from '../helpers/hostile'
 import { contextsOf, isContained, type JsContext } from '../helpers/js-context'
+import { LINE_SEPARATOR, PARAGRAPH_SEPARATOR } from '../helpers/characters'
 
 const FIELDS = 'src/renderer/src/components/plugin/TemplateFields.tsx'
 const MARKER = 'QQ7QQ'
@@ -402,8 +403,8 @@ describe('template field text', () => {
 const LINE_TERMINATORS: [string, string][] = [
   ['lf', '\n'],
   ['cr', '\r'],
-  ['u2028', '\u{2028}'],
-  ['u2029', '\u{2029}']
+  ['u2028', LINE_SEPARATOR],
+  ['u2029', PARAGRAPH_SEPARATOR]
 ]
 const accepted = { cases: 0, rejected: 0 }
 

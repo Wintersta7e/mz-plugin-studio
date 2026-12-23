@@ -160,7 +160,7 @@ async function setFilename(user: UserEvent): Promise<void> {
   await user.type(field, 'Cursor9')
 }
 
-const listedTemplate = (name: string): HTMLElement | null =>
+const listedTemplate = (name: string): ReturnType<typeof screen.queryByRole> =>
   screen.queryByRole('button', { name: new RegExp(`^${name}`) })
 
 function soundEffectTemplate(): NonNullable<ReturnType<typeof getTemplate>> {

@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = path.join(import.meta.dirname, '..', '..', 'scripts', 'ci-policy.mjs')
 
@@ -24,7 +25,7 @@ const LCOV = [
 function diffCoverage(
   lcov: string | undefined,
   report: string | undefined
-): { status: number | null; out: string } {
+): { status: ExitStatus; out: string } {
   const directory = mkdtempSync(path.join(tmpdir(), 'ci-policy-diff-coverage-'))
   onTestFinished(() => {
     rmSync(directory, { recursive: true, force: true })

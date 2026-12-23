@@ -7,6 +7,9 @@ import type { useUIStore } from '../../../src/renderer/src/stores/ui-store'
 import type { PersistedKey } from '../../helpers/persist-v160'
 import { flushStores, type PersistedHook } from './load-persisted'
 
+// What storage answers for a key
+type StoredText = ReturnType<Storage['getItem']>
+
 export interface TypedStores {
   plugin: typeof usePluginStore
   ui: typeof useUIStore
@@ -28,22 +31,19 @@ export function recordsOf(value: unknown, what: string): Record<string, unknown>
 What storage holds for `key` once the stores, imported with the test or by `loadStores`, have
 written every change they hold.
 */
-export function storedText(key: PersistedKey): string | null {
+export function storedText(key: PersistedKey): StoredText {
   flushStores()
   return localStorage.getItem(key)
 }
 
 // The envelope persist writes: `{ state, version }`
-export function envelopeOf(raw: string | null | undefined, what: string): Record<string, unknown> {
+export function envelopeOf(raw: StoredText | undefined, what: string): Record<string, unknown> {
   if (raw === null || raw === undefined) throw new TypeError(`${what} holds nothing`)
   const parsed: unknown = JSON.parse(raw)
   return recordOf(parsed, what)
 }
 
-export function savedStateOf(
-  raw: string | null | undefined,
-  what: string
-): Record<string, unknown> {
+export function savedStateOf(raw: StoredText | undefined, what: string): Record<string, unknown> {
   const { state } = envelopeOf(raw, what)
   return recordOf(state, `${what} state`)
 }

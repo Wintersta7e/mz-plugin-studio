@@ -89,8 +89,8 @@ function wireMainSave(
     createFakeApi({
       dialog: {
         saveFile: throughDialog
-          ? vi.fn<Api['dialog']['saveFile']>(async (options) =>
-              showSaveFileDialog(dialog, options ?? {})
+          ? vi.fn<Api['dialog']['saveFile']>(async (options = {}) =>
+              showSaveFileDialog(dialog, options)
             )
           : vi.fn<Api['dialog']['saveFile']>().mockResolvedValue(chosen)
       },

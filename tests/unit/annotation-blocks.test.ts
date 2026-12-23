@@ -2,6 +2,7 @@
 // language blocks and its struct blocks, with their offsets in the text as given.
 import { describe, expect, it } from 'vitest'
 import { type AnnotationBlock, findAnnotationBlocks } from '../../src/shared/annotation-blocks'
+import { BOM } from '../helpers/characters'
 
 type Shape = Pick<AnnotationBlock, 'kind' | 'lang' | 'structName' | 'opener'>
 
@@ -73,7 +74,7 @@ describe(findAnnotationBlocks, () => {
   })
 
   it('each block runs from its opener to the first closing marker after it', () => {
-    const source = '\u{FEFF}/*:\n * @plugindesc A\n */\r\n\r\n/*:ja\r\n * x\r\n */\r\n' + CODE
+    const source = `${BOM}/*:\n * @plugindesc A\n */\r\n\r\n/*:ja\r\n * x\r\n */\r\n` + CODE
     const blocks = findAnnotationBlocks(source)
 
     expect(blocks.map((b) => source.slice(b.start, b.end))).toStrictEqual([

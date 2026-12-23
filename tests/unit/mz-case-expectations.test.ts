@@ -24,7 +24,9 @@ const ROOT = path.join(import.meta.dirname, '../..')
 
 const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value)
 
-const isRecordedCall = (value: unknown): value is [string, string | null, unknown, string] =>
+const isRecordedCall = (
+  value: unknown
+): value is [string, LoadRecord['calls'][number][1], unknown, string] =>
   isList(value) &&
   value.length === 4 &&
   typeof value[0] === 'string' &&

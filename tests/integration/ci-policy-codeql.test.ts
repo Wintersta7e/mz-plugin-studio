@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = path.join(import.meta.dirname, '..', '..', 'scripts', 'ci-policy.mjs')
 
@@ -17,7 +18,7 @@ const sarif = (...results: unknown[][]): string =>
   JSON.stringify({ version: '2.1.0', runs: results.map((each) => ({ results: each })) })
 
 // Writes each named file into a fresh SARIF directory (none when undefined) and runs the check
-function codeql(files: Record<string, string> | undefined): { status: number | null; out: string } {
+function codeql(files: Record<string, string> | undefined): { status: ExitStatus; out: string } {
   const parent = mkdtempSync(path.join(tmpdir(), 'ci-policy-codeql-'))
   onTestFinished(() => {
     rmSync(parent, { recursive: true, force: true })

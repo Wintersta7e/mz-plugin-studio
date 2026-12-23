@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
 const SCRIPT = path.join(ROOT, 'scripts', 'third-party-licenses.mjs')
@@ -31,7 +32,7 @@ const isComponent = (value: unknown): value is Component =>
 const byText = (left: string, right: string): number => left.localeCompare(right)
 
 // Runs `--sbom` in the repository, with a file to write to or without; the SBOM it wrote, if any
-function sbom(hasFile: boolean): { status: number | null; out: string; bom: unknown } {
+function sbom(hasFile: boolean): { status: ExitStatus; out: string; bom: unknown } {
   const directory = mkdtempSync(path.join(tmpdir(), 'third-party-licenses-sbom-'))
   onTestFinished(() => {
     rmSync(directory, { recursive: true, force: true })

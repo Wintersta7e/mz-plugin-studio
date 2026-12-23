@@ -150,7 +150,7 @@ async function markTemporaryPaths(
   return page.evaluate(
     ({ temporary, masks, mark }) => {
       const { document, HTMLInputElement, HTMLTextAreaElement, Node } = globalThis
-      const hasPath = (text: string | null | undefined): boolean =>
+      const hasPath = (text: string | undefined): boolean =>
         temporary.some((known) => text?.includes(known) === true)
       const own = (element: Element): string =>
         [...element.childNodes]

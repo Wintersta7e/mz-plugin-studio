@@ -23,6 +23,7 @@ import { PluginParser } from '../../src/main/services/plugin-parser'
 import { createEmptyCommand, createEmptyParameter, toBaseline } from '../../src/shared/types/plugin'
 import { compileCheck } from '../../src/main/services/syntax-check'
 import { evaluatePlugin } from '../helpers/evaluate-plugin'
+import { ARABIC_ONE, BOM } from '../helpers/characters'
 
 function createTestPlugin(overrides: Partial<PluginDefinition> = {}): PluginDefinition {
   const { meta, parameters = [], commands = [], structs = [], customCode, codeBody } = overrides
@@ -397,7 +398,7 @@ const RAW_PREAMBLE = `/*:
 })();`
 
 const RAW_CRLF = [
-  '\u{FEFF}/*:',
+  `${BOM}/*:`,
   ' * @plugindesc Old',
   ' */',
   '',
@@ -472,7 +473,7 @@ describe(generateRawMode, () => {
     plugin.parameters.push(param('added'))
     const result = save(plugin, opened)
 
-    expect(result.startsWith('\u{FEFF}/*:\r\n')).toBe(true)
+    expect(result.startsWith(`${BOM}/*:\r\n`)).toBe(true)
     expect(result).not.toMatch(/[^\r]\n/)
     expect(
       strayFragments(result, [
@@ -778,7 +779,7 @@ describe('non-ASCII parameter names', () => {
   it('splits on what an identifier cannot hold and never starts with a non-start character', () => {
     expect(parameterConstant('最大 速度')).toBe('最大速度')
     expect(parameterConstant('速度-x')).toBe('速度X')
-    expect(parameterConstant('\u{661}x')).toBe('_\u{661}x')
+    expect(parameterConstant(`${ARABIC_ONE}x`)).toBe(`_${ARABIC_ONE}x`)
   })
 
   it('has one owner of the identifier pattern among the source modules', () => {

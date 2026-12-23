@@ -3,6 +3,7 @@
 import log from 'electron-log/main'
 import { describe, expect, it, vi } from 'vitest'
 import { compileCheck } from '../../src/main/services/syntax-check'
+import { BOM } from '../helpers/characters'
 
 // Valid code the compiler runs out of stack on (V8 stops near 500 nested function expressions)
 const DEEP = '(function(){'.repeat(600) + '})()'.repeat(600)
@@ -24,7 +25,7 @@ describe(compileCheck, () => {
   })
 
   it('counts CRLF lines after a byte order mark', () => {
-    expect(compileCheck('\u{FEFF}var a = 1;\r\nvar b = 2;\r\nfoo(', 'Probe.js')).toMatchObject({
+    expect(compileCheck(`${BOM}var a = 1;\r\nvar b = 2;\r\nfoo(`, 'Probe.js')).toMatchObject({
       line: 3
     })
   })

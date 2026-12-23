@@ -15,6 +15,7 @@ import {
   type PluginParameter
 } from '../../src/shared/types/plugin'
 import { propertyRuns } from '../helpers/property-runs'
+import { LINE_SEPARATOR } from '../helpers/characters'
 
 const RUNS = propertyRuns('annotation')
 const PARAM_TYPES = [...ALL_PARAM_TYPES].filter((type): type is ParamType =>
@@ -36,7 +37,7 @@ const PIECES = [
   '\t',
   '\n',
   '\r',
-  '\u{2028}',
+  LINE_SEPARATOR,
   '0',
   '7',
   '.',

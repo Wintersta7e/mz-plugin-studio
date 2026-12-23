@@ -701,7 +701,7 @@ export async function openFromBrowser(page: Page, file: string): Promise<void> {
 /**
 The accessible name of every open tab, in order: the plugin's name, marked when unsaved
 */
-export async function tabNames(page: Page): Promise<(string | null)[]> {
+export async function tabNames(page: Page): Promise<Element['ariaLabel'][]> {
   return page.getByTestId('plugin-tab').evaluateAll((tabs) => tabs.map((tab) => tab.ariaLabel))
 }
 
@@ -922,7 +922,7 @@ export interface SecondStart {
   /**
   The exit code; undefined when it still ran at the bound, and was then killed
   */
-  code: number | null | undefined
+  code: ChildProcess['exitCode'] | undefined
   stderr: string
 }
 

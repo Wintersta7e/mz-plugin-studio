@@ -11,6 +11,7 @@ import {
   stripTrailingStar
 } from '../../src/main/services/plugin-parser'
 import { ProjectParser } from '../../src/main/services/project-parser'
+import { BOM, LINE_SEPARATOR, NO_BREAK_SPACE } from '../helpers/characters'
 
 const BOUND_MS = 250
 
@@ -187,7 +188,7 @@ const oldNoteTags = (note: string): string => {
 // whitespace for the spaces before the value but ends the value, like `\r`.
 const oldTagValue = (tag: string, flags: string): RegExp =>
   new RegExp(String.raw`${LINE}@${tag}(?!\S)[^\S\r\n]*(.*?)(?=\n)`, flags)
-const TAG_VALUE_PIECES = [' ', '\t', '\n', '\r', '\u{2028}', 'a', '@', '*', '/']
+const TAG_VALUE_PIECES = [' ', '\t', '\n', '\r', LINE_SEPARATOR, 'a', '@', '*', '/']
 
 // Timeouts at three times the test's slowest CI time under coverage, rounded up to the next 5 s.
 // One to two and a half million generated strings, each read by both readers.
@@ -201,7 +202,7 @@ describe('linear-time help and tag readers match the regular expressions they re
 
     checkEquivalence(
       'help',
-      strings(['\n', ' ', '*', '/', '@', 'a', '@help', '@HeLp', '\u{A0}'], 5),
+      strings(['\n', ' ', '*', '/', '@', 'a', '@help', '@HeLp', NO_BREAK_SPACE], 5),
       oldHelp,
       matchHelp
     )
@@ -223,7 +224,7 @@ describe('linear-time help and tag readers match the regular expressions they re
 
     checkEquivalence(
       'trailing star',
-      strings([' ', '\t', '*', 'a', '\u{A0}', '\u{FEFF}', '/'], 6),
+      strings([' ', '\t', '*', 'a', NO_BREAK_SPACE, BOM, '/'], 6),
       oldStrip,
       stripTrailingStar
     )

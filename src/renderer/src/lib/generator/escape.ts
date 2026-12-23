@@ -1,3 +1,6 @@
+const LINE_SEPARATOR = '\u{2028}'
+const PARAGRAPH_SEPARATOR = '\u{2029}'
+
 /**
 Escape a string for safe interpolation inside a single-quoted JS string literal.
 Handles backslash, single-quote, newline, carriage return and the two line separators,
@@ -27,7 +30,7 @@ export function escapeJSDoubleQuote(string_: string): string {
 }
 
 function escapeLineSeparators(string_: string): string {
-  return string_.replaceAll('\u{2028}', '\\u2028').replaceAll('\u{2029}', '\\u2029')
+  return string_.replaceAll(LINE_SEPARATOR, '\\u2028').replaceAll(PARAGRAPH_SEPARATOR, '\\u2029')
 }
 
 /**

@@ -13,6 +13,7 @@ import { EDITS, type Edit } from '../golden/corpus/raw-mode'
 import { GENERATOR_ENTRIES } from '../golden/corpus/generator'
 import { compileCheck } from '../../src/main/services/syntax-check'
 import { fixturePath } from '../helpers/fixture-project'
+import { BOM } from '../helpers/characters'
 
 const NAMES = [
   'unedited',
@@ -325,13 +326,13 @@ const PROPERTIES: Record<PropertyName, (file: string) => string[]> = {
   encoding: (file) => {
     const { text, runs } = load(file)
     const isCrlf = text.includes('\r\n')
-    const isBom = text.startsWith('\u{FEFF}')
+    const isBom = text.startsWith(BOM)
     const problems: string[] = []
     for (const { edit, out } of runs) {
       if (out === null) continue
       if (isCrlf && hasBareLf(out)) problems.push(`${edit.name}: bare LF in a CRLF file`)
       if (!isCrlf && out.includes('\r')) problems.push(`${edit.name}: CR in an LF file`)
-      if (isBom && !out.startsWith('\u{FEFF}')) problems.push(`${edit.name}: BOM lost`)
+      if (isBom && !out.startsWith(BOM)) problems.push(`${edit.name}: BOM lost`)
     }
     return problems
   },

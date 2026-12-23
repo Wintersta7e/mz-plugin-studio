@@ -282,7 +282,7 @@ function audioCalls(code: string): unknown {
   const result = evaluatePlugin(`${AUDIO_ENGINE}${code}`, { mode: 'generator' })
   const error = result.compileProblem?.message ?? result.threw
   if (error !== null) throw new Error(error)
-  const context: { calls?: unknown } | null = result.context
+  const context: { calls?: unknown } | undefined = result.context ?? undefined
   return structuredClone(context?.calls)
 }
 
@@ -379,7 +379,7 @@ function convertedText(values: Record<string, unknown>, text: string): unknown {
   )
   const error = result.compileProblem?.message ?? result.threw
   if (error !== null) throw new Error(error)
-  const context: { converted?: unknown } | null = result.context
+  const context: { converted?: unknown } | undefined = result.context ?? undefined
   return context?.converted
 }
 
@@ -484,7 +484,7 @@ function windowAfter(id: string, values: Record<string, unknown>, steps: string)
   const result = evaluatePlugin(`${WINDOW_ENGINE}${code}\n${steps}`, { mode: 'generator' })
   const error = result.compileProblem?.message ?? result.threw
   if (error !== null) throw new Error(error)
-  const context: { shown?: unknown } | null = result.context
+  const context: { shown?: unknown } | undefined = result.context ?? undefined
   return context?.shown
 }
 
@@ -612,7 +612,7 @@ describe('picture manipulation while the plugins load', () => {
       const called = evaluatePlugin(`${LOADING_ENGINE}\n${code}\n${RECORDING_SCREEN}\n${call};`, {
         mode: 'generator'
       })
-      const context: { screenCalls?: unknown } | null = called.context
+      const context: { screenCalls?: unknown } | undefined = called.context ?? undefined
 
       expect(called.threw).toBeNull()
       expect(structuredClone(context?.screenCalls)).toStrictEqual([method])
@@ -642,9 +642,11 @@ function optionCombinations(id: string): Record<string, unknown>[] {
   return combinations
 }
 
+type PluginRun = ReturnType<typeof evaluatePlugin>
+
 // How the output of one combination fails to load with every game object null, or null when
 // it loads
-function loadFailure(id: string, values: Record<string, unknown>): string | null {
+function loadFailure(id: string, values: Record<string, unknown>): PluginRun['threw'] {
   const code = templateOf(id).generate(values)
   const loaded = evaluatePlugin(`${LOADING_ENGINE}\n${code}`, { mode: 'template' })
   return loaded.compileProblem?.message ?? loaded.threw

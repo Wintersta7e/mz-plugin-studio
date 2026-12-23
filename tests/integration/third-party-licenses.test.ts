@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { ownImportScanners } from '../helpers/import-scanners'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = path.resolve(process.cwd(), 'scripts/third-party-licenses.mjs')
 // The script always lists these build-time packages, so every fixture installs them
@@ -13,7 +14,7 @@ const ALWAYS = ['tailwindcss', 'tw-animate-css']
 const projects: string[] = []
 
 interface Run {
-  status: number | null
+  status: ExitStatus
   stdout: string
   stderr: string
 }

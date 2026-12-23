@@ -159,7 +159,12 @@ function CommandList({
   }
 >) {
   const { focusedId, focusRow } = useFocusedRow()
-  const listWindow = useListWindow(commands, viewportRef, [expandedId, focusedId], COMMAND_SIZES)
+  const listWindow = useListWindow(
+    commands,
+    viewportRef,
+    [expandedId ?? undefined, focusedId],
+    COMMAND_SIZES
+  )
   // One element holds the cards in a short and a long list, so a list that grows past the
   // threshold keeps each card's element, and the focus in it
   if (commands.length <= VIRTUALIZE_ABOVE) {

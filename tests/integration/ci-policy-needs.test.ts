@@ -2,10 +2,11 @@
 import { describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = fileURLToPath(new URL('../../scripts/ci-policy.mjs', import.meta.url))
 
-function needs(json: string | undefined): { status: number | null; out: string } {
+function needs(json: string | undefined): { status: ExitStatus; out: string } {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => name !== 'NEEDS_JSON')
   )

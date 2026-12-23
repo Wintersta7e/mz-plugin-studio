@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { ownImportScanners } from '../helpers/import-scanners'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = path.resolve('scripts/ci-policy.mjs')
 
@@ -23,7 +24,7 @@ interface AsarTree {
   [name: string]: number | Unpacked | AsarTree
 }
 
-function runPolicy(args: string[], cwd?: string): { status: number | null; out: string } {
+function runPolicy(args: string[], cwd?: string): { status: ExitStatus; out: string } {
   const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8' })
   return { status: result.status, out: result.stdout + result.stderr }
 }
@@ -103,7 +104,7 @@ const ALLOWED: AsarTree = {
   'THIRD_PARTY_LICENSES.md': 7
 }
 
-function checkAsar(tree: AsarTree): { status: number | null; out: string } {
+function checkAsar(tree: AsarTree): { status: ExitStatus; out: string } {
   const file = path.join(temporaryDirectory(), 'app.asar')
   writeAsar(file, tree)
   return runPolicy(['package', file])

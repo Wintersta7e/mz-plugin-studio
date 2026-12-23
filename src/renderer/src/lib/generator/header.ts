@@ -8,6 +8,8 @@ import type {
 } from '../../types/plugin'
 import { annotationText } from './escape'
 
+const ZERO_WIDTH_SPACE = '\u{200B}'
+
 /**
 Receives each field's text as it is written into an annotation comment, with its label.
 */
@@ -42,7 +44,7 @@ as help instead of reading it as a tag. A guarded line starts with that space, w
 whitespace, so writing it again adds no second one.
 */
 function helpText(line: string): string {
-  return line.replace(HELP_TAG_LINE, '$1\u{200B}@')
+  return line.replace(HELP_TAG_LINE, (_tag, before: string) => `${before}${ZERO_WIDTH_SPACE}@`)
 }
 
 /**

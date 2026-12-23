@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = path.resolve(process.cwd(), 'scripts/check-coverage.mjs')
 // The floors the check reads, copied into each throwaway repository.
@@ -35,7 +36,7 @@ interface Entry {
 }
 
 interface Run {
-  status: number | null
+  status: ExitStatus
   lines: string[]
   errors: string
 }

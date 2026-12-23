@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const RELEASE = fileURLToPath(new URL('../../.github/workflows/release.yml', import.meta.url))
 const STEP_NAME = "      - name: Wait for this commit's CI run"
@@ -70,7 +71,7 @@ function runStep(
   variables: Record<string, string>,
   { isSystemFirst = false }: { isSystemFirst?: boolean } = {}
 ): {
-  status: number | null
+  status: ExitStatus
   out: string
   log: string[]
 } {

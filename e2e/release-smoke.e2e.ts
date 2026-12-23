@@ -1,7 +1,7 @@
 // The release executable itself, never the test twin: its fuses, the policy it serves, and a
 // session through the main views with nothing that policy refuses. Each leg is its own test on
 // its own launch, built from the helpers below so a later leg replaces one without the rest.
-import { spawnSync } from 'node:child_process'
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -43,6 +43,8 @@ import {
   V190_DELETED_KEY,
   type ExpectedValue
 } from './fixtures/profile-fixture'
+
+const BYTE_ONE = '\u{1}'
 
 // A second start hands over to the running app at once; the rest is a slow machine's share
 const SECOND_START_MS = 20_000
@@ -332,7 +334,10 @@ const POLICY_PROBES: PolicyProbe[] = [
 /**
 Step 1: the release check's own reading of the fuse wire, run on the executable
 */
-function readReleaseFuses(executable: string): { status: number | null; output: string } {
+function readReleaseFuses(executable: string): {
+  status: SpawnSyncReturns<string>['status']
+  output: string
+} {
   const result = spawnSync(process.execPath, ['scripts/ci-policy.mjs', 'fuses', executable], {
     encoding: 'utf8'
   })
@@ -861,7 +866,7 @@ async function markerOnDisk(userDataDirectory: string): Promise<string | undefin
   try {
     // The browser stores plain text behind a byte 1, a key also behind its origin and a byte 0
     const stored: unknown = await database.get(
-      `_${APP_SCHEME}://${APP_HOST}\0\u{1}${ORIGIN_HANDOVER_KEY}`
+      `_${APP_SCHEME}://${APP_HOST}\0${BYTE_ONE}${ORIGIN_HANDOVER_KEY}`
     )
     return typeof stored === 'string' ? stored.slice(1) : undefined
   } finally {

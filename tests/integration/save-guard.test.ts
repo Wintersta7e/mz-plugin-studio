@@ -29,6 +29,7 @@ import {
 } from '../../src/main/ipc/plugin'
 import type { SaveConflict, SaveGuard, SaveResult } from '../../src/shared/ipc-types'
 import { afterAllTests } from '../helpers/after-all-tests'
+import { BOM } from '../helpers/characters'
 
 // A full disk: while set, every write of a file's bytes stores only the first half, then fails
 const disk = vi.hoisted(() => ({ full: false }))
@@ -555,7 +556,7 @@ describe('naming one file', () => {
 })
 
 describe('reading a plugin file', () => {
-  const TEXT = '\u{FEFF}/*:\r\n * @plugindesc Bom\r\n */\r\nvar a = 1;\r\n'
+  const TEXT = `${BOM}/*:\r\n * @plugindesc Bom\r\n */\r\nvar a = 1;\r\n`
 
   afterEach(removeMade)
 

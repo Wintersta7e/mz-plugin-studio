@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { ExitStatus } from '../helpers/exit-status'
 
 const VITEST = path.resolve(process.cwd(), 'node_modules/vitest/vitest.mjs')
 const REPORTER = path.resolve(process.cwd(), 'tests/setup/no-skips-reporter.ts')
@@ -12,7 +13,7 @@ const REPORTER = path.resolve(process.cwd(), 'tests/setup/no-skips-reporter.ts')
 const roots: string[] = []
 
 interface Run {
-  status: number | null
+  status: ExitStatus
   lines: string[]
 }
 
