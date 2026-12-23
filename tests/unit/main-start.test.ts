@@ -1,11 +1,24 @@
 // One running app per profile: main asks for the lock before anything else, a start that is
-// refused it only quits, and the app that holds it answers with its window
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+// refused it only quits, and the app that holds it answers with its window. That window loads the
+// page from its own origin, on a profile's first start by way of the page that takes over what an
+// earlier version saved, or from the dev server
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import log from 'electron-log/main'
+import { APP_PAGE_URL, HANDOVER_APP_URL } from '../../src/shared/app-origin'
 
-const fake = vi.hoisted(() => {
+type IpcListener = (event: { senderFrame: unknown }, ...args: unknown[]) => unknown
+
+const record = vi.hoisted(() => {
   type Listener = () => void
-  const state = { hasLock: true, isMinimized: false, isDestroyed: false }
+  const state = { hasLock: true, isMinimized: false, isDestroyed: false, userData: '' }
+  // When the app is ready, unless a test puts a later moment here
+  const ready: { promise: Promise<unknown> } = { promise: Promise.resolve() }
+  // The page the window shows, as a request's sender gives it
+  const mainFrame = { url: '' }
+  const ipcHandlers = new Map<string, IpcListener>()
   // Every call main makes on electron, in order, by name
   const calls: string[] = []
   const appListeners = new Map<string, Listener>()
@@ -15,36 +28,66 @@ const fake = vi.hoisted(() => {
       calls.push(name)
       return answer
     }
-  const app = {
-    requestSingleInstanceLock: () => {
-      calls.push('app.requestSingleInstanceLock')
-      return state.hasLock
-    },
-    whenReady: called('app.whenReady', Promise.resolve()),
-    quit: called('app.quit', undefined),
-    getVersion: called('app.getVersion', '0.0.0'),
-    getPath: called('app.getPath', '/synthetic-user-data'),
-    on: (event: string, listener: Listener) => {
-      calls.push('app.on')
-      appListeners.set(event, listener)
-    }
-  }
   const listen = { on: called('listen', undefined) }
-  class BrowserWindow {
+  return { state, ready, mainFrame, calls, called, appListeners, ipcHandlers, listen }
+})
+
+const BrowserWindow = vi.hoisted(() => {
+  const { state, mainFrame, calls, called, listen } = record
+  return class {
     readonly on = listen.on
-    readonly webContents = { ...listen, setWindowOpenHandler: called('setHandler', undefined) }
-    readonly loadFile = called('window.load', Promise.resolve())
+    readonly webContents = {
+      ...listen,
+      mainFrame,
+      setWindowOpenHandler: called('setHandler', undefined),
+      executeJavaScript: called('window.runTask', Promise.resolve('copied'))
+    }
+
     readonly restore = called('window.restore', undefined)
     readonly focus = called('window.focus', undefined)
     readonly isMinimized = (): boolean => state.isMinimized
+    readonly isMaximized = (): boolean => false
     readonly isDestroyed = (): boolean => state.isDestroyed
 
     constructor() {
       calls.push('window.create')
     }
+
+    async loadURL(url: string): Promise<void> {
+      calls.push(`window.load ${url}`)
+      await Promise.resolve()
+      mainFrame.url = url
+    }
+  }
+})
+
+const fake = vi.hoisted(() => {
+  const { state, ready, calls, called, appListeners, ipcHandlers } = record
+  const app = {
+    requestSingleInstanceLock: () => {
+      calls.push('app.requestSingleInstanceLock')
+      return state.hasLock
+    },
+    whenReady: async () => {
+      calls.push('app.whenReady')
+      await ready.promise
+    },
+    quit: called('app.quit', undefined),
+    getVersion: called('app.getVersion', '0.0.0'),
+    getPath: () => {
+      calls.push('app.getPath')
+      return state.userData
+    },
+    on: (event: string, listener: () => void) => {
+      calls.push('app.on')
+      appListeners.set(event, listener)
+    }
   }
   const ipcMain = {
-    handle: called('ipcMain.handle', undefined),
+    handle: (channel: string, listener: IpcListener) => {
+      calls.push('ipcMain.handle')
+      ipcHandlers.set(channel, listener)
+    },
     on: called('ipcMain.on', undefined),
     listeners: () => [called('ipcMain.listener', undefined)],
     removeAllListeners: called('ipcMain.removeAllListeners', undefined),
@@ -59,7 +102,22 @@ const fake = vi.hoisted(() => {
     BrowserWindow,
     dialog: {},
     ipcMain,
-    session: { defaultSession: { webRequest } },
+    net: { fetch: called('net.fetch', undefined) },
+    protocol: {
+      registerSchemesAsPrivileged: (schemes: unknown) => {
+        calls.push(`protocol.register ${JSON.stringify(schemes)}`)
+      },
+      handle: (scheme: string) => {
+        calls.push(`protocol.handle ${scheme}`)
+      }
+    },
+    session: {
+      defaultSession: {
+        webRequest,
+        getStoragePath: () => state.userData,
+        flushStorageData: called('session.flush', undefined)
+      }
+    },
     shell: {}
   }
   const toolkit = {
@@ -67,7 +125,7 @@ const fake = vi.hoisted(() => {
     optimizer: { watchWindowShortcuts: called('watchWindowShortcuts', undefined) },
     is: { dev: false }
   }
-  return { state, calls, appListeners, electron, toolkit }
+  return { ...record, electron, toolkit }
 })
 
 vi.mock<Record<keyof typeof fake.electron, unknown>>(import('electron'), () => fake.electron)
@@ -85,22 +143,91 @@ Starts main, waits for its window, and answers the calls a second start then cau
 */
 async function secondStart(): Promise<string[]> {
   await startMain()
-  await expect.poll(() => fake.calls).toContain('window.load')
+  await expect.poll(() => fake.calls).toContain(`window.load ${APP_PAGE_URL}`)
   const before = fake.calls.length
   fake.appListeners.get('second-instance')?.()
+  return fake.calls.slice(before).filter((call) => !call.startsWith('log '))
+}
+
+const info: MockInstance<(...params: unknown[]) => void> = vi.mocked(log.info)
+const FOCUS_LINE = 'Second start on this profile: focused the main window'
+const STATUS_FILE = 'storage-handover.json'
+const DEV_URL = 'http://localhost:5173/'
+const REGISTERED =
+  'protocol.register [{"scheme":"app","privileges":{"standard":true,"secure":true}}]'
+
+const profile = (...names: string[]): string => path.join(fake.state.userData, ...names)
+
+/**
+A fresh main on a profile whose handover is over
+*/
+function prepare(): void {
+  vi.resetModules()
+  const userData = mkdtempSync(path.join(tmpdir(), 'main-start-'))
+  Object.assign(fake.state, { hasLock: true, isMinimized: false, isDestroyed: false, userData })
+  writeFileSync(profile(STATUS_FILE), '{"handover":"confirmed"}')
+  fake.ready.promise = Promise.resolve()
+  fake.mainFrame.url = ''
+  fake.toolkit.is.dev = false
+  fake.calls.length = 0
+  fake.appListeners.clear()
+  fake.ipcHandlers.clear()
+  // Main's own log lines, in order between its calls on electron
+  info.mockImplementation((line) => {
+    fake.calls.push(`log ${String(line)}`)
+  })
+}
+
+function finish(): void {
+  vi.unstubAllEnvs()
+  rmSync(fake.state.userData, { recursive: true, force: true })
+}
+
+/**
+Makes the profile one an earlier version left: its database, and no status file
+*/
+function saveEarlierProfile(): void {
+  rmSync(profile(STATUS_FILE))
+  mkdirSync(profile('Local Storage', 'leveldb'), { recursive: true })
+  writeFileSync(profile('Local Storage', 'leveldb', 'CURRENT'), 'MANIFEST-000001\n')
+}
+
+/**
+Starts main, lets the app become ready, and answers what main did in the same turn: a step it had
+to wait for is not there yet
+*/
+async function becomeReady(): Promise<string[]> {
+  const ready = Promise.withResolvers<string>()
+  fake.ready.promise = ready.promise
+  await startMain()
+  const before = fake.calls.length
+  ready.resolve('now')
+  await ready.promise
+  // The fake's own wait for the app, then main's for it
+  await Promise.resolve()
+  await Promise.resolve()
   return fake.calls.slice(before)
 }
 
-const FOCUS_LINE = 'Second start on this profile: focused the main window'
+/**
+How main answers a request from the main frame at `url`
+*/
+async function answerTo(url: string): Promise<unknown> {
+  fake.mainFrame.url = url
+  try {
+    return await fake.ipcHandlers.get('window-is-maximized')?.({ senderFrame: fake.mainFrame })
+  } catch (error) {
+    return error instanceof Error ? error.message : error
+  }
+}
+
+const loads = (calls: string[]): string[] =>
+  calls.filter((call) => call.startsWith('window.load') || call === 'log Main window created')
 
 describe('main start', () => {
-  beforeEach(() => {
-    vi.resetModules()
-    vi.mocked(log.info).mockClear()
-    Object.assign(fake.state, { hasLock: true, isMinimized: false, isDestroyed: false })
-    fake.calls.length = 0
-    fake.appListeners.clear()
-  })
+  beforeEach(prepare)
+
+  afterEach(finish)
 
   it('only quits when another start holds the lock', async () => {
     expect.hasAssertions()
@@ -110,6 +237,18 @@ describe('main start', () => {
     await startMain()
 
     expect(fake.calls).toStrictEqual(['app.requestSingleInstanceLock', 'app.quit'])
+  })
+
+  it('leaves an earlier profile alone when another start holds the lock', async () => {
+    expect.assertions(2)
+
+    fake.state.hasLock = false
+    saveEarlierProfile()
+
+    await startMain()
+
+    expect(fake.calls).toStrictEqual(['app.requestSingleInstanceLock', 'app.quit'])
+    expect(readdirSync(fake.state.userData)).toStrictEqual(['Local Storage'])
   })
 
   it('asks for the lock before it does anything else with the app', async () => {
@@ -144,5 +283,95 @@ describe('main start', () => {
 
     await expect(secondStart()).resolves.toStrictEqual([])
     expect(log.info).not.toHaveBeenCalledWith(FOCUS_LINE)
+  })
+})
+
+describe('main start: page load', () => {
+  beforeEach(prepare)
+
+  afterEach(finish)
+
+  it('makes the origin privileged and copies the earlier database before the app is ready', async () => {
+    expect.assertions(3)
+
+    saveEarlierProfile()
+    fake.ready.promise = Promise.withResolvers<never>().promise
+    await startMain()
+
+    expect(fake.calls.filter((call) => call.startsWith('protocol.'))).toStrictEqual([REGISTERED])
+    expect(fake.calls).toContain('log origin handover: copy copied')
+    expect(fake.calls).not.toContain('window.create')
+  })
+
+  it('serves the origin and loads the handover page in the turn the app becomes ready', async () => {
+    expect.assertions(3)
+
+    saveEarlierProfile()
+    const calls = await becomeReady()
+
+    expect(loads(calls)).toStrictEqual([
+      `window.load ${HANDOVER_APP_URL}`,
+      'log Main window created'
+    ])
+    expect(calls.filter((call) => call.startsWith('protocol.'))).toStrictEqual([
+      'protocol.handle app'
+    ])
+    expect(calls).toContain('session.onBeforeRequest')
+  })
+
+  it('opens the app page once the handover is over, and keeps that for later starts', async () => {
+    expect.assertions(2)
+
+    saveEarlierProfile()
+    await startMain()
+    await expect.poll(() => fake.calls).toContain(`window.load ${APP_PAGE_URL}`)
+
+    expect(readFileSync(profile(STATUS_FILE), 'utf8')).toBe('{"handover":"confirmed"}')
+  })
+
+  it('loads the app page at once when the handover is over, and copies nothing', async () => {
+    expect.assertions(4)
+
+    const calls = await becomeReady()
+
+    expect(loads(calls)).toStrictEqual([`window.load ${APP_PAGE_URL}`, 'log Main window created'])
+    expect(calls).toContain('protocol.handle app')
+    expect(fake.calls.filter((call) => call.startsWith('log origin handover'))).toStrictEqual([])
+    expect(readdirSync(fake.state.userData)).toStrictEqual([STATUS_FILE])
+  })
+
+  it('answers only the app page', async () => {
+    expect.assertions(2)
+
+    await becomeReady()
+
+    await expect(answerTo(APP_PAGE_URL)).resolves.toBe(false)
+    await expect(answerTo(HANDOVER_APP_URL)).resolves.toBe('Access denied: sender')
+  })
+
+  it('leaves the origin and the saved data alone under the dev server', async () => {
+    expect.assertions(5)
+
+    fake.toolkit.is.dev = true
+    vi.stubEnv('ELECTRON_RENDERER_URL', DEV_URL)
+    saveEarlierProfile()
+    const calls = await becomeReady()
+
+    expect(fake.calls[0]).toBe('app.requestSingleInstanceLock')
+    expect(loads(calls)).toStrictEqual([`window.load ${DEV_URL}`, 'log Main window created'])
+    expect(fake.calls.filter((call) => /protocol|handover/.test(call))).toStrictEqual([])
+    expect(calls).not.toContain('session.onBeforeRequest')
+    expect(readdirSync(fake.state.userData)).toStrictEqual(['Local Storage'])
+  })
+
+  it('answers only the dev server under it', async () => {
+    expect.assertions(2)
+
+    fake.toolkit.is.dev = true
+    vi.stubEnv('ELECTRON_RENDERER_URL', DEV_URL)
+    await becomeReady()
+
+    await expect(answerTo(DEV_URL)).resolves.toBe(false)
+    await expect(answerTo(APP_PAGE_URL)).resolves.toBe('Access denied: sender')
   })
 })

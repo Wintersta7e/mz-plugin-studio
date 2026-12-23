@@ -2,12 +2,18 @@
 // session through the main views with nothing that policy refuses. Each leg is its own test on
 // its own launch, built from the helpers below so a later leg replaces one without the rest.
 import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Page } from '@playwright/test'
+import { ClassicLevel } from 'classic-level'
+import { bundledFiles } from '../src/main/app-protocol'
 import { PRODUCTION_CSP } from '../src/main/csp'
+import { copyStorageDirectory, readFileOriginEntries } from '../src/main/storage-reader'
+import { APP_HOST, APP_PAGE_URL, APP_SCHEME, ORIGIN_HANDOVER_KEY } from '../src/shared/app-origin'
 import { readV160Payloads } from '../tests/helpers/persist-v160'
+import { readPayloads } from '../tests/helpers/persisted-payloads'
 import {
   expect,
   field,
@@ -20,14 +26,27 @@ import {
   previewShows,
   projectTitle,
   readArtifacts,
+  runRoot,
   startReleaseAgain,
+  tabNames,
   test,
   typeInCodeTab,
   type Cdp
 } from './fixtures/app'
+import { appArchive, readPackedFile } from './fixtures/asar'
+import {
+  copyV190Profile,
+  describeValue,
+  readExpected,
+  V190_DELETED_KEY,
+  type ExpectedValue
+} from './fixtures/profile-fixture'
 
 // A second start hands over to the running app at once; the rest is a slow machine's share
 const SECOND_START_MS = 20_000
+
+// The browser writes a flushed entry to disk within a moment; the rest is a slow machine's share
+const ON_DISK_MS = 20_000
 
 interface TargetTree {
   page: string
@@ -56,13 +75,28 @@ const VIOLATION_RECORDER = `document.addEventListener('securitypolicyviolation',
   list.push({ directive: event.effectiveDirective, blocked: event.blockedURI, policy: event.originalPolicy })
 })`
 
-// Request schemes that leave the computer; blob: workers and data: fonts stay inside the app
+// Request schemes that leave the computer; app: files and data: fonts stay inside the app
 const REMOTE_SCHEMES = ['http:', 'https:', 'ws:', 'wss:']
 
 // What the editor logs when it cannot start its workers and runs their code on the page instead
 const WORKER_FALLBACK = 'Could not create web worker'
 
 const OUTSIDE_SENTINEL = 'e2eOutsideScript'
+
+// Addresses of the app's origin that name no shipped file: a missing one, then a parent folder, a
+// drive, a stream and a device, in the forms the browser passes on
+const REFUSED_URLS = [
+  'missing.js',
+  '..%2fx',
+  '..%5cx',
+  'c%3a/x',
+  'index.html::$DATA',
+  'CON',
+  'nul.js'
+].map((name) => `${APP_SCHEME}://${APP_HOST}/${name}`)
+
+// What main logs before the path it refused
+const REFUSED_PATH = 'no bundled file at '
 
 interface ProbeTargets {
   text: string
@@ -73,7 +107,9 @@ interface ProbeTargets {
 interface PolicyProbe {
   name: string
   /**
-  The directive whose violation the probe raises; none when the request filter refuses it
+  The directive whose violation the probe raises, as the browser reports it: a fetch counts as
+  `connect-src` although the policy leaves that to `default-src`. None when the browser refuses
+  before it asks the policy, and only its console line tells
   */
   directive?: string
   /**
@@ -83,7 +119,7 @@ interface PolicyProbe {
   run: (targets: ProbeTargets) => string | Promise<string>
 }
 
-// Each refused by the production policy, or, for a file outside the app, by the request filter
+// Each refused by the production policy, or, for a script on disk, by the browser itself
 const POLICY_PROBES: PolicyProbe[] = [
   {
     name: 'eval in a task the page scheduled',
@@ -202,13 +238,11 @@ const POLICY_PROBES: PolicyProbe[] = [
       })
   },
   {
-    name: 'worker from a file',
+    name: 'worker from a blob',
     directive: 'worker-src',
     run: () => {
-      const source = document.querySelector<HTMLScriptElement>('script[src]')?.src
-      if (source === undefined) return 'no app script to start'
       try {
-        new Worker(source).terminate()
+        new Worker(URL.createObjectURL(new Blob(['']))).terminate()
       } catch {
         return 'blocked'
       }
@@ -298,7 +332,8 @@ async function attachPage(cdp: Cdp): Promise<TargetTree> {
 Step 3: every request the window and its workers send, counted by URL scheme
 */
 async function attachNetworkRecorder(cdp: Cdp, targets: TargetTree) {
-  const schemes = new Map<string, number>()
+  // Counted from 0, so the print names it: the page loads nothing from disk
+  const schemes = new Map<string, number>([['file:', 0]])
   const documents: { url: string; headers: Record<string, unknown> }[] = []
   cdp.on(({ method, params, sessionId }) => {
     if (sessionId === undefined || !targets.has(sessionId)) return
@@ -322,7 +357,7 @@ async function attachNetworkRecorder(cdp: Cdp, targets: TargetTree) {
       const total = schemes.values().reduce((sum, n) => sum + n, 0)
       const list = [...schemes].map(([scheme, n]) => `${scheme} ${String(n)}`).join(', ')
       process.stdout.write(
-        `release requests ${String(total)}: ${list || 'none'}; worker targets ${String(targets.workers())}\n`
+        `release requests ${String(total)}: ${list}; worker targets ${String(targets.workers())}\n`
       )
     }
   }
@@ -414,6 +449,15 @@ async function recordViolations(cdp: Cdp, targets: TargetTree) {
   }
 }
 
+/**
+The lines of the profile's main.log that hold `part`
+*/
+function logLines(userDataDirectory: string, part: string): string[] {
+  return readFileSync(path.join(userDataDirectory, 'logs', 'main.log'), 'utf8')
+    .split('\n')
+    .filter((line) => line.includes(part))
+}
+
 async function reloadWindow(page: Page): Promise<void> {
   await page.reload()
   await page.waitForLoadState('domcontentloaded')
@@ -466,7 +510,7 @@ async function runScriptedSession(page: Page, projectPath: string): Promise<void
 
 /**
 Waits until `directive` shows among the violations recorded after the first `before`; a probe
-the request filter refuses raises none to wait for
+without one raises none to wait for
 */
 async function expectNewViolation(
   read: () => Promise<Violation[]>,
@@ -496,7 +540,7 @@ test('release build serves the production policy and blocks inline code', async 
   await reloadWindow(page)
   network.print()
 
-  const documents = network.documents.filter(({ url }) => url.startsWith('file:'))
+  const documents = network.documents.filter(({ url }) => url.startsWith('app:'))
   expect(documents).toHaveLength(1)
   const headers = Object.entries(documents[0]?.headers ?? {})
   const csp = headers.filter(([name]) => name.toLowerCase() === 'content-security-policy')
@@ -590,7 +634,8 @@ test('release build checks code offline in the bundled editor', async ({ release
   network.print()
   policy.print()
   for (const scheme of REMOTE_SCHEMES) expect.soft(network.count(scheme), scheme).toBe(0)
-  expect.soft(network.count('file:')).toBeGreaterThan(0)
+  expect.soft(network.count('app:')).toBeGreaterThan(0)
+  expect.soft(network.count('file:')).toBe(0)
   expect.soft(policy.messages.filter((text) => text.includes(WORKER_FALLBACK))).toEqual([])
   expect.soft(policy.errors).toEqual([])
   expect.soft(pageErrors).toEqual([])
@@ -622,6 +667,11 @@ test('release build blocks every probe of its content policy', async ({ release 
     await expectNewViolation(async () => policy.violations(page), probe.directive, earlier.length)
     blocked++
   }
+  // The script on disk stopped at the browser, short of main's own filter behind it
+  await expect
+    .poll(() => policy.messages)
+    .toContain(`Not allowed to load local resource: ${pathToFileURL(outsideScript).href}`)
+  expect(logLines(release.userDataDir, 'Refused a file request')).toEqual([])
   const violations = await policy.violations(page)
   process.stdout.write(
     `csp probes: run ${String(POLICY_PROBES.length)}, blocked ${String(blocked)}; violations ${String(violations.length)}\n`
@@ -632,11 +682,201 @@ test('release build blocks every probe of its content policy', async ({ release 
   for (const { policy: original } of violations) expect(original).toBe(PRODUCTION_CSP)
 })
 
+test('release build answers only for the files it ships', async ({ release }) => {
+  const { page, cdp } = release
+  const targets = await attachPage(cdp)
+  const statuses = new Map<string, unknown>()
+  cdp.on(({ method, params, sessionId }) => {
+    if (method !== 'Network.responseReceived' || sessionId !== targets.page) return
+    const url = field(params['response'], 'url')
+    if (typeof url === 'string') statuses.set(url, field(params['response'], 'status'))
+  })
+  await targets.each(async (session) => cdp.send('Network.enable', {}, session))
+  await page.evaluate((urls) => {
+    const { document } = globalThis
+    for (const url of urls) document.createElement('img').src = url
+  }, REFUSED_URLS)
+  await expect
+    .poll(() => REFUSED_URLS.map((url) => [url, statuses.get(url)]))
+    .toEqual(REFUSED_URLS.map((url) => [url, 404]))
+
+  const refusedPaths = (): Set<string | undefined> => {
+    const lines = logLines(release.userDataDir, REFUSED_PATH)
+    return new Set(lines.map((line) => line.split(REFUSED_PATH)[1]))
+  }
+  const paths = REFUSED_URLS.map((url) => new URL(url).pathname)
+  await expect.poll(refusedPaths).toEqual(new Set(paths))
+  process.stdout.write(`distinct refused paths ${String(refusedPaths().size)}\n`)
+})
+
+test('release build serves every file it packs', () => {
+  const archive = appArchive(readArtifacts().release)
+  const { stdout, stderr } = spawnSync(
+    process.execPath,
+    ['scripts/ci-policy.mjs', 'package', archive],
+    { encoding: 'utf8' }
+  )
+  const packed = /^renderer files (\d+)$/m.exec(stdout)?.[1]
+  // The package leaves the source maps out
+  const served = [...bundledFiles(path.resolve('out/renderer'))].filter(
+    (file) => !file.endsWith('.map')
+  )
+  process.stdout.write(`served files ${String(served.length)}, renderer files ${String(packed)}\n`)
+  expect(served, `${stdout}${stderr}`).toHaveLength(Number(packed))
+})
+
+test('release build ships one native module, the one it was built with', () => {
+  const archive = appArchive(readArtifacts().release)
+  const outside = `${archive}.unpacked`
+  const natives = readdirSync(outside, { encoding: 'utf8', recursive: true })
+    .filter((file) => file.endsWith('.node'))
+    .map((file) => file.replaceAll(path.sep, '/'))
+  const pin: unknown = JSON.parse(
+    readPackedFile(archive, 'out', 'main', 'native-pin.json').toString('utf8')
+  )
+  expect(natives).toEqual([`node_modules/classic-level/${String(field(pin, 'file'))}`])
+  const [native = ''] = natives
+  const sha256 = createHash('sha256')
+    .update(readFileSync(path.join(outside, native)))
+    .digest('hex')
+  process.stdout.write(
+    `native modules ${String(natives.length)}: ${native}\n` +
+      `  shipped ${sha256}\n  pinned  ${String(field(pin, 'sha256'))}\n`
+  )
+  expect(sha256).toBe(field(pin, 'sha256'))
+})
+
+/**
+The database folder of the profile, copied: an app may still have the original open
+*/
+function copiedDatabase(userDataDirectory: string): string {
+  const folder = mkdtempSync(path.join(runRoot(), 'database-'))
+  const copy = path.join(folder, 'leveldb')
+  const source = path.join(userDataDirectory, 'Local Storage', 'leveldb')
+  expect(copyStorageDirectory(source, copy)).toBe('copied')
+  return copy
+}
+
+/**
+The marker of a finished carry-over as the profile holds it on disk, not only in the browser
+*/
+async function markerOnDisk(userDataDirectory: string): Promise<string | undefined> {
+  const database = new ClassicLevel(copiedDatabase(userDataDirectory), { createIfMissing: false })
+  await database.open()
+  try {
+    // The browser stores plain text behind a byte 1, a key also behind its origin and a byte 0
+    const stored: unknown = await database.get(
+      `_${APP_SCHEME}://${APP_HOST}\0\u{1}${ORIGIN_HANDOVER_KEY}`
+    )
+    return typeof stored === 'string' ? stored.slice(1) : undefined
+  } finally {
+    await database.close()
+  }
+}
+
+/**
+What the app's origin holds in the browser, by key
+*/
+async function originEntries(cdp: Cdp, targets: TargetTree): Promise<Map<string, string>> {
+  const storageId = { securityOrigin: `${APP_SCHEME}://${APP_HOST}`, isLocalStorage: true }
+  await cdp.send('DOMStorage.enable', {}, targets.page)
+  const { entries } = await cdp.send('DOMStorage.getDOMStorageItems', { storageId }, targets.page)
+  const pairs = isList(entries) ? entries : []
+  return new Map(
+    pairs.map((pair) => {
+      const [key, value] = isList(pair) ? pair : []
+      return [String(key), String(value)]
+    })
+  )
+}
+
+const describeEntries = (
+  entries: readonly (readonly [string, string])[]
+): Map<string, ExpectedValue> => new Map(entries.map(([key, value]) => [key, describeValue(value)]))
+
+/**
+The names of the plugins the 1.9.0 profile had open
+*/
+function savedPluginNames(): unknown[] {
+  const saved: unknown = JSON.parse(readPayloads('v1.9.0')['mz-plugin-studio-plugin'] ?? 'null')
+  const plugins = field(field(saved, 'state'), 'openPlugins')
+  return isList(plugins) ? plugins.map((plugin) => field(field(plugin, 'meta'), 'name')) : []
+}
+
+test('release build carries the saved state of 1.9.0 over once', async ({ playwright }) => {
+  const profile = copyV190Profile(runRoot())
+  const expected = readExpected()
+  const marker = JSON.stringify({ status: 'copied', keys: expected.size })
+  const names = savedPluginNames()
+  expect(expected.size).toBeGreaterThan(0)
+  expect(names.length).toBeGreaterThan(0)
+  const statusFile = path.join(profile, 'storage-handover.json')
+
+  /**
+  One start on the profile: the app's page shows the saved tabs, and its origin holds every saved
+  entry and the marker, nothing else. The unsaved tabs hold a normal close back with a question,
+  so the start ends by a kill, once `untilDone` passes for what is on disk.
+  */
+  const start = async (
+    untilDone: () => void | Promise<void>,
+    check?: (page: Page) => Promise<void>
+  ): Promise<void> => {
+    const release = await launchRelease(playwright.chromium, { userDataDir: profile })
+    const { page, cdp, pageErrors } = release
+    try {
+      const targets = await attachPage(cdp)
+      await expect(page.getByTestId('plugin-tab')).toHaveCount(names.length)
+      const labels = await tabNames(page)
+      expect(labels.map((label) => label?.replace(/ \(unsaved changes\)$/, ''))).toEqual(names)
+      const entries = await originEntries(cdp, targets)
+      expect(entries.get(ORIGIN_HANDOVER_KEY)).toBe(marker)
+      expect(entries.has(V190_DELETED_KEY)).toBe(false)
+      entries.delete(ORIGIN_HANDOVER_KEY)
+      expect(describeEntries([...entries])).toEqual(expected)
+      await check?.(page)
+      expect(pageErrors).toEqual([])
+      await expect(untilDone).toPass({ timeout: ON_DISK_MS })
+    } finally {
+      await release.close()
+    }
+  }
+
+  await start(async () => {
+    expect(await markerOnDisk(profile)).toBe(marker)
+  })
+  expect(existsSync(statusFile)).toBe(false)
+  // The earlier version still finds its own work
+  const left = await readFileOriginEntries(copiedDatabase(profile))
+  expect(describeEntries(left)).toEqual(expected)
+
+  await start(() => {
+    expect(readFileSync(statusFile, 'utf8')).toBe('{"handover":"confirmed"}')
+  })
+
+  const handoverLines = (): string[] => logLines(profile, 'origin handover:')
+  const earlier = handoverLines()
+  expect(earlier.filter((line) => line.includes('origin handover: read'))).toHaveLength(2)
+  await start(
+    () => {
+      expect(logLines(profile, 'Main window created')).toHaveLength(3)
+    },
+    async (page) => {
+      // Read back from this load: the unsaved tabs would hold a reload back with a question
+      const documents = await page.evaluate(() =>
+        performance.getEntriesByType('navigation').map(({ name }) => name)
+      )
+      process.stdout.write(`upgrade: third start loaded ${documents.join(', ')}\n`)
+      expect(documents).toEqual([APP_PAGE_URL])
+    }
+  )
+  expect(handoverLines()).toEqual(earlier)
+  process.stdout.write(
+    `upgrade: keys ${String(expected.size)}, tabs ${String(names.length)}, starts 3; ` +
+      'what survives a crash during the first start is not measured here\n'
+  )
+})
+
 test('a second start on the same profile focuses the first', async ({ release, playwright }) => {
-  const logLines = (part: string): string[] =>
-    readFileSync(path.join(release.userDataDir, 'logs', 'main.log'), 'utf8')
-      .split('\n')
-      .filter((line) => line.includes(part))
   const { code, stderr } = await startReleaseAgain(release.userDataDir, SECOND_START_MS)
   const hasExited = code !== undefined
   process.stdout.write(
@@ -647,8 +887,8 @@ test('a second start on the same profile focuses the first', async ({ release, p
   expect(code, stderr).toBe(0)
 
   // Both starts write this one log: the second got no further than the lock, and opened no window
-  await expect.poll(() => logLines('focused the main window')).toHaveLength(1)
-  expect(logLines('Main window created')).toHaveLength(1)
+  await expect.poll(() => logLines(release.userDataDir, 'focused the main window')).toHaveLength(1)
+  expect(logLines(release.userDataDir, 'Main window created')).toHaveLength(1)
   expect(await pageTargets(release.cdp)).toHaveLength(1)
 
   // The lock belongs to the profile: a start on another one runs beside the first

@@ -1,6 +1,6 @@
 // Content Security Policy and the page's file requests. The app ships everything it loads, so the
 // page may load only its own files; the dev server additionally needs inline scripts and eval for
-// hot reload, and its socket. Workers start from a blob so they inherit the page's policy.
+// hot reload, and its socket. Workers start from the page's own files too, never from a blob.
 import type { Session } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,7 +16,7 @@ export function buildCsp({ devServer }: { devServer: boolean }): string {
     "img-src 'self' data:",
     "font-src 'self' data:",
     ...(devServer ? ["connect-src 'self' ws://localhost:*"] : []),
-    devServer ? "worker-src 'self'" : 'worker-src blob:',
+    "worker-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",
     "object-src 'none'",
@@ -26,6 +26,11 @@ export function buildCsp({ devServer }: { devServer: boolean }): string {
 
 export const PRODUCTION_CSP = buildCsp({ devServer: false })
 export const DEV_SERVER_CSP = buildCsp({ devServer: true })
+
+/**
+How many distinct refused addresses a filter logs; a page cycling them cannot flood the log
+*/
+const MAX_LOGGED_URLS = 20
 
 /**
 True when a `file:` URL names a path inside the renderer folder; any unreadable URL is not
@@ -50,10 +55,25 @@ export function isFileRequestAllowed(
 }
 
 /**
-Cancels every `file:` request the page or its workers send outside the renderer folder
+Decides every `file:` request in the session: only main's own reads of the renderer folder, which
+serve the page's origin, go through. They come as `other` and name no window; no page is loaded from
+disk, so whatever a page or a worker asks of `file:` is cancelled. Each refused address goes to
+`logRefused` once.
 */
-export function installFileRequestFilter(session: Session, rendererRoot: string): void {
+export function installFileRequestFilter(
+  session: Session,
+  rendererRoot: string,
+  logRefused: (url: string) => void
+): void {
+  const logged = new Set<string>()
   session.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, callback) => {
-    callback({ cancel: !isFileRequestAllowed(details.url, rendererRoot) })
+    const { url, resourceType, webContentsId } = details
+    const isOwnRead = resourceType === 'other' && webContentsId === undefined
+    const isAllowed = isOwnRead && isFileRequestAllowed(url, rendererRoot)
+    if (!isAllowed && !logged.has(url) && logged.size < MAX_LOGGED_URLS) {
+      logged.add(url)
+      logRefused(url)
+    }
+    callback({ cancel: !isAllowed })
   })
 }

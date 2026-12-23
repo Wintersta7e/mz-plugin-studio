@@ -9,6 +9,8 @@
 - Long parameter lists, more than 50 parameters, open and scroll faster: the editor builds only the parameters in view and a few around them. In such a list, dragging a parameter no longer animates the other rows into their new places.
 - The code preview and the compare view no longer underline errors, fade unused names or show hovers; they still highlight the code, and the raw-mode refusal notice still shows. The Code tab checks your code as before. Until you open the Code tab, the app no longer runs the code checker in the background, so it uses less memory.
 - For very large imported plugins, files of more than 200,000 characters, the code preview, its warnings and the raw-mode refusal notice update a moment after typing stops instead of on every key, so typing stays fast. Saving and copying the code still use your latest edit.
+- Saved state carries over once to the app's new storage location on the first start; close any earlier version before upgrading.
+- An older version opened afterwards shows the saved state from before the upgrade; later changes are not carried back.
 
 ### Fixed
 
@@ -40,6 +42,10 @@
 - The analysis view and the status bar name every plugin file the scan could not read and why, and a scan that fails says so, instead of reporting no conflicts for files that were never read.
 - The Plugin Browser says when the project's plugins folder cannot be read, instead of showing an empty list.
 - Starting the app while it is already open brings the open window to the front. Before, a second copy started beside the first, and each could overwrite the app state the other had saved.
+
+### Security
+
+- The app loads from its own `app://` origin with file-protocol privileges off; editor workers run from bundled files.
 
 ## [1.9.0] - 2026-11-19
 

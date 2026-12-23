@@ -1,12 +1,13 @@
 // The bundled code editor's setup: the editor instance handed to the React wrapper, its dark theme,
 // the preview's highlighting-only language, and the workers it starts, each named after its
-// label, from a blob on a page loaded from disk and as modules under the dev server
+// label, as classic workers on the app's own page and as modules under the dev server
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DARK_EDITOR_THEME,
   darkEditorTheme,
   editorTheme
 } from '../../src/renderer/src/lib/editor-theme'
+import { APP_PAGE_URL } from '../../src/shared/app-origin'
 import { PREVIEW_LANGUAGE_ID } from '../../src/renderer/src/lib/preview-language'
 
 const h = vi.hoisted(() => ({
@@ -47,7 +48,6 @@ vi.mock<Record<'loader', unknown>>(import('@monaco-editor/react'), () => ({
   loader: { config: h.config }
 }))
 
-const PAGE = 'file:///app/out/renderer/index.html'
 const DEV_PAGE = 'http://localhost:5173/'
 
 class FakeWorker {
@@ -59,7 +59,8 @@ class FakeWorker {
   }
 }
 
-const blobs = new Map<string, Blob>()
+const APP_LOCATION = { href: APP_PAGE_URL, protocol: 'app:' }
+const madeUrls: unknown[] = []
 const configCalls: unknown[][] = []
 const themeCalls: unknown[][] = []
 const registerCalls: unknown[][] = []
@@ -72,18 +73,16 @@ function getWorker(label: string): FakeWorker {
 }
 
 /**
-Loads the setup under a page loaded from disk, with workers and object URLs recorded, and keeps
-the calls it made while loading
+Loads the setup under the app's own page, with workers and object URLs recorded, and keeps the
+calls it made while loading
 */
 async function loadSetup(): Promise<void> {
   vi.stubGlobal('MonacoEnvironment', undefined)
   vi.stubGlobal('Worker', FakeWorker)
-  vi.stubGlobal('location', { href: PAGE, protocol: 'file:' })
-  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
-    if (!(blob instanceof Blob)) throw new TypeError('the setup made an object URL of a non-blob')
-    const url = `blob:test/${String(blobs.size)}`
-    blobs.set(url, blob)
-    return url
+  vi.stubGlobal('location', APP_LOCATION)
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((source) => {
+    madeUrls.push(source)
+    return `blob:test/${String(madeUrls.length)}`
   })
   await import('../../src/renderer/src/lib/monaco-setup')
   // Vitest clears call records before each test
@@ -125,47 +124,34 @@ describe('code editor setup', () => {
     expect([editorTheme('dark'), editorTheme('light')]).toStrictEqual([DARK_EDITOR_THEME, 'vs'])
   })
 
-  it('starts each built worker as a classic worker from a blob', async () => {
-    expect.hasAssertions()
-
+  it('starts each built worker as a classic worker from its app URL', () => {
     vi.stubEnv('DEV', false)
-    vi.stubGlobal('location', { href: PAGE, protocol: 'file:' })
+    vi.stubGlobal('location', APP_LOCATION)
     const cases: [string, string][] = [
       ['typescript', h.tsWorkerUrl],
       ['javascript', h.tsWorkerUrl],
       ['css', h.editorWorkerUrl],
       ['editorWorkerService', h.editorWorkerUrl]
     ]
-    // Per label: the worker's options (a classic worker named after its label) and the source of
-    // the blob it starts from
-    const started = await Promise.all(
-      cases.map(async ([label]) => {
-        const worker = getWorker(label)
-        return [label, worker.options, await blobs.get(worker.url)?.text()]
-      })
-    )
+    // Per label: the address the worker starts from, and its options, which name it after its
+    // label and no type: a worker without one is classic
+    const started = cases.map(([label]) => {
+      const { url, options } = getWorker(label)
+      return [label, url, options]
+    })
     process.stdout.write(`monaco setup: built worker labels ${String(cases.length)}\n`)
 
-    expect(started).toStrictEqual(
-      cases.map(([label, url]) => [
-        label,
-        { name: label },
-        `importScripts(${JSON.stringify(new URL(url, PAGE).href)});`
-      ])
-    )
+    expect(started).toStrictEqual(cases.map(([label, url]) => [label, url, { name: label }]))
+    expect(madeUrls).toStrictEqual([])
   })
 
-  it('starts blob workers on a page loaded from disk even in a dev-flagged build', async () => {
-    expect.hasAssertions()
-
+  it('starts classic workers on the app page even in a dev-flagged build', () => {
     vi.stubEnv('DEV', true)
-    vi.stubGlobal('location', { href: PAGE, protocol: 'file:' })
+    vi.stubGlobal('location', APP_LOCATION)
     const ts = getWorker('typescript')
 
-    expect([ts.options, await blobs.get(ts.url)?.text()]).toStrictEqual([
-      { name: 'typescript' },
-      `importScripts(${JSON.stringify(new URL(h.tsWorkerUrl, PAGE).href)});`
-    ])
+    expect([ts.url, ts.options]).toStrictEqual([h.tsWorkerUrl, { name: 'typescript' }])
+    expect(madeUrls).toStrictEqual([])
   })
 
   it('starts module workers from their URL under the dev server', () => {

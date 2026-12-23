@@ -1,5 +1,6 @@
 // Main registers one handler per invoke channel and one listener per send channel, and each of
 // them answers only the app's own page: the window's main frame showing the renderer entry.
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { MessageBoxReturnValue, OpenDialogReturnValue, SaveDialogReturnValue } from 'electron'
@@ -16,6 +17,7 @@ import {
   type RendererEntry,
   type SenderEvent
 } from '../../src/main/ipc/registration'
+import { APP_PAGE_URL, HANDOVER_APP_URL } from '../../src/shared/app-origin'
 import { INVOKE_CHANNELS, SEND_CHANNELS } from '../../src/shared/ipc-types'
 import { afterAllTests } from '../helpers/after-all-tests'
 import {
@@ -29,9 +31,12 @@ vi.mock<{ ipcMain: object }>(import('electron'), () => ({ ipcMain: {} }))
 
 type FakeWindow = ReturnType<typeof createFakeWindow>
 
-const rendererDirectory = path.resolve('/Synthetic_App/resources/out/renderer')
-const entry = path.join(rendererDirectory, 'index.html')
-const entryUrl = pathToFileURL(entry).href
+const APP_ENTRY: RendererEntry = { kind: 'app', page: APP_PAGE_URL }
+const OTHER_PAGE = 'app://bundle/other.html'
+/**
+The page's address in the versions that loaded it from disk
+*/
+const FILE_PAGE = pathToFileURL(path.resolve('/Synthetic_App/out/renderer/index.html')).href
 
 const showOpenDialog = vi.fn<(...args: unknown[]) => Promise<OpenDialogReturnValue>>()
 const showSaveDialog = vi.fn<(...args: unknown[]) => Promise<SaveDialogReturnValue>>()
@@ -57,13 +62,13 @@ const bodies = [
 const warn: MockInstance<(...params: unknown[]) => void> = vi.mocked(log.warn)
 const logError: MockInstance<(...params: unknown[]) => void> = vi.mocked(log.error)
 
-const appWindow = createFakeWindow(entryUrl)
+const appWindow = createFakeWindow(APP_PAGE_URL)
 /**
 The window the sender check reads; each test starts at the app's window
 */
 const shown: { window: FakeWindow | undefined } = { window: appWindow }
 const ipc = createFakeRegistrar(appWindow.webContents.mainFrame)
-const isTrustedSender = createSenderCheck(() => shown.window, { kind: 'file', path: entry })
+const isTrustedSender = createSenderCheck(() => shown.window, APP_ENTRY)
 const invokeCount = handleAll(handlers, isTrustedSender, ipc.registrar)
 const sendCount = onAll(listeners, isTrustedSender, ipc.registrar)
 
@@ -72,7 +77,7 @@ Senders other than the app's page: each sets up the window and returns the sendi
 */
 const untrusted: { name: string; frame: () => FakeFrame | null }[] = [
   { name: 'no frame', frame: () => null },
-  { name: 'a frame other than the main frame', frame: () => ({ url: entryUrl }) },
+  { name: 'a frame other than the main frame', frame: () => ({ url: APP_PAGE_URL }) },
   {
     name: 'no window',
     frame: () => {
@@ -83,9 +88,7 @@ const untrusted: { name: string; frame: () => FakeFrame | null }[] = [
   {
     name: 'the main frame at another file',
     frame: () => {
-      const window = createFakeWindow(
-        pathToFileURL(path.join(rendererDirectory, 'other.html')).href
-      )
+      const window = createFakeWindow(OTHER_PAGE)
       shown.window = window
       return window.webContents.mainFrame
     }
@@ -160,16 +163,31 @@ function caseProblems(): string[] {
 /**
 Whether a check for `entry` admits the main frame of a window showing `url`
 */
-function isAdmitted(target: RendererEntry, url: string, platform?: NodeJS.Platform): boolean {
+function isAdmitted(target: RendererEntry, url: string): boolean {
   const window = createFakeWindow(url)
-  const isTrusted = createSenderCheck(() => window, target, platform)
+  const isTrusted = createSenderCheck(() => window, target)
   counted.cases += 1
   return isTrusted({ senderFrame: window.webContents.mainFrame })
 }
 
-function win32EntryUrl(file: string): string {
-  return `file:///C:/Games/Synthetic%20App/resources/app.asar/out/renderer/${file}`
+/**
+Which of `urls` a check for the app's page admits, and what it logs when each asks twice
+*/
+function askTwice(urls: string[]): { admitted: string[]; logged: unknown[][] } {
+  const frame = { url: '' }
+  const isTrusted = createSenderCheck(() => ({ webContents: { mainFrame: frame } }), APP_ENTRY)
+  warn.mockClear()
+  const admitted = [...urls, ...urls].filter((url) => {
+    counted.cases += 1
+    frame.url = url
+    return isTrusted({ senderFrame: frame })
+  })
+  return { admitted, logged: warn.mock.calls }
 }
+
+const refusalOf = (sender: string): string[] => [
+  `[ipc] Refused requests from ${sender}: the app page is ${APP_PAGE_URL}`
+]
 
 describe('ipc registration: registered channels', () => {
   beforeEach(resetSender)
@@ -261,29 +279,49 @@ describe('ipc registration: sender check', () => {
 
   afterAll(afterAllTests(caseProblems))
 
-  it('admits the renderer entry file however its directory is spelled', () => {
-    const spaced = path.resolve('/Synthetic App/Fixture é/renderer/index.html')
+  it('admits only the main frame at exactly the app page URL', () => {
+    const refused = [HANDOVER_APP_URL, FILE_PAGE, OTHER_PAGE, 'https://bundle/index.html']
+    const same = [APP_PAGE_URL, `${APP_PAGE_URL}?x=1#top`]
 
-    expect([
-      isAdmitted({ kind: 'file', path: spaced }, pathToFileURL(spaced).href),
-      isAdmitted({ kind: 'file', path: entry }, entryUrl),
-      isAdmitted({ kind: 'file', path: entry }, `${entryUrl}?x=1#top`),
-      isAdmitted({ kind: 'file', path: spaced }, entryUrl),
-      isAdmitted({ kind: 'file', path: entry }, `https://example.invalid${entry}`),
-      isAdmitted({ kind: 'file', path: entry }, 'not a url')
-    ]).toStrictEqual([true, true, true, false, false, false])
+    expect(askTwice([...same, ...refused])).toStrictEqual({
+      admitted: [...same, ...same],
+      logged: refused.map((sender) => refusalOf(sender))
+    })
+    expect(isAdmitted(APP_ENTRY, 'not a url')).toBe(false)
+
+    const isTrusted = createSenderCheck(() => appWindow, APP_ENTRY)
+    warn.mockClear()
+
+    expect([1, 2].map(() => isTrusted({ senderFrame: { url: APP_PAGE_URL } }))).toStrictEqual([
+      false,
+      false
+    ])
+    expect(warn.mock.calls).toStrictEqual([
+      refusalOf(`a frame other than the main frame at ${APP_PAGE_URL}`)
+    ])
   })
 
-  it('compares a win32 entry case-insensitively', () => {
-    const win32: RendererEntry = {
-      kind: 'file',
-      path: 'C:\\Games\\Synthetic App\\resources\\app.asar\\out\\renderer\\index.html'
-    }
+  it('refuses the app page URL in another case or host', () => {
+    // Node keeps the host's case in a URL of this scheme, and gives every such URL the origin 'null'
+    const refused = [
+      'app://BUNDLE/index.html',
+      'app://bundle/INDEX.html',
+      'app://other/index.html',
+      'app://bundle:80/index.html'
+    ]
 
-    expect(isAdmitted(win32, win32EntryUrl('index.html'), 'win32')).toBe(true)
-    expect(isAdmitted(win32, win32EntryUrl('index.html').toLowerCase(), 'win32')).toBe(true)
-    expect(isAdmitted(win32, win32EntryUrl('other.html'), 'win32')).toBe(false)
-    expect(isAdmitted(win32, 'file://server/share/index.html', 'win32')).toBe(false)
+    expect(askTwice(refused)).toStrictEqual({
+      admitted: [],
+      logged: refused.map((sender) => refusalOf(sender))
+    })
+  })
+
+  it('compares addresses alone, never file paths', () => {
+    const file = path.join(process.cwd(), 'src/main/ipc/registration.ts')
+    const source = readFileSync(file, 'utf8')
+
+    expect(source).toContain('createSenderCheck')
+    expect(source).not.toMatch(/isSamePath|fileURLToPath|process\.platform/)
   })
 
   it('admits only the dev server origin in development', () => {
@@ -293,38 +331,37 @@ describe('ipc registration: sender check', () => {
     expect(isAdmitted(developmentServer, 'http://localhost:5173/')).toBe(true)
     expect(isAdmitted(developmentServer, 'http://localhost:5174/')).toBe(false)
     expect(isAdmitted(developmentServer, 'https://localhost:5173/')).toBe(false)
-    expect(isAdmitted(developmentServer, entryUrl)).toBe(false)
+    expect(isAdmitted(developmentServer, APP_PAGE_URL)).toBe(false)
   })
 
   it('logs each refused sender address once, without its query, with the page it expected', () => {
     let window = createFakeWindow('https://example.invalid/page?token=synthetic#top')
-    const isTrusted = createSenderCheck(() => window, { kind: 'file', path: entry })
+    const isTrusted = createSenderCheck(() => window, APP_ENTRY)
     const isTrustedNow = (): boolean => isTrusted({ senderFrame: window.webContents.mainFrame })
-    const other = pathToFileURL(path.join(rendererDirectory, 'other.html')).href
     warn.mockClear()
     const admitted = [isTrustedNow(), isTrustedNow()]
     window = createFakeWindow('https://example.invalid/page?token=other')
     admitted.push(isTrustedNow())
-    window = createFakeWindow(other)
+    window = createFakeWindow(OTHER_PAGE)
     admitted.push(isTrustedNow())
 
     expect(admitted).toStrictEqual([false, false, false, false])
     expect(warn.mock.calls).toStrictEqual([
-      [`[ipc] Refused requests from https://example.invalid/page: the app page is ${entry}`],
-      [`[ipc] Refused requests from ${other}: the app page is ${entry}`]
+      refusalOf('https://example.invalid/page'),
+      refusalOf(OTHER_PAGE)
     ])
 
     counted.cases += 4
   })
 
   it('refuses a frame without a text address as one whose address cannot be read', () => {
-    const isTrusted = createSenderCheck(() => appWindow, { kind: 'file', path: entry })
+    const isTrusted = createSenderCheck(() => appWindow, APP_ENTRY)
     warn.mockClear()
 
     expect(isTrusted({ senderFrame: {} })).toBe(false)
     expect(isTrusted({ senderFrame: { url: 42 } })).toBe(false)
     expect(warn).toHaveBeenCalledExactlyOnceWith(
-      `[ipc] Refused requests from a frame whose address cannot be read: the app page is ${entry}`
+      ...refusalOf('a frame whose address cannot be read')
     )
   })
 })

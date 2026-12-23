@@ -1,13 +1,35 @@
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import type { Plugin } from 'vite'
 import packageJson from './package.json'
+
+/**
+Writes the hash of the native module the app ships into the main bundle's folder. The module lies
+outside the packaged archive, so the app checks it against this before it loads it.
+*/
+function nativePin(): Plugin {
+  return {
+    name: 'native-pin',
+    writeBundle({ dir: directory = 'out/main' }) {
+      const file = `prebuilds/${process.platform}-${process.arch}/classic-level.node`
+      const bytes = readFileSync(path.resolve('node_modules/classic-level', file))
+      const sha256 = createHash('sha256').update(bytes).digest('hex')
+      writeFileSync(
+        path.join(directory, 'native-pin.json'),
+        `${JSON.stringify({ file, sha256 })}\n`
+      )
+    }
+  }
+}
 
 export default defineConfig({
   // Dependencies stay external in the main and preload bundles: electron-vite's default
-  main: {},
+  main: { plugins: [nativePin()] },
   preload: {},
   renderer: {
     define: {

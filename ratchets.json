@@ -10,8 +10,8 @@
   "coverage": {
     "suite": {
       "src/main": {
-        "lines": 96,
-        "branches": 94
+        "lines": 97,
+        "branches": 95
       },
       "src/preload": {
         "lines": 47,

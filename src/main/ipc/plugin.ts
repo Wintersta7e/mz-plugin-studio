@@ -37,6 +37,7 @@ export function sha256Hex(bytes: Uint8Array): string {
 
 /**
 Whether two paths name one file: case-insensitive on win32, as the write grants compare
+@internal exported for tests
 */
 export function isSamePath(
   a: string,

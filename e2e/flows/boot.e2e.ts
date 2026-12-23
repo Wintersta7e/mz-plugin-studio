@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { PRODUCTION_CSP } from '../../src/main/csp'
 import { DEFAULT_WINDOW_SIZE } from '../../src/main/window-size'
+import { APP_PAGE_URL } from '../../src/shared/app-origin'
 import { expect, field, isWithin, runRoot, test } from '../fixtures/app'
 
 const MANIFEST = path.join(process.cwd(), 'package.json')
@@ -41,6 +42,7 @@ test('boots the packaged app hardened with the production policy', async ({ twin
     `e2e window: work area ${String(workArea.width)}x${String(workArea.height)}, content ${state.windows.map((size) => size.join('x')).join(', ')}\n`
   )
   expect(state).toEqual({ packaged: true, windows: [expected] })
+  expect(page.url()).toBe(APP_PAGE_URL)
   await expect
     .poll(() => mainLogs(twin.userDataDir))
     .toContain(`MZ Plugin Studio v${version} starting (production)`)

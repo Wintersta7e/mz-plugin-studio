@@ -1,6 +1,6 @@
 // The Content Security Policy module: its two policies, its purity, its single holder, and the
 // filter that keeps the page's `file:` requests inside the renderer folder
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -24,7 +24,7 @@ const INDEX = path.join(SRC, 'main', 'index.ts')
 const POLICY_MARK = 'default-src'
 
 const PRODUCTION =
-  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
+  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
 const DEV_SERVER =
   "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws://localhost:*; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
 
@@ -59,13 +59,19 @@ function hasRequestHook(value: unknown): value is Session {
 }
 
 /**
+What the filter reads of a request; one from a page or its workers names the page's window
+*/
+interface FileRequest {
+  url: string
+  resourceType: string
+  webContentsId?: number
+}
+
+/**
 A session whose request hook records its filter and listener
 */
 function fakeSession() {
-  type Listener = (
-    details: { url: string },
-    callback: (response: { cancel: boolean }) => void
-  ) => void
+  type Listener = (details: FileRequest, callback: (response: { cancel: boolean }) => void) => void
 
   const recorded: { filter?: unknown; listener?: Listener } = {}
   const session: unknown = {
@@ -78,6 +84,27 @@ function fakeSession() {
   }
   if (!hasRequestHook(session)) throw new Error('the fake session has no request hook')
   return { session, recorded }
+}
+
+/**
+A filter on a fake session, a file it serves, and the addresses it reported as refused
+*/
+function installOnFake() {
+  const rendererRoot = path.resolve('/app/out/renderer')
+  const refused: string[] = []
+  const { session, recorded } = fakeSession()
+  installFileRequestFilter(session, rendererRoot, (url) => {
+    refused.push(url)
+  })
+  const isCancelled = (details: FileRequest): boolean => {
+    const answers: boolean[] = []
+    recorded.listener?.(details, ({ cancel }) => {
+      answers.push(cancel)
+    })
+    return answers.length === 1 && answers[0] === true
+  }
+  const inside = pathToFileURL(path.join(rendererRoot, 'index.html')).href
+  return { inside, refused, isCancelled }
 }
 
 describe('the Content Security Policy module', () => {
@@ -98,9 +125,16 @@ describe('the Content Security Policy module', () => {
       )
     ).toStrictEqual([])
 
-    const workerSource = PRODUCTION_CSP.split('; ').find((d) => d.startsWith('worker-src'))
-
-    expect(workerSource).toBe('worker-src blob:')
+    // Workers come from the page's own origin, never from text the page made up
+    expect(
+      [PRODUCTION_CSP, DEV_SERVER_CSP].map((policy) => ({
+        worker: policy.split('; ').find((directive) => directive.startsWith('worker-src')),
+        isLoose: /blob:|jsdelivr/.test(policy)
+      }))
+    ).toStrictEqual([
+      { worker: "worker-src 'self'", isLoose: false },
+      { worker: "worker-src 'self'", isLoose: false }
+    ])
 
     process.stdout.write('csp: strings 2\n')
   })
@@ -178,20 +212,45 @@ describe('file request filter', () => {
     // The installed filter reads this machine's paths: on Windows they start with a drive
     const rendererRoot = path.resolve('/app/out/renderer')
     const { session, recorded } = fakeSession()
-    installFileRequestFilter(session, rendererRoot)
+    installFileRequestFilter(session, rendererRoot, vi.fn<(url: string) => void>())
 
     expect(recorded.filter).toStrictEqual({ urls: ['file://*/*'] })
 
     const answers: { cancel: boolean }[] = []
     const inside = pathToFileURL(path.join(rendererRoot, 'index.html')).href
-    recorded.listener?.({ url: inside }, (response) => {
+    recorded.listener?.({ url: inside, resourceType: 'other' }, (response) => {
       answers.push(response)
     })
     const outside = pathToFileURL(path.resolve('/etc/passwd')).href
-    recorded.listener?.({ url: outside }, (response) => {
+    recorded.listener?.({ url: outside, resourceType: 'other' }, (response) => {
       answers.push(response)
     })
 
     expect(answers).toStrictEqual([{ cancel: false }, { cancel: true }])
+  })
+  it("admits only main's own reads, never a page's or a worker's", () => {
+    const { inside, refused, isCancelled } = installOnFake()
+
+    expect(isCancelled({ url: inside, resourceType: 'other' })).toBe(false)
+    expect(refused).toStrictEqual([])
+
+    const fromPage: FileRequest[] = [
+      { url: inside, resourceType: 'mainFrame', webContentsId: 1 },
+      { url: inside, resourceType: 'mainFrame' },
+      { url: inside, resourceType: 'script', webContentsId: 1 },
+      { url: inside, resourceType: 'script' },
+      { url: inside, resourceType: 'other', webContentsId: 1 }
+    ]
+
+    expect(fromPage.filter((details) => !isCancelled(details))).toStrictEqual([])
+  })
+
+  it('logs each refused address once, and at most 20', () => {
+    const { inside, refused, isCancelled } = installOnFake()
+    const many = Array.from({ length: 25 }, (_, index) => `${inside}/../../${String(index)}.js`)
+    const asked = [...many.slice(0, 2), ...many]
+
+    expect(asked.filter((url) => !isCancelled({ url, resourceType: 'other' }))).toStrictEqual([])
+    expect(refused).toStrictEqual(many.slice(0, 20))
   })
 })

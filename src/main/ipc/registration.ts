@@ -2,11 +2,9 @@
 // request must come from the app's own page and pass its channel's argument check (for a contract
 // channel, also its access class) before its handler runs, and every refusal is logged once
 // without the request's content.
-import { fileURLToPath } from 'node:url'
 import { ipcMain, type WebContents } from 'electron'
 import log from 'electron-log/main'
 import { authorize, type AccessClass } from '../file-access'
-import { isSamePath } from './plugin'
 import {
   INVOKE_CHANNELS,
   LOG_CHANNEL,
@@ -72,9 +70,9 @@ export interface SenderEvent {
 }
 
 /**
-The page the window loads: the packaged renderer file, or the dev server in development
+The page the window loads: the built page at its own address, or the dev server in development
 */
-export type RendererEntry = { kind: 'file'; path: string } | { kind: 'dev-server'; origin: string }
+export type RendererEntry = { kind: 'app'; page: string } | { kind: 'dev-server'; origin: string }
 
 /**
 Whether a request comes from the app's own page
@@ -87,16 +85,17 @@ How many distinct refused senders a check logs; a page cycling addresses cannot 
 const MAX_LOGGED_SENDERS = 20
 
 /**
-Trusts only the main frame of the window `getWindow` returns, showing `entry`. A file entry is
-compared by its decoded path, so any percent-encoding of the same file matches. Each refused
-sender is logged once with the page expected, so the log shows why the app answers nothing.
+Trusts only the main frame of the window `getWindow` returns, showing `entry`. The built page is
+compared by its whole address without query or fragment, as Node gives every URL of its scheme the
+origin `null`. Each refused sender is logged once with the page expected, so the log shows why the
+app answers nothing. An MCP client is not an IPC sender; its calls reach main's handlers only
+through the wrapper's own entry.
 */
 export function createSenderCheck(
   getWindow: () => { webContents: { mainFrame: unknown } } | undefined,
-  entry: RendererEntry,
-  platform: NodeJS.Platform = process.platform
+  entry: RendererEntry
 ): SenderCheck {
-  const expected = entry.kind === 'file' ? entry.path : entry.origin
+  const expected = entry.kind === 'app' ? entry.page : entry.origin
   const logged = new Set<string>()
   /**
   The sender a request is refused from, or undefined when it comes from the app's page
@@ -116,10 +115,8 @@ export function createSenderCheck(
       if (frame !== getWindow()?.webContents.mainFrame) {
         return `a frame other than the main frame at ${sender}`
       }
-      if (entry.kind === 'dev-server') return url.origin === entry.origin ? undefined : sender
-      if (url.protocol !== 'file:') return sender
-      const file = fileURLToPath(url, { windows: platform === 'win32' })
-      return isSamePath(file, entry.path, platform) ? undefined : sender
+      const shown = entry.kind === 'app' ? sender : url.origin
+      return shown === expected ? undefined : sender
     } catch {
       return sender
     }

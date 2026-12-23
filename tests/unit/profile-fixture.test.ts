@@ -1,15 +1,14 @@
 // The saved profile the upgrade checks start from: every file its reader needs is there, and its
 // entries cover the shapes a reader can get wrong. That git keeps its bytes is checked in
 // tests/integration/ignore-rules.test.ts
-import { createHash } from 'node:crypto'
 import { readdirSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  describeValue,
   readExpected,
   V190_DELETED_KEY,
-  V190_PROFILE_DIR,
-  type ExpectedValue
+  V190_PROFILE_DIR
 } from '../../e2e/fixtures/profile-fixture'
 import { PERSISTED_KEYS, readPayloads } from '../helpers/persisted-payloads'
 
@@ -17,13 +16,6 @@ const LEVELDB = path.join(V190_PROFILE_DIR, 'Local Storage/leveldb')
 
 // 600 000 code units above U+00FF, which the browser stores as two bytes each
 const LARGE_VALUE = '速度'.repeat(300_000)
-
-function digest(value: string): ExpectedValue {
-  return {
-    length: value.length,
-    sha256: createHash('sha256').update(Buffer.from(value, 'utf16le')).digest('hex')
-  }
-}
 
 /**
 The file's kind: its name with the number the database gave it left out
@@ -65,7 +57,7 @@ describe('saved 1.9.0 profile', () => {
     expect(expected.keys().toArray()).toStrictEqual(expect.arrayContaining([...PERSISTED_KEYS]))
     expect(backups.length).toBeGreaterThan(0)
     expect(backups.map(([key]) => expected.get(`${key}.backup`))).toStrictEqual(
-      backups.map(([, value]) => digest(value))
+      backups.map(([, value]) => describeValue(value))
     )
   })
 
@@ -78,6 +70,6 @@ describe('saved 1.9.0 profile', () => {
 
     expect(wide).not.toStrictEqual([])
     expect(LARGE_VALUE.length).toBeGreaterThanOrEqual(524_288)
-    expect(expected.values().toArray()).toContainEqual(digest(LARGE_VALUE))
+    expect(expected.values().toArray()).toContainEqual(describeValue(LARGE_VALUE))
   })
 })

@@ -62,6 +62,10 @@ upkeep — tests, CI, dependency updates and security fixes — rather than new 
     raw mode is missing from them and the editor in that language does not show it.
   - **Save All** skips an imported plugin with raw mode off until a **Ctrl+S** save of it is
     confirmed.
+- **Upgrading from 1.9.0 or earlier:** close the earlier version first. The first start carries your
+  saved state (open plugins, settings, layout) over once to the app's new storage location. An older
+  version opened afterwards shows the saved state from before the upgrade; later changes are not
+  carried back.
 - **Upgrading from 1.7.x** ([details](./docs/USER_GUIDE.md#loading-a-project)): the app now keeps
   its own record of the project folders it trusts: the RPG Maker MZ project folder that holds a
   folder you picked with **Open Project**, the pick itself or up to two folders above it. A picked

@@ -1,7 +1,5 @@
 // A stand-in for `ipcMain`: records what main registers and calls it as a window's request would.
 // A test importing this file mocks `electron` (the registration module imports `ipcMain`).
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { vi, type Mock } from 'vitest'
 import {
   createInvokeHandlers,
@@ -18,6 +16,7 @@ import {
   type SenderCheck,
   type SenderEvent
 } from '../../src/main/ipc/registration'
+import { APP_PAGE_URL } from '../../src/shared/app-origin'
 
 /**
 The part of a frame the sender check reads
@@ -34,12 +33,11 @@ export function createFakeWindow(url: string): { webContents: { mainFrame: FakeF
 }
 
 /**
-The app's window at a synthetic renderer entry, and a sender check that trusts its main frame
+The app's window at its page, and a sender check that trusts its main frame
 */
 export function createAppPage(): { frame: FakeFrame; isTrustedSender: SenderCheck } {
-  const entry = path.resolve('/Synthetic_App/out/renderer/index.html')
-  const window = createFakeWindow(pathToFileURL(entry).href)
-  const isTrustedSender = createSenderCheck(() => window, { kind: 'file', path: entry })
+  const window = createFakeWindow(APP_PAGE_URL)
+  const isTrustedSender = createSenderCheck(() => window, { kind: 'app', page: APP_PAGE_URL })
   return { frame: window.webContents.mainFrame, isTrustedSender }
 }
 

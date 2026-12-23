@@ -67,7 +67,7 @@ const REQUIRED_FUSES = new Map([
   [3, 'disabled'],
   [4, 'enabled'],
   [5, 'enabled'],
-  [7, 'enabled']
+  [7, 'disabled']
 ])
 const FUSE_MIN_LENGTH = 8
 
@@ -90,7 +90,7 @@ const SUBCOMMANDS = new Map([
 ])
 
 /**
-@typedef {{ segments: string[], size: number }} Leaf
+@typedef {{ segments: string[], size: number, isUnpacked: boolean }} Leaf
 @typedef {{ name: string, kind: string }} TopLevelEntry
 @typedef {{ counts: string[], scanned: number, imported: Set<string>, unclassified: string[] }} Scan
 @typedef {[number, number, number]} VersionParts
@@ -254,18 +254,24 @@ function collectLeaves(directory, segments, leaves, problems) {
   for (const [name, node] of Object.entries(directory.files)) {
     const nodeSegments = [...segments, name]
     const hasFiles = isObject(node) && 'files' in node
-    const { files, size, link } = fieldsOf(node)
+    const { files, size, link, unpacked } = fieldsOf(node)
+    const isUnpacked = unpacked === true
     if (hasFiles && isObject(files)) {
       collectLeaves({ files }, nodeSegments, leaves, problems)
     } else if (!hasFiles && typeof size === 'number') {
-      leaves.push({ segments: nodeSegments, size })
+      leaves.push({ segments: nodeSegments, size, isUnpacked })
     } else if (!hasFiles && typeof link === 'string') {
-      leaves.push({ segments: nodeSegments, size: 0 })
+      leaves.push({ segments: nodeSegments, size: 0, isUnpacked })
     } else {
       problems.push(`malformed entry: ${nodeSegments.join('/')}`)
     }
   }
 }
+
+/**
+@param {readonly Leaf[]} leaves
+*/
+const bytesOf = (leaves) => leaves.reduce((sum, leaf) => sum + leaf.size, 0)
 
 /**
 @param {readonly Leaf[]} leaves
@@ -284,6 +290,52 @@ function packageNames(leaves) {
     }
   }
   return [...names].toSorted(byCodeUnit)
+}
+
+/**
+The distinct folders named `name`, or with `depth` 1 the folders directly in one.
+@param {readonly Leaf[]} leaves
+@param {string} name
+@param {0 | 1} depth
+*/
+function foldersOf(leaves, name, depth) {
+  const folders = leaves.flatMap(({ segments }) => {
+    const at = segments.slice(0, -1 - depth).indexOf(name)
+    return at === -1 ? [] : [segments.slice(0, at + 1 + depth).join('/')]
+  })
+  return [...new Set(folders)].toSorted(byCodeUnit)
+}
+
+/**
+What is wrong with the native module's files: the app ships one binary, and that is the only code
+outside the archive, whose integrity check does not reach there.
+@param {readonly Leaf[]} leaves
+@param {readonly string[]} natives the paths of the native modules
+*/
+function nativeProblems(leaves, natives) {
+  /**
+  @type {string[]}
+  */
+  const problems = []
+  if (natives.length !== 1) {
+    problems.push(`native modules ${natives.length}, expected 1: ${natives.join(', ')}`.trimEnd())
+  }
+  for (const { segments, isUnpacked } of leaves) {
+    const file = segments.join('/')
+    const isNative = natives.includes(file)
+    if (isNative && !isUnpacked) problems.push(`native module inside the archive: ${file}`)
+    if (isNative && file.endsWith('.musl.node')) problems.push(`native module for musl: ${file}`)
+    if (!isNative && isUnpacked && segments[0] !== 'resources') {
+      problems.push(`outside the archive: ${file}`)
+    }
+  }
+  const modules = leaves.filter(({ segments }) => segments[0] === 'node_modules')
+  for (const folder of foldersOf(modules, 'deps', 0)) problems.push(`native sources: ${folder}`)
+  const prebuilds = foldersOf(modules, 'prebuilds', 1)
+  if (prebuilds.length > 1) {
+    problems.push(`prebuild folders ${prebuilds.length}, expected 1: ${prebuilds.join(', ')}`)
+  }
+  return problems
 }
 
 /**
@@ -328,10 +380,17 @@ function checkPackage(args) {
   /**
   @param {string} top
   */
-  const bytesUnder = (top) =>
-    leaves.filter((leaf) => leaf.segments[0] === top).reduce((sum, leaf) => sum + leaf.size, 0)
-  const total = leaves.reduce((sum, leaf) => sum + leaf.size, 0)
-  const nodeModulesBytes = bytesUnder('node_modules')
+  const under = (top) => leaves.filter((leaf) => leaf.segments[0] === top)
+  const total = bytesOf(leaves)
+  const modules = under('node_modules')
+  const nodeModulesBytes = bytesOf(modules)
+  const unpackedBytes = bytesOf(modules.filter((leaf) => leaf.isUnpacked))
+  const natives = leaves
+    .map(({ segments }) => segments.join('/'))
+    .filter((file) => file.endsWith('.node'))
+  const rendererFiles = under('out').filter(
+    ({ segments }) => segments.length > 2 && segments[1] === 'renderer'
+  ).length
 
   /**
   @type {TopLevelEntry[]}
@@ -350,20 +409,25 @@ function checkPackage(args) {
       problems.push(`missing: ${name}`)
     }
   }
-  const outBytes = bytesUnder('out')
+  const outBytes = bytesOf(under('out'))
   if (outBytes > OUT_BUDGET) problems.push(`out/ ${outBytes} bytes > budget ${OUT_BUDGET}`)
   if (nodeModulesBytes > NODE_MODULES_BUDGET) {
     problems.push(`node_modules/ ${nodeModulesBytes} bytes > budget ${NODE_MODULES_BUDGET}`)
   }
+  problems.push(...nativeProblems(leaves, natives))
+  if (rendererFiles === 0) problems.push('no file under out/renderer/')
   if (leaves.length === 0) problems.push('0 entries scanned')
 
   print(
     `entries ${leaves.length}; total ${total} bytes; out/ ${outBytes} bytes (budget ${OUT_BUDGET}); ` +
-      `node_modules/ ${nodeModulesBytes} bytes (budget ${NODE_MODULES_BUDGET})`
+      `node_modules/ ${nodeModulesBytes - unpackedBytes} bytes packed, ${unpackedBytes} bytes unpacked ` +
+      `(budget ${NODE_MODULES_BUDGET})`
   )
   const names = topLevel.map((entry) => displayName(entry)).toSorted(byCodeUnit)
   print(`top-level: ${names.join(', ')}`)
   print(listLine('node_modules packages', packageNames(leaves)))
+  print(listLine('native modules', natives))
+  print(`renderer files ${rendererFiles}`)
   return finish('package', problems)
 }
 

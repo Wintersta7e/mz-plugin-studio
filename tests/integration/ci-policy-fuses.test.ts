@@ -13,7 +13,7 @@ const SENTINEL = 'dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX'
 
 // The wire of an unfused Electron binary (41 and 45 alike), and the one the packaged app must carry
 const STOCK = '101100011'
-const PRODUCTION = '010011011'
+const PRODUCTION = '010011001'
 
 // electron-builder's `electronFuses:` keys and the wire index each one sets
 const BUILDER_KEYS = new Map([
@@ -30,7 +30,7 @@ const BUILDER_KEYS = new Map([
 // What the production wire prints when it passes
 const PASSING_LINES = [
   'fuse RunAsNode: disabled (required disabled)\n',
-  'fuse GrantFileProtocolExtraPrivileges: enabled (required enabled)\n',
+  'fuse GrantFileProtocolExtraPrivileges: disabled (required disabled)\n',
   'fuse WasmTrapHandlers: enabled (default, not checked)\n',
   'fuses: wire version 1, fuses 9, checked 7\n',
   'ci-policy fuses: ok\n'
@@ -40,7 +40,7 @@ const PASSING_LINES = [
 const NAMES = Object.values(FuseV1Options).filter((v): v is string => typeof v === 'string')
 const PADDED_STOCK = STOCK.padEnd(NAMES.length, '0')
 
-const PRIVILEGES_OFF = 'FAIL fuse GrantFileProtocolExtraPrivileges: disabled, required enabled\n'
+const PRIVILEGES_ON = 'FAIL fuse GrantFileProtocolExtraPrivileges: enabled, required disabled\n'
 const SNAPSHOT_UNCHECKED =
   'fuse LoadBrowserProcessSpecificV8Snapshot: enabled (default, not checked)\n'
 const NODE_OPTIONS_INHERITED =
@@ -133,19 +133,19 @@ describe('ci-policy fuses', () => {
     const { status, out } = fuses(binary(wire(STOCK)))
 
     expect(out).toContain('FAIL fuse RunAsNode: enabled, required disabled\n')
-    expect(out).toContain('ci-policy fuses: FAILED (6 problems)\n')
+    expect(out).toContain('ci-policy fuses: FAILED (7 problems)\n')
     expect(status).toBe(1)
   })
 
-  it('fails when file protocol privileges are off', () => {
-    const { status, out } = fuses(binary(wire('010011001')))
+  it('fails when file protocol privileges are on', () => {
+    const { status, out } = fuses(binary(wire('010011011')))
 
-    expect(out).toContain(PRIVILEGES_OFF)
+    expect(out).toContain(PRIVILEGES_ON)
     expect(status).toBe(1)
   })
 
   it('does not check the two fuses left at their default', () => {
-    const { status, out } = fuses(binary(wire('010011110')))
+    const { status, out } = fuses(binary(wire('010011100')))
 
     expect(out).toContain(SNAPSHOT_UNCHECKED)
     expect(out).toContain('fuse WasmTrapHandlers: disabled (default, not checked)\n')
@@ -153,7 +153,7 @@ describe('ci-policy fuses', () => {
   })
 
   it('fails a removed or inherited required fuse', () => {
-    const { status, out } = fuses(binary(wire(`r1\u{90}011011`)))
+    const { status, out } = fuses(binary(wire(`r1\u{90}011001`)))
 
     expect(out).toContain('FAIL fuse RunAsNode: removed, required disabled\n')
     expect(out).toContain(NODE_OPTIONS_INHERITED)

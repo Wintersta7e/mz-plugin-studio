@@ -578,3 +578,15 @@ describe('package.json scripts: mutation testing', () => {
     })
   })
 })
+
+// A native module's update changes the file the app ships outside its archive, so it is read alone
+describe('dependabot: the native module', () => {
+  it('leaves classic-level out of the grouped minor and patch updates', () => {
+    const config = readFileSync(path.join(ROOT, '.github/dependabot.yml'), 'utf8')
+    const group = config.slice(config.indexOf('npm-minor-patch:'), config.indexOf('ignore:'))
+    const excluded =
+      /exclude-patterns:\s*\[(?<names>[^\]]*)\]/v.exec(group)?.groups?.['names'] ?? ''
+
+    expect(excluded.split(',').map((name) => name.trim())).toContain('classic-level')
+  })
+})

@@ -26,3 +26,5 @@ Known limits, not treated as vulnerabilities:
   run as code.
 - The app accepts Chromium's `--remote-debugging-port` switch. A program that can start the app with that
   switch already runs as you and can change your files directly.
+- One native module ships outside the app archive, hash-pinned and loaded only for the one-time carry-over
+  of saved state from an earlier version.

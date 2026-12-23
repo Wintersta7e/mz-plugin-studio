@@ -9,7 +9,7 @@ log.initialize({ preload: false })
 // before anything else, and per --user-data-dir, so apps on their own folders run side by side.
 const hasLock = app.requestSingleInstanceLock()
 
-import { app, shell, BrowserWindow, dialog, session } from 'electron'
+import { app, shell, BrowserWindow, dialog, net, protocol, session } from 'electron'
 import path from 'node:path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { createInvokeHandlers, createSendListeners, type MainDependencies } from './ipc/handlers'
@@ -18,18 +18,33 @@ import { setProjectRootsDirectory } from './file-access'
 import { handleWillPreventUnload } from './close-prompt'
 import { createWindowOpenHandler } from './window-open'
 import { DEV_SERVER_CSP, PRODUCTION_CSP, installFileRequestFilter } from './csp'
+import { bundledFiles, createAppHandler, registerAppScheme } from './app-protocol'
+import { carryStorage, isHandoverPending, startHandoverRead } from './storage-handover'
 import { DEFAULT_WINDOW_SIZE } from './window-size'
+import { APP_PAGE_URL, APP_SCHEME, HANDOVER_APP_URL } from '../shared/app-origin'
 import { IPC_CHANNELS } from '../shared/ipc-types'
 
 const windows: { main?: BrowserWindow } = {}
 
 const RENDERER_ROOT = path.join(__dirname, '../renderer')
-const RENDERER_HTML = path.join(RENDERER_ROOT, 'index.html')
 const { ELECTRON_RENDERER_URL: rendererUrl = '' } = process.env
 const developmentServerUrl = is.dev ? rendererUrl : ''
 // Served by the dev server: its policy, its navigations and its URL. Every other load is the
-// built page from disk, under the production policy and the file request filter.
+// built page from its own origin, under the production policy and the file request filter.
 const isDevelopmentServer = developmentServerUrl !== ''
+
+/**
+Prepares the built page's origin, which has to happen before the app is ready: its scheme, and,
+until a start has confirmed that an earlier version's saved work was carried over, a copy of that
+work taken before the browser opens the original. Answers with the read of the copy, if any.
+*/
+function prepareOrigin(): ReturnType<typeof startHandoverRead> | undefined {
+  registerAppScheme(protocol)
+  const userData = app.getPath('userData')
+  return isHandoverPending(userData) ? startHandoverRead(userData) : undefined
+}
+
+const handoverRead = hasLock && !isDevelopmentServer ? prepareOrigin() : undefined
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -80,8 +95,10 @@ function createWindow(): void {
 
   if (isDevelopmentServer) {
     void mainWindow.loadURL(developmentServerUrl)
+  } else if (handoverRead === undefined) {
+    void mainWindow.loadURL(APP_PAGE_URL)
   } else {
-    void mainWindow.loadFile(RENDERER_HTML)
+    void carryStorage(mainWindow, mainWindow.loadURL(HANDOVER_APP_URL), handoverRead)
   }
 }
 
@@ -110,8 +127,19 @@ async function start(): Promise<void> {
       }
     })
   })
-  // The built page and its workers may read only the files the app ships with
-  if (!isDevelopmentServer) installFileRequestFilter(session.defaultSession, RENDERER_ROOT)
+  // The built page and its workers get only the files the app ships with, from their own origin
+  if (!isDevelopmentServer) {
+    installFileRequestFilter(session.defaultSession, RENDERER_ROOT, (url) => {
+      log.warn(`Refused a file request: ${url}`)
+    })
+    const handler = createAppHandler(RENDERER_ROOT, bundledFiles(RENDERER_ROOT), {
+      fetchFile: async (url) => net.fetch(url),
+      logRefused: (urlPath) => {
+        log.warn(`Refused a page request: no bundled file at ${urlPath}`)
+      }
+    })
+    protocol.handle(APP_SCHEME, handler)
+  }
 
   const dependencies: MainDependencies = {
     dialog,
@@ -134,7 +162,7 @@ async function start(): Promise<void> {
     () => windows.main,
     isDevelopmentServer
       ? { kind: 'dev-server', origin: new URL(developmentServerUrl).origin }
-      : { kind: 'file', path: RENDERER_HTML }
+      : { kind: 'app', page: APP_PAGE_URL }
   )
   // Project folders the user opened stay granted, and dialogs open where they last chose, across
   // restarts

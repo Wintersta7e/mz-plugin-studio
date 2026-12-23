@@ -24,6 +24,7 @@ import type {
   SaveDialogOptions
 } from 'electron'
 import type { API } from '../../src/shared/ipc-types'
+import { APP_PAGE_URL } from '../../src/shared/app-origin'
 import { copyFixtureProject } from '../../tests/helpers/fixture-project'
 import {
   isRunning,
@@ -254,6 +255,15 @@ function appEnvironment(): Record<string, string> {
   return { ...Object.fromEntries(inherited), TMPDIR: runRoot() }
 }
 
+/**
+Waits until the window shows the page at `url`: the first start on a profile opens the page that
+takes over an earlier version's saved state before the app's own
+*/
+async function waitForPage(page: Page, url: string = APP_PAGE_URL): Promise<void> {
+  await page.waitForURL(url, { waitUntil: 'commit' })
+  await page.waitForLoadState('domcontentloaded')
+}
+
 export async function launchTwin(
   options: { userDataDir?: string; args?: string[] } = {}
 ): Promise<LaunchedApp> {
@@ -296,7 +306,7 @@ export async function launchTwin(
   await app.context().tracing.start({ screenshots: true, snapshots: true })
   const page = await app.firstWindow()
   watch(page)
-  await page.waitForLoadState('domcontentloaded')
+  await waitForPage(page)
   return { app, page, userDataDir: userDataDirectory, pageErrors, failedRequests }
 }
 
@@ -711,8 +721,10 @@ export async function teardown(
   }
 }
 
-// The release build prints its DevTools endpoint on stderr once it listens
+// What a build prints on stderr once its DevTools endpoint listens, and what the twin prints first
+// when it is to wait for a debugger of its main process
 const DEVTOOLS_LINE = /DevTools listening on (ws:\/\/\S+)/
+const DEBUGGER_LINE = /Debugger listening on (ws:\/\/\S+)/
 export const RELEASE_START_MS = 30_000
 
 /**
@@ -796,9 +808,9 @@ export async function connectCdp(endpoint: string): Promise<Cdp> {
 }
 
 /**
-Resolves with the DevTools endpoint the release build prints, or fails with its stderr
+Resolves with the endpoint a build prints in the form of `line`, or fails with its stderr
 */
-async function printedEndpoint(child: ChildProcess): Promise<string> {
+async function printedEndpoint(child: ChildProcess, line: RegExp): Promise<string> {
   return new Promise((resolve, reject) => {
     let stderr = ''
     const fail = (why: string): void => {
@@ -813,7 +825,7 @@ async function printedEndpoint(child: ChildProcess): Promise<string> {
     })
     child.stderr?.on('data', (chunk: Buffer) => {
       stderr += chunk.toString('utf8')
-      const match = DEVTOOLS_LINE.exec(stderr)
+      const match = line.exec(stderr)
       if (match?.[1] === undefined) return
       clearTimeout(timer)
       child.removeAllListeners('exit')
@@ -826,10 +838,37 @@ async function printedEndpoint(child: ChildProcess): Promise<string> {
 }
 
 /**
-The one place the release executable is started
+Runs `prepare` with a connection to the main process of a build started with `--inspect-brk=0`,
+before the first line of the app's own code, then lets it go on; resolves with its DevTools endpoint
 */
-function spawnRelease(args: string[]): ChildProcess {
-  return spawn(readArtifacts().release, args, {
+async function prepareMain(
+  child: ChildProcess,
+  prepare: (main: Cdp) => Promise<void>
+): Promise<string> {
+  const main = await connectCdp(await printedEndpoint(child, DEBUGGER_LINE))
+  const paused = new Promise<void>((resolve) => {
+    main.on(({ method }) => {
+      if (method === 'Debugger.paused') resolve()
+    })
+  })
+  await main.send('Runtime.enable')
+  await main.send('Debugger.enable')
+  await main.send('Runtime.runIfWaitingForDebugger')
+  await paused
+  await prepare(main)
+  // Listens before the app goes on, so the line cannot be missed
+  const [endpoint] = await Promise.all([
+    printedEndpoint(child, DEVTOOLS_LINE),
+    main.send('Debugger.resume')
+  ])
+  return endpoint
+}
+
+/**
+The one place the release executable, or another build in its stead, is started without Playwright
+*/
+function spawnRelease(args: string[], executablePath = readArtifacts().release): ChildProcess {
+  return spawn(executablePath, args, {
     // Leads its own process group on Linux, so the teardown reaches every process it starts
     detached: process.platform !== 'win32',
     env: appEnvironment(),
@@ -877,10 +916,17 @@ export async function startReleaseAgain(
 /**
 Spawns the release executable itself, with the DevTools port production keeps allowed, and
 attaches over it with `browsers`: no inspector fuse, no launch helper, the bytes that ship.
+A test that has to change the main process before it runs starts the twin, or a copy of it, at
+`executablePath` with `prepareMain`. Waits for the app's page, or for the one at `waitForUrl`.
 */
 export async function launchRelease(
   browsers: BrowserType,
-  options: { userDataDir?: string } = {}
+  options: {
+    userDataDir?: string
+    executablePath?: string
+    prepareMain?: (main: Cdp) => Promise<void>
+    waitForUrl?: string
+  } = {}
 ): Promise<LaunchedRelease> {
   const directories: string[] = []
   let userDataDirectory = options.userDataDir
@@ -888,11 +934,15 @@ export async function launchRelease(
     userDataDirectory = mkdtempSync(path.join(runRoot(), 'release-profile-'))
     directories.push(userDataDirectory)
   }
-  const child = spawnRelease([
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDirectory}`,
-    ...OFFLINE_ARGS
-  ])
+  const child = spawnRelease(
+    [
+      ...(options.prepareMain === undefined ? [] : ['--inspect-brk=0']),
+      '--remote-debugging-port=0',
+      `--user-data-dir=${userDataDirectory}`,
+      ...OFFLINE_ARGS
+    ],
+    options.executablePath
+  )
   let browser: Browser | undefined
   let cdp: Cdp | undefined
   let isClosed = false
@@ -910,7 +960,9 @@ export async function launchRelease(
     }
   }
   try {
-    const endpoint = await printedEndpoint(child)
+    const endpoint = await (options.prepareMain === undefined
+      ? printedEndpoint(child, DEVTOOLS_LINE)
+      : prepareMain(child, options.prepareMain))
     browser = await browsers.connectOverCDP(endpoint)
     cdp = await connectCdp(endpoint)
     // An attached browser exposes its default context first
@@ -921,7 +973,7 @@ export async function launchRelease(
     page.on('pageerror', (error) => {
       pageErrors.push(error.message)
     })
-    await page.waitForLoadState('domcontentloaded')
+    await waitForPage(page, options.waitForUrl)
     return {
       browser,
       page,

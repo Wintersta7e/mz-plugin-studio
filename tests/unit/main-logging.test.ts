@@ -4,15 +4,19 @@
 import { describe, it, expect, vi } from 'vitest'
 import log from 'electron-log/main'
 
-vi.mock<Record<'app' | 'ipcMain', unknown>>(import('electron'), () => ({
+vi.mock<Record<'app' | 'ipcMain' | 'net' | 'protocol', unknown>>(import('electron'), () => ({
   // The app never becomes ready, so only what the entry runs on import is exercised
   app: {
     requestSingleInstanceLock: () => true,
     whenReady: vi
       .fn<() => Promise<undefined>>()
       .mockReturnValue(Promise.withResolvers<undefined>().promise),
-    on: vi.fn<() => void>()
+    on: vi.fn<() => void>(),
+    // A folder that does not exist: there is nothing to carry over from it
+    getPath: () => '/synthetic-user-data'
   },
+  net: {},
+  protocol: { registerSchemesAsPrivileged: vi.fn<() => void>() },
   ipcMain: { handle: vi.fn<() => void>(), on: vi.fn<() => void>() }
 }))
 vi.mock<Record<'electronApp' | 'optimizer' | 'is', unknown>>(

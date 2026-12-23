@@ -6,12 +6,21 @@ directories:
 files:
   - out/**
   - '!**/*.map'
+  # Of the native module only the build's own binary ships: no sources, no other system's
+  - '!node_modules/classic-level/deps{,/**}'
+  - '!node_modules/classic-level/prebuilds/!(${platform}-${arch}){,/**}'
+  - '!node_modules/classic-level/prebuilds/*/*.musl.node'
   - resources/**
   - package.json
   - LICENSE
   - THIRD_PARTY_LICENSES.md
+# Left to itself the packager puts the whole package of a native module beside the archive, its
+# scripts out of reach of the archive's integrity check
+asar:
+  smartUnpack: false
 asarUnpack:
   - resources/**
+  - node_modules/classic-level/prebuilds/${platform}-${arch}/classic-level.node
 win:
   executableName: mz-plugin-studio
   icon: resources/icon.ico
@@ -29,5 +38,5 @@ electronFuses:
   enableNodeCliInspectArguments: false
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
-  # Off stops the app loading its own scripts from file://.
-  grantFileProtocolExtraPrivileges: true
+  # The app loads from its own app:// origin
+  grantFileProtocolExtraPrivileges: false

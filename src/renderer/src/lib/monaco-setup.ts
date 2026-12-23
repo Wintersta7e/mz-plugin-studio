@@ -8,22 +8,19 @@ import { conf, language } from 'monaco-editor/languages/definitions/javascript/j
 import editorWorkerUrl from 'monaco-editor/editor/editor.worker?worker&url'
 import tsWorkerUrl from 'monaco-editor/languages/features/typescript/ts.worker?worker&url'
 import { loader } from '@monaco-editor/react'
+import { APP_SCHEME } from '../../../shared/app-origin'
 import { DARK_EDITOR_THEME, darkEditorTheme } from './editor-theme'
 import { PREVIEW_LANGUAGE_ID } from './preview-language'
 
 /**
-A page loaded from disk starts each worker from a blob that loads the worker's file, so the worker
-runs under that page's policy, which admits blob workers only. The policy is chosen by how the page
-loads, not by the build's mode, so the worker form follows the same fact: the dev server serves
-module workers. Each worker runs under the label it was started for, which names it in a debugger
-and in the page's worker list.
+The built page starts each worker from the worker's own file, as the classic script the build makes
+of it; the dev server serves module workers. The form follows how the page loads, not the build's
+mode, as the page's policy does. Each worker runs under the label it was started for, which names it
+in a debugger and in the page's worker list.
 */
 function startWorker(url: string, label: string): Worker {
-  if (location.protocol !== 'file:') return new Worker(url, { type: 'module', name: label })
-  const source = `importScripts(${JSON.stringify(new URL(url, location.href).href)});`
-  return new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })), {
-    name: label
-  })
+  const isBuiltPage = location.protocol === `${APP_SCHEME}:`
+  return new Worker(url, isBuiltPage ? { name: label } : { type: 'module', name: label })
 }
 
 globalThis.MonacoEnvironment = {

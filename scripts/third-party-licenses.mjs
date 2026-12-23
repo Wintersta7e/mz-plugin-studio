@@ -21,6 +21,20 @@ const SOURCE_FILE = /\.(?:m?[jt]sx?|cjs|css)$/
 const LICENSE_FILE_RE = /^(?:licen[cs]e|copying)/i
 // The notices a package publishes for the code it vendors, reproduced after its own license
 const NOTICES_FILE = 'ThirdPartyNotices.txt'
+// Libraries compiled into the binary of a package the app ships: the binary does not carry their
+// notices, and the sources that do are left out of the app
+const VENDORED_NOTICES = [
+  {
+    library: 'LevelDB',
+    owner: 'classic-level',
+    file: 'node_modules/classic-level/deps/leveldb/leveldb-1.20/LICENSE'
+  },
+  {
+    library: 'Snappy',
+    owner: 'classic-level',
+    file: 'node_modules/classic-level/deps/snappy/snappy/COPYING'
+  }
+]
 // Subresource-integrity algorithm names and their CycloneDX names
 const HASH_ALGORITHMS = new Map([
   ['sha1', 'SHA-1'],
@@ -296,6 +310,20 @@ function licenseTexts(rows) {
 }
 
 /**
+The notice section of each library compiled into a listed package's binary.
+@param {ReadonlySet<string>} names the listed packages
+*/
+function vendoredNotices(names) {
+  const vendored = VENDORED_NOTICES.filter(({ owner }) => names.has(owner))
+  const lines = vendored.flatMap(({ library, owner, file }) => {
+    if (!existsSync(path.join(ROOT, file))) throw new Error(`no ${library} notice at ${file}`)
+    const text = readText(path.join(ROOT, file))
+    return ['', `### ${library} (in ${owner})`, '', '````text', text, '````']
+  })
+  return { lines, count: vendored.length }
+}
+
+/**
 The CycloneDX hashes of a lockfile `integrity` value.
 @param {string} id
 @param {unknown} integrity
@@ -408,6 +436,7 @@ function check(generated) {
 function main() {
   const rows = [...readPackages()].toSorted(([left], [right]) => byCodeUnit(left, right))
   const { lines, texts, withoutFile } = licenseTexts(rows)
+  const vendored = vendoredNotices(new Set(rows.map(([name]) => name)))
   const out = [
     '# Third-Party Licenses',
     '',
@@ -422,11 +451,20 @@ function main() {
     '',
     "The packages below are compiled into the app's own code, so their license texts are reproduced here.",
     "Packages in the app's `node_modules` folder carry their own license files.",
-    ...lines
+    ...lines,
+    ...(vendored.count > 0
+      ? [
+          '',
+          '## Notices of compiled-in libraries',
+          '',
+          'The libraries below are compiled into the binary of the package named with each.'
+        ]
+      : []),
+    ...vendored.lines
   ]
   const generated = `${out.join('\n')}\n`
   process.stdout.write(
-    `third-party licenses: ${rows.length} packages, ${texts} license texts, ${withoutFile} without a license file\n`
+    `third-party licenses: ${rows.length} packages, ${texts} license texts, ${withoutFile} without a license file\nvendored notices ${vendored.count}\n`
   )
   if (rows.length === 0) return 1
   if (process.argv.includes('--check')) return check(generated)

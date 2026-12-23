@@ -9,8 +9,18 @@ import { ownImportScanners } from '../helpers/import-scanners'
 
 const SCRIPT = path.resolve('scripts/ci-policy.mjs')
 
+// A file the archive lists but keeps beside itself
+class Unpacked {
+  readonly size: number
+
+  constructor(size: number) {
+    this.size = size
+  }
+}
+
+// Each file by its size, each folder by what it holds
 interface AsarTree {
-  [name: string]: number | AsarTree
+  [name: string]: number | Unpacked | AsarTree
 }
 
 function runPolicy(args: string[], cwd?: string): { status: number | null; out: string } {
@@ -28,6 +38,8 @@ function headerOf(tree: AsarTree, next: { offset: number }): { files: Record<str
     if (typeof node === 'number') {
       files[name] = { size: node, offset: String(next.offset) }
       next.offset += node
+    } else if (node instanceof Unpacked) {
+      files[name] = { size: node.size, unpacked: true }
     } else {
       files[name] = headerOf(node, next)
     }
@@ -69,12 +81,22 @@ function writeFiles(root: string, files: Record<string, string>): void {
   }
 }
 
+// The one native module the app ships, as the packager lays it out
+const NATIVE = 50
+const LEVEL: AsarTree = {
+  'index.js': 20,
+  prebuilds: { 'linux-x64': { 'classic-level.node': new Unpacked(NATIVE) } }
+}
+const PREBUILDS = 'node_modules/classic-level/prebuilds'
+const RENDERER = 300
+
 const ALLOWED: AsarTree = {
-  out: { main: { 'index.js': 1000 } },
+  out: { main: { 'index.js': 1000 }, renderer: { 'index.html': RENDERER } },
   resources: { 'icon.png': 200 },
   node_modules: {
     '@scope': { a: { 'index.js': 30 } },
-    b: { node_modules: { c: { 'index.js': 40 } } }
+    b: { node_modules: { c: { 'index.js': 40 } } },
+    'classic-level': LEVEL
   },
   'package.json': 5,
   LICENSE: 6,
@@ -87,21 +109,41 @@ function checkAsar(tree: AsarTree): { status: number | null; out: string } {
   return runPolicy(['package', file])
 }
 
+// The allowed layout with these entries in the native module's package instead
+const checkLevel = (level: AsarTree): ReturnType<typeof checkAsar> =>
+  checkAsar({ ...ALLOWED, node_modules: { 'classic-level': level } })
+
+// The allowed layout with this many bytes in node_modules/, or in out/
+const checkModules = (size: number): ReturnType<typeof checkAsar> =>
+  checkAsar({
+    ...ALLOWED,
+    node_modules: {
+      x: { 'index.js': size - NATIVE },
+      'classic-level': { prebuilds: LEVEL['prebuilds'] ?? {} }
+    }
+  })
+const checkOut = (size: number): ReturnType<typeof checkAsar> =>
+  checkAsar({
+    ...ALLOWED,
+    out: { main: { 'index.js': size - RENDERER }, renderer: { 'index.html': RENDERER } }
+  })
+
 describe('ci-policy package', () => {
   afterEach(removeTemporaryDirectories)
 
   it('accepts the allowed layout and reports its sizes and packages', () => {
     const { status, out } = checkAsar(ALLOWED)
 
+    expect(lines(out).slice(1)).toStrictEqual([
+      'entries 10; total 1658 bytes; out/ 1300 bytes (budget 14221312); node_modules/ 90 bytes packed, 50 bytes unpacked (budget 2097152)',
+      'top-level: LICENSE, THIRD_PARTY_LICENSES.md, node_modules/, out/, package.json, resources/',
+      'node_modules packages 4: @scope/a, b, c, classic-level',
+      `native modules 1: ${PREBUILDS}/linux-x64/classic-level.node`,
+      'renderer files 1',
+      'ci-policy package: ok',
+      ''
+    ])
     expect(status).toBe(0)
-    expect(lines(out)).toContain(
-      'entries 7; total 1288 bytes; out/ 1000 bytes (budget 14221312); node_modules/ 70 bytes (budget 2097152)'
-    )
-    expect(lines(out)).toContain(
-      'top-level: LICENSE, THIRD_PARTY_LICENSES.md, node_modules/, out/, package.json, resources/'
-    )
-    expect(lines(out)).toContain('node_modules packages 3: @scope/a, b, c')
-    expect(lines(out)).toContain('ci-policy package: ok')
   })
 
   it('rejects a top-level entry outside the allowed set', () => {
@@ -119,22 +161,22 @@ describe('ci-policy package', () => {
   })
 
   it('accepts node_modules at the budget and rejects one byte over', () => {
-    const atBudget = checkAsar({ ...ALLOWED, node_modules: { x: { 'index.js': 2_097_152 } } })
+    const atBudget = checkModules(2_097_152)
 
     expect(atBudget.status).toBe(0)
 
-    const over = checkAsar({ ...ALLOWED, node_modules: { x: { 'index.js': 2_097_153 } } })
+    const over = checkModules(2_097_153)
 
     expect(lines(over.out)).toContain('FAIL node_modules/ 2097153 bytes > budget 2097152')
     expect(over.status).toBe(1)
   })
 
   it('accepts out at the budget and rejects one byte over', () => {
-    const atBudget = checkAsar({ ...ALLOWED, out: { main: { 'index.js': 14_221_312 } } })
+    const atBudget = checkOut(14_221_312)
 
     expect(atBudget.status).toBe(0)
 
-    const over = checkAsar({ ...ALLOWED, out: { main: { 'index.js': 14_221_313 } } })
+    const over = checkOut(14_221_313)
 
     expect(lines(over.out)).toContain('FAIL out/ 14221313 bytes > budget 14221312')
     expect(over.status).toBe(1)
@@ -171,6 +213,75 @@ describe('ci-policy package', () => {
     const { status, out } = runPolicy(['package', missing])
 
     expect(lines(out)).toContain(`not found: ${missing}`)
+    expect(status).toBe(1)
+  })
+})
+
+describe('ci-policy package: what lies outside the archive', () => {
+  afterEach(removeTemporaryDirectories)
+
+  it.each<[string, AsarTree, string]>([
+    [
+      'a second file outside the archive',
+      { ...LEVEL, 'binding.js': new Unpacked(10) },
+      'outside the archive: node_modules/classic-level/binding.js'
+    ],
+    [
+      'a native module inside the archive',
+      { prebuilds: { 'linux-x64': { 'classic-level.node': NATIVE } } },
+      `native module inside the archive: ${PREBUILDS}/linux-x64/classic-level.node`
+    ],
+    [
+      'the prebuilds of two systems',
+      {
+        prebuilds: {
+          'linux-x64': { 'classic-level.node': new Unpacked(NATIVE) },
+          'win32-x64': { 'notes.txt': 1 }
+        }
+      },
+      `prebuild folders 2, expected 1: ${PREBUILDS}/linux-x64, ${PREBUILDS}/win32-x64`
+    ],
+    [
+      'the sources a native module is compiled from',
+      { ...LEVEL, deps: { leveldb: { 'db.cc': 1, 'db.h': 1 } } },
+      'native sources: node_modules/classic-level/deps'
+    ],
+    [
+      'a native module for musl',
+      { prebuilds: { 'linux-x64': { 'classic-level.musl.node': new Unpacked(NATIVE) } } },
+      `native module for musl: ${PREBUILDS}/linux-x64/classic-level.musl.node`
+    ],
+    [
+      'two native modules',
+      {
+        prebuilds: {
+          'linux-x64': { 'a.node': new Unpacked(NATIVE), 'b.node': new Unpacked(NATIVE) }
+        }
+      },
+      `native modules 2, expected 1: ${PREBUILDS}/linux-x64/a.node, ${PREBUILDS}/linux-x64/b.node`
+    ],
+    ['no native module', { 'index.js': 20 }, 'native modules 0, expected 1:']
+  ])('rejects %s', (_name, level, problem) => {
+    const { status, out } = checkLevel(level)
+
+    expect(lines(out)).toContain(`FAIL ${problem}`)
+    expect(lines(out)).toContain('ci-policy package: FAILED (1 problems)')
+    expect(status).toBe(1)
+  })
+
+  it("rejects the app's own code outside the archive", () => {
+    const main = { 'index.js': new Unpacked(1000) }
+    const { status, out } = checkAsar({ ...ALLOWED, out: { main, renderer: { 'a.js': 1 } } })
+
+    expect(lines(out)).toContain('FAIL outside the archive: out/main/index.js')
+    expect(status).toBe(1)
+  })
+
+  it('fails an archive without renderer files', () => {
+    const { status, out } = checkAsar({ ...ALLOWED, out: { main: { 'index.js': 1000 } } })
+
+    expect(lines(out)).toContain('renderer files 0')
+    expect(lines(out)).toContain('FAIL no file under out/renderer/')
     expect(status).toBe(1)
   })
 })

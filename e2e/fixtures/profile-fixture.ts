@@ -1,7 +1,8 @@
 // The only holder of the saved-profile fixture: the localStorage folder a build of the 1.9.0 tag
 // left on disk, and what each of its entries holds. Imports no test library, so the unit suite
 // reads the same fixture the flows do.
-import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { cpSync, mkdtempSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 /**
@@ -9,6 +10,17 @@ A `--user-data-dir` as the 1.9.0 build left it, holding its localStorage and not
 it before a launch
 */
 export const V190_PROFILE_DIR = path.join(process.cwd(), 'e2e/fixtures/profiles/v1.9.0')
+
+/**
+Copies the profile to a new folder below `root`, for one app to run on
+*/
+export function copyV190Profile(root: string): string {
+  const copy = mkdtempSync(path.join(root, 'profile-v190-'))
+  cpSync(path.join(V190_PROFILE_DIR, 'Local Storage'), path.join(copy, 'Local Storage'), {
+    recursive: true
+  })
+  return copy
+}
 
 /**
 A key the profile's table still holds and its log deletes: a reader that skips the log finds it
@@ -21,6 +33,13 @@ An entry's value as its UTF-16 code units: how many, and their SHA-256 in little
 export interface ExpectedValue {
   length: number
   sha256: string
+}
+
+export function describeValue(value: string): ExpectedValue {
+  return {
+    length: value.length,
+    sha256: createHash('sha256').update(Buffer.from(value, 'utf16le')).digest('hex')
+  }
 }
 
 function toExpectedValue(key: string, value: unknown): ExpectedValue {

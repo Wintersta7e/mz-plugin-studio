@@ -58,6 +58,7 @@
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
+    "classic-level": "3.0.0",
     "electron-log": "^5.4.4"
   },
   "devDependencies": {

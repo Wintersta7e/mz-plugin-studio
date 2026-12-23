@@ -56,6 +56,7 @@ const PROGRAM_OVERLAPS: { glob: string; programs: string[] }[] = [
   { glob: 'src/main/services/syntax-check.ts', programs: ['node', 'test', 'e2e'] },
   { glob: 'src/main/window-size.ts', programs: ['node', 'test', 'e2e'] },
   { glob: 'src/main/services/plugin-parser.ts', programs: ['node', 'test', 'e2e'] },
+  { glob: 'src/main/{app-protocol,storage-reader}.ts', programs: ['node', 'test', 'e2e'] },
   { glob: 'src/main/**', programs: ['node', 'test'] },
   { glob: 'src/shared/annotation-blocks.ts', programs: ['node', 'web', 'test', 'e2e'] },
   { glob: 'src/shared/ipc-types.ts', programs: ['node', 'web', 'test', 'e2e'] },
@@ -64,6 +65,7 @@ const PROGRAM_OVERLAPS: { glob: string; programs: string[] }[] = [
     glob: 'src/shared/{compact-param,file-name,override-extractor}.ts',
     programs: ['node', 'web', 'test', 'e2e']
   },
+  { glob: 'src/shared/app-origin.ts', programs: ['node', 'web', 'test', 'e2e'] },
   { glob: 'src/shared/**', programs: ['node', 'web', 'test'] },
   { glob: 'src/preload/**', programs: ['node', 'test'] },
   { glob: 'src/renderer/src/stores/{persist,toast-store}.ts', programs: ['web', 'test', 'e2e'] },
