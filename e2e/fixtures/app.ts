@@ -608,6 +608,22 @@ export async function previewShows(page: Page, ...names: string[]): Promise<void
 }
 
 /**
+Resolves once every animation that ends has ended: a fading element scanned mid-fade shows a
+contrast, and a zooming one measured mid-zoom a size, it never has at rest
+*/
+export async function animationsSettled(page: Page): Promise<void> {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          animation.playState !== 'running' ||
+          animation.effect?.getComputedTiming().iterations === Infinity
+      )
+  )
+}
+
+/**
 Vouches for a test's own text, in the page
 */
 export interface TestTrust {

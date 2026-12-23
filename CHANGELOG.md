@@ -42,6 +42,7 @@
 - The analysis view and the status bar name every plugin file the scan could not read and why, and a scan that fails says so, instead of reporting no conflicts for files that were never read.
 - The Plugin Browser says when the project's plugins folder cannot be read, instead of showing an empty list.
 - Starting the app while it is already open brings the open window to the front. Before, a second copy started beside the first, and each could overwrite the app state the other had saved.
+- The template dialog's category list scrolls. Before, on a smaller window the last categories could not be reached with the mouse, and moving the keyboard onto one pushed the dialog's search box and panes out of view.
 
 ### Security
 

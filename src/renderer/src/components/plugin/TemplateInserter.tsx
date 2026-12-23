@@ -339,7 +339,7 @@ function CategorySidebar({ viewMode, category, counts, onView, onCategory }: Cat
     []
   )
   return (
-    <div className="w-52 shrink-0 border-r border-border bg-card/50">
+    <div className="w-52 shrink-0 overflow-y-auto border-r border-border bg-card/50">
       <div className="p-3 pb-2">
         <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
           Categories

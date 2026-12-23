@@ -3,7 +3,14 @@
 // elements it names, so one run lists them all.
 import { AxeBuilder } from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, loadFixtureProject, newPlugin, previewShows, test } from '../fixtures/app'
+import {
+  animationsSettled,
+  expect,
+  loadFixtureProject,
+  newPlugin,
+  previewShows,
+  test
+} from '../fixtures/app'
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 
@@ -33,22 +40,6 @@ function contrastOf(checks: CheckResult[]): string {
     }
   }
   return ''
-}
-
-/**
-Resolves once every animation that ends has ended: a fading element scanned mid-fade shows a
-contrast it never has at rest
-*/
-async function animationsSettled(page: Page): Promise<void> {
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every(
-        (animation) =>
-          animation.playState !== 'running' ||
-          animation.effect?.getComputedTiming().iterations === Infinity
-      )
-  )
 }
 
 /**
