@@ -499,10 +499,10 @@ function TemplateCard({
           onToggleFavorite(template.id)
         }}
         className={cn(
-          'absolute top-2 right-2 p-1 rounded-md transition-colors',
+          'absolute top-2 right-2 p-1 rounded-md transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
           isFavorite
             ? 'text-amber-400 hover:text-amber-500'
-            : 'text-muted-foreground/30 hover:text-muted-foreground opacity-0 group-hover:opacity-100'
+            : 'text-muted-foreground/30 hover:text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:text-muted-foreground focus-visible:opacity-100'
         )}
         aria-label={
           isFavorite

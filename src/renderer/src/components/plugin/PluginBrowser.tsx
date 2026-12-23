@@ -404,7 +404,7 @@ function PluginRowItem({
   return (
     <li
       className={cn(
-        'group flex items-center text-sm transition-colors',
+        'group relative flex items-center text-sm transition-colors',
         'hover:bg-muted/70 has-focus-visible:bg-muted/70',
         row.isActive && 'bg-primary/15 text-foreground',
         !row.isActive && isOpen && 'text-foreground',
@@ -433,7 +433,7 @@ function PluginRowItem({
         <RowStatus row={row} />
       </button>
 
-      {/* Close-if-open button — only visible on hover for open plugins */}
+      {/* Close-if-open button: takes its place in the row on hover and on keyboard focus only */}
       {row.openId !== null && <CloseRowButton openId={row.openId} name={row.name} />}
     </li>
   )
@@ -447,7 +447,7 @@ function CloseRowButton({ openId, name }: Readonly<{ openId: string; name: strin
         event.stopPropagation()
         void closeRow(openId, name)
       }}
-      className="mr-3 hidden h-4 w-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive hover:text-destructive-foreground group-hover:flex"
+      className="absolute right-0 mr-3 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive hover:text-destructive-foreground opacity-0 group-hover:static group-hover:opacity-100 focus-visible:static focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       aria-label={`Close ${name}`}
     >
       <X className="h-3 w-3" />

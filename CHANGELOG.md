@@ -45,6 +45,7 @@
 - Starting the app while it is already open brings the open window to the front. Before, a second copy started beside the first, and each could overwrite the app state the other had saved.
 - The template dialog's category list scrolls. Before, on a smaller window the last categories could not be reached with the mouse, and moving the keyboard onto one pushed the dialog's search box and panes out of view.
 - The code preview's header keeps its title and each error and warning count on one line at any preview width; when the row is too narrow, the preview buttons move below the title. Before, at the default width the title broke over two lines, and in a narrower preview some buttons were cut off.
+- The Close button of an open plugin's tab, in the sidebar and in the Plugin Browser, the star that adds a template to the favorites and the Copy ID button of the project data browser can be reached and used with the keyboard, and show while they have the focus. Before, they showed only under the mouse, so Tab passed the Close and Copy ID buttons by and stopped on a star nobody could see.
 
 ### Security
 

@@ -1,6 +1,6 @@
 // The template dialog: what it does with field text the template's own checks would refuse.
 import { describe, it, expect, beforeEach, onTestFinished, vi, type Mock } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { TemplateInserter } from '../../src/renderer/src/components/plugin/TemplateInserter'
 import {
@@ -102,6 +102,27 @@ describe('template dialog', () => {
       screen.getByRole('button', { name: 'Remove Custom Actor Property from favorites' })
     ).toBeInTheDocument()
     expect(screen.queryByLabelText(/Property Name/)).not.toBeInTheDocument()
+  })
+
+  it('the favourite star shows when focused by keyboard', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    searchPropertyTemplate(vi.fn<(code: string) => void>())
+    act(() => {
+      first(screen.getAllByTestId('template-card')).focus()
+    })
+    await user.tab()
+    const star = screen.getByRole('button', { name: 'Add Custom Actor Property to favorites' })
+
+    expect(star).toHaveFocus()
+    expect(star).toHaveClass('focus-visible:opacity-100', 'focus-visible:ring-2')
+
+    await user.keyboard('{Enter}')
+
+    expect(
+      screen.getByRole('button', { name: 'Remove Custom Actor Property from favorites' })
+    ).toHaveFocus()
   })
 
   it('inserts and copies a property name that passes the checks', async () => {

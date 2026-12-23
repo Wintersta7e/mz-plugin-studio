@@ -210,6 +210,33 @@ describe('plugin browser: open tabs', () => {
     expect(usePluginStore.getState().openPlugins.map((p) => p.id)).toStrictEqual([id])
   })
 
+  it("tab reaches an open row's Close button, shown while focused, and Enter closes through the prompt", async () => {
+    expect.hasAssertions()
+
+    await listAlphaAndBeta()
+    const user = userEvent.setup()
+    renderBrowser()
+    await user.click(await screen.findByRole('button', { name: 'Alpha' }))
+    const close = await screen.findByRole('button', { name: 'Close Alpha' })
+    act(() => {
+      usePluginStore.getState().updateMeta({ description: 'Edited' })
+    })
+    // The click left the focus on the row's open button
+    await user.tab()
+
+    expect(close).toHaveFocus()
+    expect(close).toHaveClass('flex', 'focus-visible:opacity-100', 'focus-visible:ring-2')
+
+    const message = vi.mocked(globalThis.api.dialog.message)
+    message.mockResolvedValueOnce(1)
+    await user.keyboard('{Enter}')
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Close Alpha' })).not.toBeInTheDocument()
+    })
+
+    expect(message).toHaveBeenCalledTimes(1)
+  })
+
   it('marks an open plugin with unsaved changes', async () => {
     expect.hasAssertions()
 

@@ -223,18 +223,19 @@ function DataList({ items, emptyMessage }: Readonly<DataListProps>) {
       {filteredItems.map((item) => (
         <div
           key={item.id}
-          className="group flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-muted/50"
+          className="group relative flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-muted/50"
         >
           <span className="w-10 text-right font-mono text-xs text-muted-foreground">
             {item.id}:
           </span>
           <span className="flex-1 truncate">{item.name}</span>
+          {/* Takes its place in the row on hover and on keyboard focus only */}
           <button
             type="button"
             onClick={() => {
               handleCopy(item.id)
             }}
-            className="hidden h-5 w-5 items-center justify-center rounded text-muted-foreground hover:text-foreground group-hover:flex"
+            className="absolute right-2 flex h-5 w-5 items-center justify-center rounded text-muted-foreground opacity-0 hover:text-foreground group-hover:static group-hover:opacity-100 focus-visible:static focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`Copy ID ${String(item.id)}`}
             title="Copy ID"
           >

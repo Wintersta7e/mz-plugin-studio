@@ -1,14 +1,18 @@
 // The app's main views scanned for WCAG 2.1 A and AA violations: the start view, a plugin's
 // parameters, the command builder and the settings dialog. Every violation is printed with the
-// elements it names, so one run lists them all.
+// elements it names, so one run lists them all. The buttons that show on hover are also walked to
+// with the Tab key: only a real page leaves an element that is not shown out of the tab order.
 import { AxeBuilder } from '@axe-core/playwright'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import {
   animationsSettled,
+  dialogCalls,
   expect,
   loadFixtureProject,
   newPlugin,
+  openFromBrowser,
   previewShows,
+  queueDialog,
   test
 } from '../fixtures/app'
 
@@ -97,4 +101,72 @@ test('the main views have no accessibility violations', async ({ twin }) => {
 
   expect(results).toHaveLength(4)
   expect(violations).toEqual([])
+})
+
+// The button that shows on hover follows the one it belongs to
+const NEXT_BUTTON = 'xpath=following-sibling::button'
+
+/**
+Presses Tab once with the focus on `from` and the mouse away; `to`, faded out until then, must
+then hold the focus and be drawn, with a focus ring
+*/
+async function tabReaches(page: Page, from: Locator, to: Locator): Promise<void> {
+  await page.mouse.move(0, 0)
+  await expect(to).toHaveCSS('opacity', '0')
+  await from.focus()
+  await page.keyboard.press('Tab')
+  await expect(to).toBeFocused()
+  await animationsSettled(page)
+  const { opacity, boxShadow, width } = await to.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      opacity: style.opacity,
+      boxShadow: style.boxShadow,
+      width: element.getBoundingClientRect().width
+    }
+  })
+  expect(opacity).toBe('1')
+  expect(boxShadow, 'the focus ring').toMatch(/ 0px 0px 0px 2px/)
+  expect(width).toBeGreaterThan(0)
+}
+
+test('Tab reaches the buttons that show on hover', async ({ twin }) => {
+  const { app, page } = twin
+  await loadFixtureProject(app, page, 'Fixture Game')
+  await openFromBrowser(page, 'Fixture_Bom.js')
+  await page.getByTestId('meta-description').fill('Not saved yet')
+
+  const tab = page.getByTestId('plugin-tab')
+  const closeTab = tab.locator(NEXT_BUTTON)
+  // A tab picked with the mouse keeps the focus, and its Close button must not cover its mark
+  await tab.click()
+  await expect(tab).toBeFocused()
+  await tabReaches(page, tab, closeTab)
+  await queueDialog(app, 'showMessageBox', 'cancel')
+  await page.keyboard.press('Enter')
+  // The project's folder, then the question about the unsaved tab
+  await expect
+    .poll(async () => {
+      const calls = await dialogCalls(app)
+      return calls.map(({ method }) => method)
+    })
+    .toEqual(['showOpenDialog', 'showMessageBox'])
+  await expect(tab).toHaveCount(1)
+
+  const row = page.getByTestId('plugin-browser-row').and(page.locator('[aria-current="page"]'))
+  await tabReaches(page, row, row.locator(NEXT_BUTTON))
+
+  await page.getByTestId('project-data-toggle').click()
+  const data = page.getByTestId('project-data-panel')
+  // The panel's Close button, the title of the one section it opens with, then that section's
+  // first Copy ID button
+  const buttons = data.getByRole('button')
+  await tabReaches(page, buttons.nth(1), buttons.nth(2))
+
+  // A plugin read from a file keeps its own code, so it takes no template
+  await newPlugin(page)
+  await page.getByTestId('editor-tab-code').click()
+  await page.getByTestId('template-inserter-open').click()
+  const card = page.getByTestId('template-card').first()
+  await tabReaches(page, card, card.locator(NEXT_BUTTON))
 })

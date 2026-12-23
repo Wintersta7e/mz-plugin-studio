@@ -103,7 +103,7 @@ function PanelToggle({
   )
 }
 
-// One open plugin's tab, with its close button shown on hover
+// One open plugin's tab, with its close button shown on hover and on keyboard focus
 function PluginTab({
   plugin,
   isActive,
@@ -142,12 +142,12 @@ function PluginTab({
               </>
             )}
           </Button>
-          {/* Close button (visible on hover) */}
+          {/* Faded out, not taken out: Tab passes by a button that is not in the page */}
           <button
             type="button"
             onClick={onClose}
             aria-label={`Close ${plugin.meta.name || 'Untitled'}`}
-            className="absolute -top-1 -right-1 hidden h-4 w-4 items-center justify-center rounded-full bg-destructive text-destructive-foreground group-hover:flex"
+            className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-destructive-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="h-3 w-3" />
           </button>

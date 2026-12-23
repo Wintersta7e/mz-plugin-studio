@@ -94,6 +94,28 @@ describe('project data browser', () => {
     await expect(navigator.clipboard.readText()).resolves.toBe('3')
   })
 
+  it('tab reaches each Copy ID button, shown while focused, and Enter copies the ID', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    openProject()
+    render(<ProjectBrowser onClose={vi.fn<() => void>()} />)
+    act(() => {
+      screen.getByRole('button', { name: /^Switches/ }).focus()
+    })
+    for (const id of ['1', '3']) {
+      await user.tab()
+      const copy = screen.getByRole('button', { name: `Copy ID ${id}` })
+
+      expect(copy).toHaveFocus()
+      expect(copy).toHaveClass('flex', 'focus-visible:opacity-100', 'focus-visible:ring-2')
+
+      await user.keyboard('{Enter}')
+
+      await expect(navigator.clipboard.readText()).resolves.toBe(id)
+    }
+  })
+
   it('the close button closes it', async () => {
     expect.hasAssertions()
 

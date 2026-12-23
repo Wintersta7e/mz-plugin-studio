@@ -164,3 +164,53 @@ describe('sidebar', () => {
     for (const callback of Object.values(callbacks)) expect(callback).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('sidebar tabs by keyboard', () => {
+  beforeEach(() => {
+    resetStores()
+    vi.stubGlobal('api', createFakeApi())
+    vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
+  })
+
+  afterEach(() => {
+    unstubGlobals()
+  })
+
+  it("tab reaches each tab's Close button, shown while focused, and Enter closes through the prompt", async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    openTab('Alpha')
+    openTab('Beta')
+    act(() => {
+      usePluginStore.getState().updateMeta({ description: 'Edited' })
+    })
+    showSidebar()
+    const message = vi.mocked(globalThis.api.dialog.message)
+    act(() => {
+      screen.getByRole('button', { name: 'New Plugin' }).focus()
+    })
+    for (const name of ['Close Alpha', 'Close Beta']) {
+      // The tab's own button comes first
+      await user.tab()
+      await user.tab()
+      const close = screen.getByRole('button', { name })
+
+      expect(close).toHaveFocus()
+      expect(close).toHaveClass('flex', 'focus-visible:opacity-100', 'focus-visible:ring-2')
+    }
+    message.mockResolvedValueOnce(0)
+    await user.keyboard('{Enter}')
+    await waitFor(() => {
+      expect(message).toHaveBeenCalledTimes(1)
+    })
+
+    expect(screen.getByRole('button', { name: 'Close Beta' })).toBeInTheDocument()
+
+    message.mockResolvedValueOnce(1)
+    await user.keyboard('{Enter}')
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Close Beta' })).not.toBeInTheDocument()
+    })
+  })
+})
