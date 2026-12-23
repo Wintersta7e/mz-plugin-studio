@@ -42,7 +42,16 @@ example, this is what it generates for a plugin with a single number parameter:
 (() => {
     'use strict';
 
-    const PLUGIN_NAME = 'QuestJournal';
+    const PLUGIN_NAME = ((fallback) => {
+        // The name of this file, so that renaming the file breaks nothing
+        try {
+            const [url] = document.currentScript.src.split('#')[0].split('?');
+            const file = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1));
+            return file.length > 3 && file.endsWith('.js') ? file.slice(0, -3) : fallback;
+        } catch (e) {
+            return fallback;
+        }
+    })('QuestJournal');
 
     // Parse plugin parameters
     const params = PluginManager.parameters(PLUGIN_NAME);
@@ -53,6 +62,9 @@ example, this is what it generates for a plugin with a single number parameter:
 
 })();
 ```
+
+The `PLUGIN_NAME` lines read the name of the plugin's file, because RPG Maker MZ stores the settings under that
+name.
 
 ## How it works
 
