@@ -62,6 +62,7 @@ Tabs for different aspects of your plugin:
 - **Diff** button - Compare generated output against saved file
 - **Copy** and **Export** buttons
 - **Export dropdown** (chevron) - Export as README.md, .d.ts, or plugins.json entry
+- **Divider** - Drag the bar between the editor and the preview to resize it, or double-click it to go back to the default width. From the keyboard, press **Tab** until the bar is highlighted: **Left** and **Right** move it in small steps, **Home** makes the preview as wide as it can be and **End** as narrow
 
 ---
 

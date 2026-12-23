@@ -104,12 +104,14 @@ const UI_PERSIST = definePersist<UIState, Pick<UIState, PersistedField>>({
 // The narrowest and widest the code preview can be made, by drag or keyboard
 export const PREVIEW_WIDTH_MIN = 300
 export const PREVIEW_WIDTH_MAX = 1200
+// The width a fresh install shows, and a double-click on the divider brings back
+export const PREVIEW_WIDTH_DEFAULT = 500
 
 export const useUIStore = create<UIState>()(
   persist(
     (set) => ({
       sidebarWidth: 280,
-      previewWidth: 500,
+      previewWidth: PREVIEW_WIDTH_DEFAULT,
       activeTab: 'meta',
       selectedParameterId: null,
       selectedCommandId: null,

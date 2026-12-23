@@ -40,7 +40,7 @@ import { createEmptyPlugin, type PluginDefinition } from './types/plugin'
 import type { MZProject } from './types/mz'
 import { saveAllPlugins, savePlugin } from './lib/save-plugin'
 import { NOTICE_MS } from './stores/toast-store'
-import { PREVIEW_WIDTH_MAX, PREVIEW_WIDTH_MIN } from './stores/ui-store'
+import { PREVIEW_WIDTH_DEFAULT, PREVIEW_WIDTH_MAX, PREVIEW_WIDTH_MIN } from './stores/ui-store'
 import { offerReloadFromProject } from './lib/raw-mode'
 import { FolderOpen, FilePlus } from 'lucide-react'
 import { motion, AnimatePresence, MotionConfig, stagger } from 'framer-motion'
@@ -100,9 +100,11 @@ interface PreviewResize {
   previewWidth: number
   startResize: (event: React.MouseEvent) => void
   resizeByKey: (event: React.KeyboardEvent) => void
+  resetWidth: () => void
 }
 
-// Resizes the code preview by dragging the divider or by the arrow keys on it
+// Resizes the code preview by dragging the divider or by the arrow keys, Home and End on it; a
+// double-click on it resets the width
 function usePreviewResize(): PreviewResize {
   const previewWidth = useUIStore((s) => s.previewWidth)
   const setPreviewWidth = useUIStore((s) => s.setPreviewWidth)
@@ -145,13 +147,35 @@ function usePreviewResize(): PreviewResize {
 
   // The preview sits right of the divider, so moving the divider left widens it
   const resizeByKey = (event: React.KeyboardEvent) => {
-    if (event.key === 'ArrowLeft') setPreviewWidth(previewWidth + PREVIEW_RESIZE_STEP)
-    else if (event.key === 'ArrowRight') setPreviewWidth(previewWidth - PREVIEW_RESIZE_STEP)
-    else return
+    switch (event.key) {
+      case 'ArrowLeft': {
+        setPreviewWidth(previewWidth + PREVIEW_RESIZE_STEP)
+        break
+      }
+      case 'ArrowRight': {
+        setPreviewWidth(previewWidth - PREVIEW_RESIZE_STEP)
+        break
+      }
+      case 'Home': {
+        setPreviewWidth(PREVIEW_WIDTH_MAX)
+        break
+      }
+      case 'End': {
+        setPreviewWidth(PREVIEW_WIDTH_MIN)
+        break
+      }
+      default: {
+        return
+      }
+    }
     event.preventDefault()
   }
 
-  return { previewWidth, startResize, resizeByKey }
+  const resetWidth = () => {
+    setPreviewWidth(PREVIEW_WIDTH_DEFAULT)
+  }
+
+  return { previewWidth, startResize, resizeByKey, resetWidth }
 }
 
 // Holding back the unload while any tab is unsaved makes main ask before the window closes,
@@ -699,7 +723,7 @@ function EditorTabs(): ReactElement {
 
 // The resize handle and the code preview
 function PreviewPanel({ resize }: { readonly resize: PreviewResize }): ReactElement {
-  const { previewWidth, startResize, resizeByKey } = resize
+  const { previewWidth, startResize, resizeByKey, resetWidth } = resize
 
   return (
     <>
@@ -717,6 +741,7 @@ function PreviewPanel({ resize }: { readonly resize: PreviewResize }): ReactElem
         className="w-1.5 cursor-col-resize bg-border hover:bg-primary/50 focus-visible:bg-primary focus-visible:outline-none active:bg-primary"
         onMouseDown={startResize}
         onKeyDown={resizeByKey}
+        onDoubleClick={resetWidth}
       />
 
       {/* Code preview */}

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- A double-click on the divider between the editor and the code preview brings back the preview's default width. With the divider focused, Home makes the preview as wide as it can be and End as narrow.
+
 ### Changed
 
 - Saved app state (open plugins, settings, layout) is written shortly after your edits pause instead of on every change, so typing in large plugins stays fast. A crash of the app can lose up to the last 2 seconds of edits; files on disk are never affected.
