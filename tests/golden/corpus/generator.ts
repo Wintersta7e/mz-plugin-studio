@@ -503,21 +503,26 @@ function saveSections(definition: PluginDefinition): [string, string][] {
       `${String(choice)}: imported ${String(isRawMode(definition, choice))}, ` +
       `created ${String(isRawMode({}, choice))}`
   )
-  // Regenerated code quotes the plugin's name, so the check goes on to the file name
-  const code = generatePlugin(definition)
-  const mismatches = [`${LOADED_NAME}.js`, `${LOADED_NAME.toLowerCase()}.js`, 'Other.js'].map(
-    (file) => {
-      const mismatch = fileNameMismatch(definition, `js/plugins/${file}`, code)
-      return `${file}: ${JSON.stringify(mismatch)}`
-    }
-  )
+  const mismatches = (code: string): string =>
+    [`${LOADED_NAME}.js`, `${LOADED_NAME.toLowerCase()}.js`, 'Other.js']
+      .map((file) => {
+        const mismatch = fileNameMismatch(definition, `js/plugins/${file}`, code)
+        return `${file}: ${JSON.stringify(mismatch)}`
+      })
+      .join('\n')
+  // The plugin's own code quotes its name, so the check goes on to the file name
+  const quoting = `PluginManager.registerCommand('${LOADED_NAME}', 'Go', () => {})`
   return [
     ...outputs.map(([title, output]): [string, string] => [
       `generatePluginOutput raw, ${title}`,
       output.ok ? output.code : `refused ${output.refusal}: ${output.message}`
     ]),
     ['isRawMode', choices.join('\n')],
-    ['fileNameMismatch', mismatches.join('\n')]
+    ['fileNameMismatch', mismatches(generatePlugin(definition))],
+    [
+      'fileNameMismatch, own code quoting the name',
+      mismatches(generatePlugin({ ...definition, customCode: quoting }))
+    ]
   ]
 }
 
