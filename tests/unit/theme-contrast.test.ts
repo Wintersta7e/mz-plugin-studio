@@ -1,9 +1,17 @@
 // Text colours that were raised to the 4.5:1 contrast normal text needs: the primary-coloured
-// text on a primary tint in both app themes, and the dark code editor's comments
+// text on a primary tint in both app themes, and the dark code editor's colours for code
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import type { editor } from 'monaco-editor'
+import { vs_dark as builtInDark } from 'monaco-editor/editor/standalone/common/themes'
+import { language } from 'monaco-editor/languages/definitions/javascript/javascript'
+import { describe, expect, it, vi } from 'vitest'
 import { darkEditorTheme } from '../../src/renderer/src/lib/editor-theme'
+
+// The highlighting definition reads one enum of the whole editor, which needs a page to load
+vi.mock<{ languages: unknown }>(import('monaco-editor/editor/editor.api'), () => ({
+  languages: { IndentAction: { None: 0, IndentOutdent: 2 } }
+}))
 
 type Rgb = [number, number, number]
 
@@ -70,6 +78,49 @@ function over(top: Rgb, alpha: number, bottom: Rgb): Rgb {
   return [blend(0), blend(1), blend(2)]
 }
 
+/**
+The token names one action of the highlighting definition gives: a name, an object holding one or
+one per case, or a list of actions
+*/
+function actionTokens(action: unknown): string[] {
+  const names: string[] = []
+  const rest: unknown[] = [action]
+  while (rest.length > 0) {
+    const part = rest.pop()
+    if (typeof part === 'string') names.push(part)
+    else if (typeof part === 'object' && part !== null) {
+      const inner: unknown[] = 'token' in part ? [part.token] : Object.values(part)
+      rest.push(...inner)
+    }
+  }
+  return names
+}
+
+/**
+Every token name JavaScript's highlighting can give a piece of code
+*/
+function javascriptTokens(): string[] {
+  const actions: unknown[] = Object.values(language.tokenizer)
+    .flat()
+    .map((rule) => (Array.isArray(rule) ? rule[1] : rule.action))
+  return [...new Set(actionTokens([language.defaultToken, ...actions]))]
+}
+
+/**
+The colour the dark theme shows a token in: its last rule for the token's name, or for the nearest
+shorter name (`regexp.escape` falls back to `regexp`, and every name to the unnamed rule)
+*/
+function darkTokenColour(token: string): string {
+  const rules: editor.ITokenThemeRule[] = [...builtInDark.rules, ...darkEditorTheme.rules]
+  const parts = token.split('.')
+  const names = [...parts.map((_part, index) => parts.slice(0, parts.length - index).join('.')), '']
+  for (const name of names) {
+    const own = rules.findLast((rule) => rule.token === name && rule.foreground !== undefined)
+    if (own?.foreground !== undefined) return own.foreground
+  }
+  throw new Error('The dark theme has no colour for unnamed tokens')
+}
+
 describe('theme contrast', () => {
   it('keeps primary text on a primary tint over a card at 4.5:1 in both themes', () => {
     const css = readFileSync(STYLESHEET, 'utf8')
@@ -90,6 +141,35 @@ describe('theme contrast', () => {
     const comment = darkEditorTheme.rules.find(({ token }) => token === 'comment')?.foreground ?? ''
     const ratio = contrast(hexToRgb(comment), hexToRgb(DARK_EDITOR_BACKGROUND))
     process.stdout.write(`theme contrast: dark editor comment ${ratio.toFixed(2)}\n`)
+
+    expect(ratio).toBeGreaterThanOrEqual(NORMAL_TEXT)
+  })
+
+  it('keeps every colour the dark code editor gives JavaScript at 4.5:1', () => {
+    const background = hexToRgb(DARK_EDITOR_BACKGROUND)
+    const ratios = javascriptTokens().map((token): [string, number] => [
+      token,
+      contrast(hexToRgb(darkTokenColour(token)), background)
+    ])
+    const low = ratios.filter(([, ratio]) => ratio < NORMAL_TEXT)
+    process.stdout.write(
+      `theme contrast: dark editor token names ${String(ratios.length)}, too dim ${String(low.length)}\n`
+    )
+
+    expect(low).toStrictEqual([])
+    // Names of every kind were read, not only the ones a rule spells directly
+    expect(ratios.map(([token]) => token)).toStrictEqual(
+      expect.arrayContaining(['comment', 'keyword', 'number.hex', 'regexp.escape', 'string', ''])
+    )
+  })
+
+  it('keeps a bracket without a partner in the dark code editor at 4.5:1', () => {
+    const colour = darkEditorTheme.colors['editorBracketHighlight.unexpectedBracket.foreground']
+    const ratio = contrast(
+      hexToRgb((colour ?? '').replace('#', '')),
+      hexToRgb(DARK_EDITOR_BACKGROUND)
+    )
+    process.stdout.write(`theme contrast: dark editor bracket alone ${ratio.toFixed(2)}\n`)
 
     expect(ratio).toBeGreaterThanOrEqual(NORMAL_TEXT)
   })

@@ -63,6 +63,7 @@
 - Ctrl+W closes the plugin on screen, asking first when it has unsaved changes, and closes nothing while a dialog is open. Before, it closed the whole window. Ctrl+M no longer minimizes the window, F11 no longer fills the screen and, on Linux, Ctrl+Q no longer quits the app: these keys came from a menu the app never showed.
 - Closing a plugin with a key, on its Close button or with Ctrl+W, moves the focus to a neighbouring tab, or to the welcome view when no plugin is left. Before, the focus was lost and the next Tab started again from the top of the window. The question about unsaved changes now names the plugin in the sidebar too, as it did in the Plugin Browser.
 - A generated plugin whose file you rename keeps its parameters and commands: its code reads the plugin's name from its file. Before, the name was written into the code, so under another file name the game ignored every parameter you had set and every new call of its commands. The same holds for code raw mode adds to an opened plugin that does not name itself. Events made before the rename still call the old name, so choose the command again in them. The question before a save under another file name now comes only when your own code names the plugin in quotes, as an inserted command template does.
+- Regular expressions, and a bracket without a partner, are easier to read in the dark code editor: both colours are lighter, so they stand out from the background as clearly as other small text.
 
 ### Security
 
