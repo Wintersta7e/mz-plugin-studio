@@ -1121,10 +1121,16 @@ async function attachLogs(testInfo: TestInfo, logs: readonly string[]): Promise<
   }
 }
 
-export const test = base.extend<{ twin: LaunchedApp; release: LaunchedRelease }>({
+export const test = base.extend<{
+  twinArgs: string[]
+  twin: LaunchedApp
+  release: LaunchedRelease
+}>({
+  // Arguments a project of the config adds to the fixed ones
+  twinArgs: [[], { option: true }],
   // Depends on the trace option so the config decides which traces are kept
-  twin: async ({ trace }, provide, testInfo) => {
-    const twin = await launchTwin()
+  twin: async ({ trace, twinArgs }, provide, testInfo) => {
+    const twin = await launchTwin({ args: twinArgs })
     await stubDialogs(twin.app)
     await provide(twin)
     const mode = typeof trace === 'string' ? trace : trace.mode

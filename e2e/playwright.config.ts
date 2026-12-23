@@ -29,7 +29,12 @@ if (!isMzRuntime && isSelects('mz-runtime')) {
   )
 }
 
-export default defineConfig({
+// Chromium repaints only the changed part of a tile, and the colour fringe of its text reaches a
+// pixel past the part it counts as changed: what an earlier text left there, or a later one lacks,
+// depends on the order of the paints. Whole tiles depend on the page alone.
+const WHOLE_TILES = '--disable-partial-raster'
+
+export default defineConfig<{ twinArgs: string[] }>({
   // Resolved against this file's directory: '.' is e2e/
   testDir: '.',
   testMatch: '**/*.e2e.ts',
@@ -46,7 +51,15 @@ export default defineConfig({
   projects: [
     { name: 'flows', testMatch: 'flows/**/*.e2e.ts' },
     { name: 'release-smoke', testMatch: 'release-smoke.e2e.ts' },
-    ...(isVisual ? [{ name: 'visual', testMatch: 'visual/**/*.e2e.ts' }] : []),
+    ...(isVisual
+      ? [
+          {
+            name: 'visual',
+            testMatch: 'visual/**/*.e2e.ts',
+            use: { twinArgs: [WHOLE_TILES] }
+          }
+        ]
+      : []),
     // The NW.js level is left out, not skipped, where MZ_NWJS_EXE names no engine
     ...(isMzRuntime
       ? [
