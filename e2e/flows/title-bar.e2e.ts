@@ -181,3 +181,22 @@ test('F10 leads from the code editor to a menu item that runs its command', asyn
   await expect(page.locator('[role=menu]')).toHaveCount(0)
   await expect(menuTrigger(page, 'Navigation')).toBeFocused()
 })
+
+test('a dialog gives the focus back to the menu or the button that opened it', async ({ twin }) => {
+  const { page } = twin
+  const dialog = page.getByRole('dialog')
+  const settings = page.getByTestId('settings-open')
+
+  await menuTrigger(page, 'Help').click()
+  await page.locator('[role=menu] [role=menuitem]').first().click()
+  await expect(dialog.locator(':focus')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(menuTrigger(page, 'Help')).toBeFocused()
+
+  await settings.click()
+  await expect(dialog.locator(':focus')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(settings).toBeFocused()
+})

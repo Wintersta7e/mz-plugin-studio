@@ -67,6 +67,7 @@
 - Regular expressions, and a bracket without a partner, are easier to read in the dark code editor: both colours are lighter, so they stand out from the background as clearly as other small text.
 - A plugin command you insert from a code template shows up in RPG Maker MZ's event editor: the app adds it, with its arguments, to the **Commands** tab, unless the plugin already has a command of that name. Before, the code registered the command but the plugin's header did not list it, so no event could call it until you added it by hand. The template's **Plugin Name** field now starts with your plugin's name.
 - The editor stays usable in a narrow window. The code preview gets narrower first, and is hidden when it no longer fits beside the editor; close a side panel or make the window wider, and it comes back at the width you chose. The row of editor tabs scrolls when it is wider than the editor, and the divider moves from where you see it. Before, in the smallest window with the Plugin Browser and Project Data open, the preview covered the whole editor and no editor tab could be clicked.
+- Closing Settings, the keyboard shortcuts or a list opened from the status bar gives the focus back to what had it before: the button, the field, or the menu the dialog was opened from. When that is gone, as with the startup message's **Open backups** button, the main view gets it. Before, the focus was lost and the next Tab started again from the top of the window.
 
 ### Security
 

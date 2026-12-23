@@ -903,4 +903,23 @@ describe('startup message: data whose copy was kept', APP_TIMEOUT, () => {
     )
     await expect(button('Export the Settings backup')).resolves.toBeInTheDocument()
   })
+
+  it('closing the settings the message opened puts the focus on the main view', async () => {
+    expect.hasAssertions()
+
+    seed({ [KEY]: DAMAGED_SETTINGS })
+    const { user } = await start()
+
+    await user.click(await button(OPEN))
+    await screen.findByRole('dialog', { name: 'Settings' })
+    // The message went away as its button was pressed, so the button cannot take the focus back
+    await waitFor(() => {
+      expect(screen.queryByText(OPEN)).not.toBeInTheDocument()
+    })
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.getByRole('main')).toHaveFocus()
+    })
+  })
 })
