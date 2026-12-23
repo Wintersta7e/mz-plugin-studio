@@ -82,12 +82,14 @@ test('keeps an edit made just before the window is closed without saving', async
 test('keeps an edit made just before the window is hidden and the app killed', async ({ twin }) => {
   const { app, page } = twin
   await editDescription(page)
+  // The page under test can keep reporting itself visible after the hide, so the test sends the
+  // hidden signal the app answers. It does so before the hide: with a debugger attached, a page can
+  // stop answering while its window is hidden (seen in about 1 of 8 runs), so nothing asks the page
+  // anything between the hide and the kill
+  await flushSavedState(page)
   await app.evaluate(({ BrowserWindow }) => {
     for (const window of BrowserWindow.getAllWindows()) window.hide()
   })
-  // The page under test can keep reporting itself visible after the hide, so the test sends the
-  // hidden signal the app answers
-  await flushSavedState(page)
   await killTree(app.process())
 
   expect(await descriptionAtNextStart(twin)).toBe(DESCRIPTION)
