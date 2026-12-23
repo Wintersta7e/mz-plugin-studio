@@ -24,13 +24,17 @@ vi.mock<{ ipcMain: object }>(import('electron'), () => ({ ipcMain: {} }))
 Every filesystem call under a synthetic network host: on Windows looking one up sends the
 user's credentials. Matched by the host name, as a posix join folds the leading `//`.
 */
-const { NETWORK_HOST, networkCalls, renameFailures } = vi.hoisted(() => ({
+const { NETWORK_HOST, networkCalls, renameFailures, renamedTo } = vi.hoisted(() => ({
   NETWORK_HOST: 'synthetic-host',
   networkCalls: [] as string[],
   /**
   Errors the next renames fail with, one each
   */
-  renameFailures: [] as Error[]
+  renameFailures: [] as Error[],
+  /**
+  Where each finished rename put its file, in order
+  */
+  renamedTo: [] as unknown[]
 }))
 vi.mock(import('node:fs/promises'), async (importOriginal) => {
   const actual: Record<string, unknown> = { ...(await importOriginal()) }
@@ -42,10 +46,13 @@ vi.mock(import('node:fs/promises'), async (importOriginal) => {
         if (typeof args[0] === 'string' && args[0].includes(NETWORK_HOST)) {
           networkCalls.push(`${name} ${args[0]}`)
         }
-        const failure = name === 'rename' ? renameFailures.shift() : undefined
-        return failure === undefined
-          ? Reflect.apply(member, undefined, args)
-          : Promise.reject(failure)
+        if (name !== 'rename') return Reflect.apply(member, undefined, args)
+        const failure = renameFailures.shift()
+        if (failure !== undefined) return Promise.reject(failure)
+        return (async () => {
+          await Reflect.apply(member, undefined, args)
+          renamedTo.push(args[1])
+        })()
       }
     ]
   })
@@ -103,6 +110,18 @@ async function twoProjects(): Promise<{ a: string; b: string }> {
   const b = await copyFixtureProject('Synthetic B')
   temps.push(path.dirname(a), path.dirname(b))
   return { a, b }
+}
+
+/**
+Waits for `count` saves of the dialog folders kept in `userData`: a folder pick and a project load
+answer before theirs ends, and a save still running would fail inside the next test
+*/
+async function dialogFoldersSaved(userData: string, count: number): Promise<void> {
+  const file = path.join(userData, 'dialog-folders.json')
+  await vi.waitFor(() => {
+    const saved = renamedTo.filter((target) => target === file).length
+    if (saved < count) throw new Error(`${String(saved)} of ${String(count)} saves ended`)
+  })
 }
 
 async function removeTemps(): Promise<void> {
@@ -329,6 +348,9 @@ describe('project scope: kept folders', () => {
 
     await expect(second.ipc.invoke('plugin:list', a)).resolves.toContain('Fixture_HandWritten.js')
     await expect(readKept(userData)).resolves.toStrictEqual({ roots: [path.resolve(a)] })
+
+    // The pick in the first session and the load in the second
+    await dialogFoldersSaved(userData, 2)
   })
 
   it('grants nothing from a missing or broken file of granted folders, and never fails on it', async () => {
