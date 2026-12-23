@@ -1,6 +1,7 @@
 // Nothing in the app's stylesheets is dead: every class, keyframes name, theme token and root
 // variable they define is used. Tailwind's own compiler decides which theme tokens are live, as it
 // leaves the unused ones out of its output; css-tree reads the plain CSS it copies as written.
+// Vertical stacks (`space-y-*`) space their children by the top margin alone.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { compile } from '@tailwindcss/node'
@@ -11,6 +12,9 @@ import { sourceFiles } from '../helpers/source-files'
 
 const ROOT = process.cwd()
 const THEME_TOKEN = /^--(?:color|animate|radius)-/
+const STACK_TOKEN = /(?<![\w-])space-y-[^\s"'`)]+/g
+const NUMERIC_STACK = /^space-y-\d+(?:\.\d+)?$/
+const BOTTOM_MARGINS = new Set(['margin', 'margin-block', 'margin-block-end', 'margin-bottom'])
 
 interface SourceText {
   path: string
@@ -189,6 +193,43 @@ function usedBy(compiled: string, usage: Usage): (definition: Definition) => boo
   return ({ kind, name }) => used[kind].has(name)
 }
 
+// The bottom margin the last weightless rule on a stack's children sets; undefined without one
+function lastBottomMargin(compiled: CssNode, token: string): string | undefined {
+  const parents = [`.${ident.encode(token)}>`, '[class*="space-y-"]>']
+  return nodesOf(compiled)
+    .filter((node) => node.type === 'Rule')
+    .filter(({ prelude }) => {
+      const selector = generate(prelude)
+      return parents.some((parent) => selector.startsWith(`:where(${parent}`))
+    })
+    .flatMap(({ block }) => block.children.toArray())
+    .filter((node) => node.type === 'Declaration')
+    .filter(({ property }) => BOTTOM_MARGINS.has(property))
+    .map(({ value }) => generate(value))
+    .at(-1)
+}
+
+/**
+The stack classes in the sources: each has a numeric size, as the stylesheet's utility covers no
+other, and its children end up without a bottom margin, whichever rule the compiler writes last
+*/
+function checkStacks(files: readonly SourceText[], compiled: string): StylesheetReport {
+  const tokens = files.flatMap(({ path: file, text }) =>
+    (text.match(STACK_TOKEN) ?? []).map((token) => ({ file, token }))
+  )
+  const nonNumeric = tokens.filter(({ token }) => !NUMERIC_STACK.test(token))
+  const problems = nonNumeric.map(({ file, token }) => `${file}: ${token} has no numeric size`)
+  if (tokens.length === 0) problems.push('space-y: no token found')
+  const ast = parse(compiled)
+  const names = new Set(tokens.map(({ token }) => token))
+  for (const token of names) {
+    const margin = lastBottomMargin(ast, token)
+    if (margin !== '0') problems.push(`${token}: last bottom margin ${margin ?? 'not set'}`)
+  }
+  const counts = `tokens ${String(tokens.length)}, non-numeric ${String(nonNumeric.length)}`
+  return { summary: [`space-y: ${counts}`], problems }
+}
+
 async function checkStylesheets(input: {
   stylesheets: readonly SourceText[]
   sources: readonly SourceText[]
@@ -198,8 +239,11 @@ async function checkStylesheets(input: {
   const usage = usageOf(input.sources)
   const names = { class: new Set(), keyframes: new Set(), token: new Set(), variable: new Set() }
   const unreferenced: string[] = []
+  const outputs: string[] = []
   for (const stylesheet of input.stylesheets) {
-    const isUsed = usedBy(await compileStylesheet(stylesheet, usage.candidates), usage)
+    const compiled = await compileStylesheet(stylesheet, usage.candidates)
+    outputs.push(compiled)
+    const isUsed = usedBy(compiled, usage)
     for (const definition of definitionsIn(stylesheet.text)) {
       const { kind, name, line } = definition
       names[kind].add(name)
@@ -217,7 +261,11 @@ async function checkStylesheets(input: {
     `variables ${String(names.variable.size)}`,
     `unreferenced ${String(unreferenced.length)}`
   ]
-  return { summary: [`stylesheet: ${counts.join(', ')}`], problems: unreferenced }
+  const stacks = checkStacks(input.sources, outputs.join('\n'))
+  return {
+    summary: [`stylesheet: ${counts.join(', ')}`, ...stacks.summary],
+    problems: [...unreferenced, ...stacks.problems]
+  }
 }
 
 // A field of an installed package's manifest
@@ -255,5 +303,52 @@ describe('stylesheet usage', () => {
       '@tailwindcss/node': manifestField('@tailwindcss/node', 'version'),
       '@tailwindcss/oxide': manifestField('@tailwindcss/oxide', 'version')
     })
+  })
+})
+
+describe('vertical stacks', () => {
+  it('are spaced by one utility and one rule that resets the bottom margin', () => {
+    const nodes = stylesheets.flatMap(({ text }) => nodesOf(parse(text)))
+    const utilities = nodes
+      .filter((node) => node.type === 'Atrule')
+      .filter(({ name }) => name === 'utility')
+      .map(({ prelude }) => prelude && generate(prelude))
+    const rules = nodes
+      .filter((node) => node.type === 'Rule')
+      .map(({ prelude }) => generate(prelude))
+      .filter((selector) => selector.includes('space-y-'))
+
+    expect(utilities).toStrictEqual(['space-y-*'])
+    expect(rules).toStrictEqual([':where([class*="space-y-"]>:not(:last-child))'])
+  })
+
+  it('fail on a size the utility does not cover', async () => {
+    expect.assertions(2)
+
+    const fixture = { path: 'fixture.tsx', text: '<div className="space-y-px" />' }
+    const { summary, problems } = await checkStylesheets({
+      stylesheets,
+      sources: [...sources, fixture]
+    })
+
+    expect(problems).toStrictEqual(['fixture.tsx: space-y-px has no numeric size'])
+    expect(summary.at(-1)).toMatch(/^space-y: tokens \d+, non-numeric 1$/)
+  })
+
+  it('fail when the bottom margin Tailwind sets is the last one', async () => {
+    expect.assertions(1)
+
+    const { problems } = await checkStylesheets({
+      stylesheets: stylesheets.map(({ path: file, text }) => ({
+        path: file,
+        text: text.replaceAll('margin-bottom: 0;', '')
+      })),
+      sources: [{ path: 'fixture.tsx', text: '<div className="space-y-2" />' }]
+    })
+
+    expect(problems).toContain(
+      'space-y-2: last bottom margin ' +
+        'calc(calc(var(--spacing)*2)*calc(1 - var(--tw-space-y-reverse)))'
+    )
   })
 })

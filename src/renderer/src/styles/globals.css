@@ -297,45 +297,23 @@
 }
 
 /*
-  Vertical stacks keep their earlier spacing: the top margin on every following
-  sibling (with the old selector weight) and no bottom margin, so an inline child
-  such as a label still gets its gap and a child's own mb-* utility still wins.
+  Vertical stacks keep their earlier spacing, for numeric sizes only: the top margin on every
+  following sibling (with the old selector weight) and no bottom margin, so an inline child such
+  as a label still gets its gap and a child's own mb-* utility still wins.
+*/
+@utility space-y-* {
+  & > :not([hidden]) ~ :not([hidden]) {
+    margin-top: calc(var(--spacing) * --value(number));
+  }
+}
+
+/*
+  Tailwind also writes its own space-y rule, which sets a bottom margin, after the utility above.
+  Neither selector has any weight, so the later one wins: this reset must follow Tailwind's rule,
+  and only a plain rule in the layer does. Inside the utility it would come first and lose.
 */
 @layer utilities {
-  .space-y-0\.5 > :not([hidden]) ~ :not([hidden]) {
-    margin-top: calc(var(--spacing) * 0.5);
-  }
-  :where(.space-y-0\.5 > :not(:last-child)) {
-    margin-bottom: 0;
-  }
-  .space-y-1 > :not([hidden]) ~ :not([hidden]) {
-    margin-top: calc(var(--spacing) * 1);
-  }
-  :where(.space-y-1 > :not(:last-child)) {
-    margin-bottom: 0;
-  }
-  .space-y-1\.5 > :not([hidden]) ~ :not([hidden]) {
-    margin-top: calc(var(--spacing) * 1.5);
-  }
-  :where(.space-y-1\.5 > :not(:last-child)) {
-    margin-bottom: 0;
-  }
-  .space-y-2 > :not([hidden]) ~ :not([hidden]) {
-    margin-top: calc(var(--spacing) * 2);
-  }
-  :where(.space-y-2 > :not(:last-child)) {
-    margin-bottom: 0;
-  }
-  .space-y-3 > :not([hidden]) ~ :not([hidden]) {
-    margin-top: calc(var(--spacing) * 3);
-  }
-  :where(.space-y-3 > :not(:last-child)) {
-    margin-bottom: 0;
-  }
-  .space-y-4 > :not([hidden]) ~ :not([hidden]) {
-    margin-top: calc(var(--spacing) * 4);
-  }
-  :where(.space-y-4 > :not(:last-child)) {
+  :where([class*='space-y-'] > :not(:last-child)) {
     margin-bottom: 0;
   }
 }
