@@ -150,6 +150,13 @@ function NoneFound({ text }: Readonly<{ text: string }>) {
   )
 }
 
+// Nothing found among the plugins read while other files could not be: no all-clear, so no check mark
+function NoneAmongRead({ text }: Readonly<{ text: string }>) {
+  return (
+    <div className="pt-3 text-sm text-muted-foreground">{`${text} among the plugins read`}</div>
+  )
+}
+
 // How many plugin files the conflict check could not cover, as the scan could not read them
 function NotReadNote({ count }: Readonly<{ count: number }>) {
   const files = count === 1 ? '1 plugin file' : `${String(count)} plugin files`
@@ -169,9 +176,7 @@ function ConflictList({
   if (conflicts.length === 0) {
     return (
       <>
-        <div className="pt-3 text-sm text-muted-foreground">
-          No conflicts among the plugins read
-        </div>
+        <NoneAmongRead text="No conflicts" />
         <NotReadNote count={notRead} />
       </>
     )
@@ -208,8 +213,14 @@ function ConflictList({
   )
 }
 
-function IssueList({ issues }: Readonly<{ issues: readonly DependencyIssue[] }>) {
-  if (issues.length === 0) return <NoneFound text="No dependency issues" />
+function IssueList({
+  issues,
+  notRead
+}: Readonly<{ issues: readonly DependencyIssue[]; notRead: number }>) {
+  if (issues.length === 0) {
+    const text = 'No dependency issues'
+    return notRead === 0 ? <NoneFound text={text} /> : <NoneAmongRead text={text} />
+  }
   const keyed = keyedByText(issues, (issue) => `${issue.type}:${issue.pluginName}:${issue.message}`)
   return (
     <div className="divide-y divide-border">
@@ -350,7 +361,7 @@ function AnalysisReport({
           )
         }
       >
-        <IssueList issues={issues} />
+        <IssueList issues={issues} notRead={skipped.length} />
       </AnalysisCard>
       {skipped.length > 0 && <SkippedCard skipped={skipped} />}
     </>

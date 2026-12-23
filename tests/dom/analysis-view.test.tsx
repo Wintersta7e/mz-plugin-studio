@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AnalysisView } from '../../src/renderer/src/components/analysis/AnalysisView'
 import { useProjectStore } from '../../src/renderer/src/stores'
-import type { ScannedPluginHeader } from '../../src/shared/ipc-types'
+import type { ScannedPluginHeader, SkippedPluginFile } from '../../src/shared/ipc-types'
 import { createFakeApi, sampleProject } from '../helpers/fake-api'
 import { unstubGlobals } from './support/load-persisted'
 import { resetStores } from './support/reset-stores'
@@ -48,6 +48,14 @@ async function renderScanned(scanHeaders: Window['api']['plugin']['scanHeaders']
   })
   await act(async () => useProjectStore.getState().scanDependencies())
   render(<AnalysisView />)
+}
+
+/**
+Shows the view over a scan that read one plugin, with nothing to report, and could not read `skipped`
+*/
+async function renderWithoutFiles(skipped: SkippedPluginFile[]): Promise<void> {
+  const scanHeaders = vi.fn<Window['api']['plugin']['scanHeaders']>()
+  await renderScanned(scanHeaders.mockResolvedValue({ headers: [header('Alpha', [])], skipped }))
 }
 
 describe('analysis view', () => {
@@ -102,15 +110,10 @@ describe('analysis view: what the scan could not read', () => {
   it('names each plugin file the scan could not read, and never says no conflicts without them', async () => {
     expect.hasAssertions()
 
-    await renderScanned(
-      vi.fn<Window['api']['plugin']['scanHeaders']>().mockResolvedValue({
-        headers: [header('Alpha', [])],
-        skipped: [
-          { filename: 'Latin1.js', reason: 'not UTF-8' },
-          { filename: 'x.js', reason: 'not a file' }
-        ]
-      })
-    )
+    await renderWithoutFiles([
+      { filename: 'Latin1.js', reason: 'not UTF-8' },
+      { filename: 'x.js', reason: 'not a file' }
+    ])
 
     expect(screen.getByText(`Latin1.js ${EM_DASH} not UTF-8`)).toBeInTheDocument()
     expect(screen.getByText(`x.js ${EM_DASH} not a file`)).toBeInTheDocument()
@@ -119,6 +122,15 @@ describe('analysis view: what the scan could not read', () => {
       screen.getByText('2 plugin files could not be read and were not checked for conflicts')
     ).toBeInTheDocument()
     expect(screen.queryByText('No conflicts detected')).not.toBeInTheDocument()
+  })
+
+  it('says no dependency issues only of the plugins read while a file could not be read', async () => {
+    expect.hasAssertions()
+
+    await renderWithoutFiles([{ filename: 'Latin1.js', reason: 'not UTF-8' }])
+
+    expect(screen.getByText('No dependency issues among the plugins read')).toBeInTheDocument()
+    expect(screen.queryByText('No dependency issues')).not.toBeInTheDocument()
   })
 
   it('says the scan failed and shows no report when the scan is refused', async () => {
