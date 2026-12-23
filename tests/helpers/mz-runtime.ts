@@ -113,7 +113,9 @@ export function parametersFrom(value: unknown): Record<string, string> {
 // Runs inside the context. Parameters are stored under the plugin's name in lower case and
 // found in any letter case; commands are stored under `plugin:command` exactly, a later
 // registration replacing an earlier one, and a command nobody registered does nothing.
-const LOADER_SOURCE = `
+// eslint-disable-next-line sonarjs/code-eval -- compiles the constant plugin loader for the test contexts
+const LOADER = new Script(
+  `
 (() => {
   const stored = Object.create(null);
   const commands = Object.create(null);
@@ -138,7 +140,9 @@ const LOADER_SOURCE = `
     interpreter: {}
   };
 })();
-`
+`,
+  { filename: 'loader.js' }
+)
 
 /**
 A fresh MZ stand-in: every MZ global a plugin may touch, and a plugin loader of our own.
@@ -146,8 +150,7 @@ A fresh MZ stand-in: every MZ global a plugin may touch, and a plugin loader of 
 export function createMzShim(): MzRuntime {
   const context = createContext({})
   installStandIns(context)
-  // eslint-disable-next-line sonarjs/code-eval -- runs the plugin loader in the test runtime context
-  const loaded: unknown = new Script(LOADER_SOURCE, { filename: 'loader.js' }).runInContext(context)
+  const loaded: unknown = LOADER.runInContext(context)
   const loader = requireMethods(loaded, 'the plugin loader', 'store', 'call')
   const interpreter: unknown = Reflect.get(loader, 'interpreter')
   if (typeof interpreter !== 'object' || interpreter === null) {

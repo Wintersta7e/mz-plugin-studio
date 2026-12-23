@@ -35,23 +35,34 @@ const FIXED_GLOBALS = ['window', 'setTimeout']
 // Runs inside the context. Every stand-in is created there, and each trap answers with a new
 // stand-in, so no property read ever returns something from outside the context. The names
 // arrive as one comma-separated string, a primitive, so no outside object enters and the source
-// stays constant rather than built from data.
-const STAND_IN_SOURCE = `
+// stays constant rather than built from data. Compiled once: every context runs the same script.
+// eslint-disable-next-line sonarjs/code-eval -- compiles the constant stand-in source for the test contexts
+const STAND_INS = new Script(
+  `
 (names) => {
-  const make = () => new Proxy(function () {}, {
+  const traps = {
     get: () => make(),
     set: () => true,
     apply: () => make(),
     construct: () => make(),
     defineProperty: () => true,
     deleteProperty: () => true
-  });
-  for (const name of names.split(',')) globalThis[name] = make();
+  };
+  const make = () => new Proxy(function () {}, traps);
+  const made = {};
+  for (const name of names.split(',')) made[name] = make();
+  return made;
 }
-`
-const STUB_SOURCE = `
+`,
+  { filename: 'stand-ins.js' }
+)
+// eslint-disable-next-line sonarjs/code-eval -- compiles the constant stub source for the test contexts
+const STUB = new Script(
+  `
 globalThis.PluginManager = { parameters: () => ({}), registerCommand: () => {} };
-`
+`,
+  { filename: 'bootstrap.js' }
+)
 
 function repositoryPath(relative: string): string {
   const absolute = path.resolve(process.cwd(), relative)
@@ -138,12 +149,10 @@ Defines a stand-in, created inside `context`, for every name of `listTemplateGlo
 */
 export function installStandIns(context: Context): void {
   cache.templateGlobals ??= listTemplateGlobals()
-  // eslint-disable-next-line sonarjs/code-eval -- installs the stand-in globals in the fresh test context
-  const install: unknown = new Script(STAND_IN_SOURCE, { filename: 'stand-ins.js' }).runInContext(
-    context
-  )
-  if (typeof install !== 'function') throw new TypeError('the stand-in source is not a function')
-  Reflect.apply(install, undefined, [cache.templateGlobals.names.join(',')])
+  const make: unknown = STAND_INS.runInContext(context)
+  if (typeof make !== 'function') throw new TypeError('the stand-in source is not a function')
+  // Set on the context object from here: `globalThis[name] = …` inside costs twice as much
+  Object.assign(context, Reflect.apply(make, undefined, [cache.templateGlobals.names.join(',')]))
 }
 
 function describeThrown(error: unknown): string {
@@ -170,8 +179,7 @@ export function evaluatePlugin(
   }
   const context: Record<string, unknown> = createContext({})
   if (options.mode === 'template') installStandIns(context)
-  // eslint-disable-next-line sonarjs/code-eval -- runs the bootstrap in the fresh test context that holds the stub
-  new Script(STUB_SOURCE, { filename: 'bootstrap.js' }).runInContext(context)
+  STUB.runInContext(context)
   let threw: string | null = null
   try {
     compiled.script.runInContext(context, { timeout: TIMEOUT_MS })
