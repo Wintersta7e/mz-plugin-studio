@@ -6,6 +6,7 @@ import * as ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { ALL_PARAM_TYPES } from '../../src/shared/types/plugin'
 import { CATEGORIES } from '../../src/renderer/src/lib/generator/templates/types'
+import { keyedCommands, keyLabel } from '../../src/renderer/src/lib/shortcuts'
 import { TEST_DIRS } from '../helpers/test-directories'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
@@ -38,9 +39,9 @@ function byCodeUnit(left: string, right: string): number {
 
 const readme = read('README.md')
 
-// Body rows of the first README table under `heading`, each as trimmed cells
-function tableAfter(heading: string): string[][] {
-  const lines = readme.split(/\r?\n/)
+// Body rows of the first table under `heading` in `text`, the README's by default, as trimmed cells
+function tableAfter(heading: string, text = readme): string[][] {
+  const lines = text.split(/\r?\n/)
   const start = lines.indexOf(heading)
   if (start === -1) throw new Error(`no "${heading}" heading`)
   const rows: string[][] = []
@@ -203,6 +204,18 @@ describe('the user guide matches the saved-state writer', () => {
 
     expect(delayMs).toBeDefined()
     expect(Number(stated?.at(1)) * 1000).toBe(delayMs)
+  })
+})
+
+describe('the user guide lists the keyboard shortcuts', () => {
+  it("the guide's shortcut table lists every key the app has", () => {
+    const rows = tableAfter('## Keyboard Shortcuts', read('docs/USER_GUIDE.md'))
+    process.stdout.write(`docs: shortcut rows ${String(rows.length)}\n`)
+
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows).toStrictEqual(
+      keyedCommands().map(({ key, description }) => [`**${keyLabel(key)}**`, description])
+    )
   })
 })
 

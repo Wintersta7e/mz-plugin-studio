@@ -1,63 +1,185 @@
+// The heading each command is listed under, in the order they are shown
+export const COMMAND_CATEGORIES = ['File', 'Edit', 'View', 'Navigation', 'Help'] as const
+
+type CommandCategory = (typeof COMMAND_CATEGORIES)[number]
+
+export type CommandId =
+  | 'save'
+  | 'new-plugin'
+  | 'open-project'
+  | 'save-all'
+  | 'undo'
+  | 'redo'
+  | 'regenerate-preview'
+  | 'open-settings'
+  | 'toggle-preview'
+  | 'toggle-plugin-browser'
+  | 'tab-meta'
+  | 'tab-parameters'
+  | 'tab-commands'
+  | 'tab-structs'
+  | 'tab-code'
+  | 'show-shortcuts'
+
 export interface ShortcutDefinition {
-  key: string
-  label: string
-  description: string
-  category: 'File' | 'Edit' | 'View' | 'Navigation'
+  readonly id: CommandId
+  /**
+  The keys that run the command, such as `ctrl+shift+s`; null for a command with no key
+  */
+  readonly key: string | null
+  readonly description: string
+  readonly category: CommandCategory
+  /**
+  Whether the key runs the command while the code editor has the focus
+  */
+  readonly overridesEditor: boolean
 }
 
-export const SHORTCUTS: ShortcutDefinition[] = [
+type KeyedCommand = ShortcutDefinition & { readonly key: string }
+
+/**
+@internal exported for tests
+*/
+export const SHORTCUTS: readonly ShortcutDefinition[] = [
   // File
-  { key: 'ctrl+s', label: 'Ctrl+S', description: 'Save / Export plugin', category: 'File' },
-  { key: 'ctrl+n', label: 'Ctrl+N', description: 'New plugin', category: 'File' },
-  { key: 'ctrl+o', label: 'Ctrl+O', description: 'Open project', category: 'File' },
   {
+    id: 'save',
+    key: 'ctrl+s',
+    description: 'Save / Export plugin',
+    category: 'File',
+    overridesEditor: true
+  },
+  {
+    id: 'new-plugin',
+    key: 'ctrl+n',
+    description: 'New plugin',
+    category: 'File',
+    overridesEditor: true
+  },
+  {
+    id: 'open-project',
+    key: 'ctrl+o',
+    description: 'Open project',
+    category: 'File',
+    overridesEditor: true
+  },
+  {
+    id: 'save-all',
     key: 'ctrl+shift+s',
-    label: 'Ctrl+Shift+S',
     description: 'Save all open plugins',
-    category: 'File'
+    category: 'File',
+    overridesEditor: true
   },
 
   // Edit
-  { key: 'ctrl+z', label: 'Ctrl+Z', description: 'Undo', category: 'Edit' },
-  { key: 'ctrl+shift+z', label: 'Ctrl+Shift+Z', description: 'Redo', category: 'Edit' },
+  {
+    id: 'undo',
+    key: 'ctrl+z',
+    description: 'Undo',
+    category: 'Edit',
+    overridesEditor: false
+  },
+  {
+    id: 'redo',
+    key: 'ctrl+shift+z',
+    description: 'Redo',
+    category: 'Edit',
+    overridesEditor: false
+  },
 
   // View
-  { key: 'f5', label: 'F5', description: 'Regenerate preview', category: 'View' },
-  { key: 'ctrl+,', label: 'Ctrl+,', description: 'Open settings', category: 'View' },
-  { key: 'ctrl+b', label: 'Ctrl+B', description: 'Toggle code preview', category: 'View' },
   {
+    id: 'regenerate-preview',
+    key: 'f5',
+    description: 'Regenerate preview',
+    category: 'View',
+    overridesEditor: false
+  },
+  {
+    id: 'open-settings',
+    key: 'ctrl+,',
+    description: 'Open settings',
+    category: 'View',
+    overridesEditor: false
+  },
+  {
+    id: 'toggle-preview',
+    key: 'ctrl+b',
+    description: 'Toggle code preview',
+    category: 'View',
+    overridesEditor: true
+  },
+  {
+    id: 'toggle-plugin-browser',
     key: 'ctrl+shift+e',
-    label: 'Ctrl+Shift+E',
     description: 'Toggle plugin browser',
-    category: 'View'
+    category: 'View',
+    overridesEditor: true
   },
 
   // Navigation
-  { key: 'ctrl+1', label: 'Ctrl+1', description: 'Switch to Meta tab', category: 'Navigation' },
   {
-    key: 'ctrl+2',
-    label: 'Ctrl+2',
-    description: 'Switch to Parameters tab',
-    category: 'Navigation'
+    id: 'tab-meta',
+    key: 'ctrl+1',
+    description: 'Switch to Meta tab',
+    category: 'Navigation',
+    overridesEditor: false
   },
-  { key: 'ctrl+3', label: 'Ctrl+3', description: 'Switch to Commands tab', category: 'Navigation' },
-  { key: 'ctrl+4', label: 'Ctrl+4', description: 'Switch to Structs tab', category: 'Navigation' },
-  { key: 'ctrl+5', label: 'Ctrl+5', description: 'Switch to Code tab', category: 'Navigation' },
+  {
+    id: 'tab-parameters',
+    key: 'ctrl+2',
+    description: 'Switch to Parameters tab',
+    category: 'Navigation',
+    overridesEditor: false
+  },
+  {
+    id: 'tab-commands',
+    key: 'ctrl+3',
+    description: 'Switch to Commands tab',
+    category: 'Navigation',
+    overridesEditor: false
+  },
+  {
+    id: 'tab-structs',
+    key: 'ctrl+4',
+    description: 'Switch to Structs tab',
+    category: 'Navigation',
+    overridesEditor: false
+  },
+  {
+    id: 'tab-code',
+    key: 'ctrl+5',
+    description: 'Switch to Code tab',
+    category: 'Navigation',
+    overridesEditor: false
+  },
 
   // Help
-  { key: 'f1', label: 'F1', description: 'Show keyboard shortcuts', category: 'View' }
+  {
+    id: 'show-shortcuts',
+    key: 'f1',
+    description: 'Show keyboard shortcuts',
+    category: 'Help',
+    overridesEditor: true
+  }
 ]
 
-// Shortcuts that override even when Monaco editor is focused
-const GLOBAL_OVERRIDE_SHORTCUTS = new Set([
-  'ctrl+s',
-  'ctrl+shift+s',
-  'ctrl+n',
-  'ctrl+o',
-  'ctrl+b',
-  'ctrl+shift+e',
-  'f1'
-])
+/**
+The commands that have a key, in list order
+*/
+export function keyedCommands(): KeyedCommand[] {
+  return SHORTCUTS.filter((command): command is KeyedCommand => command.key !== null)
+}
+
+/**
+A key as the app shows it: `ctrl+shift+s` is `Ctrl+Shift+S`
+*/
+export function keyLabel(key: string): string {
+  return key
+    .split('+')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('+')
+}
 
 /**
 @internal exported for tests
@@ -69,7 +191,7 @@ export function matchShortcut(event: KeyboardEvent): ShortcutDefinition | null {
   const isShift = event.shiftKey
   const code = event.code
 
-  for (const shortcut of SHORTCUTS) {
+  for (const shortcut of keyedCommands()) {
     const parts = new Set(shortcut.key.split('+'))
     const isNeedsCtrl = parts.has('ctrl')
     const isNeedsShift = parts.has('shift')
@@ -87,7 +209,7 @@ export function matchShortcut(event: KeyboardEvent): ShortcutDefinition | null {
 @internal exported for tests
 */
 export function shouldOverrideMonaco(shortcut: ShortcutDefinition): boolean {
-  return GLOBAL_OVERRIDE_SHORTCUTS.has(shortcut.key)
+  return shortcut.overridesEditor
 }
 
 function isMonacoFocused(): boolean {

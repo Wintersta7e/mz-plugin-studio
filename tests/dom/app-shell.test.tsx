@@ -567,4 +567,38 @@ describe('app shell: keyboard shortcuts', APP_TIMEOUT, () => {
 
     expect(settings).toBeInTheDocument()
   })
+
+  it('ctrl+Shift+E shows the plugin browser and hides it again', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    act(() => {
+      useProjectStore.getState().setProject(sampleProject())
+    })
+    render(<App />)
+
+    expect(screen.queryByTestId('plugin-browser-panel')).not.toBeInTheDocument()
+
+    await user.keyboard('{Control>}{Shift>}[KeyE]{/Shift}{/Control}')
+    const panel = await screen.findByTestId('plugin-browser-panel')
+
+    expect(panel).toBeInTheDocument()
+
+    await user.keyboard('{Control>}{Shift>}[KeyE]{/Shift}{/Control}')
+    await waitFor(() => {
+      expect(screen.queryByTestId('plugin-browser-panel')).not.toBeInTheDocument()
+    })
+  })
+
+  it('f5 hands the same plugin to the preview again', async () => {
+    expect.hasAssertions()
+
+    const user = await newPlugin()
+    const before = usePluginStore.getState().plugin
+    await user.keyboard('[F5]')
+    const after = usePluginStore.getState().plugin
+
+    expect(after).not.toBe(before)
+    expect(after).toStrictEqual(before)
+  })
 })

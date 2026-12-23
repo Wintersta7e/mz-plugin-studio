@@ -11,6 +11,7 @@
 - For very large imported plugins, files of more than 200,000 characters, the code preview, its warnings and the raw-mode refusal notice update a moment after typing stops instead of on every key, so typing stays fast. Saving and copying the code still use your latest edit.
 - Saved state carries over once to the app's new storage location on the first start; close any earlier version before upgrading.
 - An older version opened afterwards shows the saved state from before the upgrade; later changes are not carried back.
+- The keyboard shortcuts dialog (F1) lists its own key under Help instead of View, and the user guide lists the same shortcuts.
 
 ### Fixed
 

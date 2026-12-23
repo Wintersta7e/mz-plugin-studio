@@ -1,9 +1,14 @@
 // COV-10: shortcuts.ts tests
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
+  COMMAND_CATEGORIES,
+  keyedCommands,
+  keyLabel,
   matchShortcut,
+  SHORTCUTS,
   shortcutToHandle,
-  shouldOverrideMonaco
+  shouldOverrideMonaco,
+  type ShortcutDefinition
 } from '../../src/renderer/src/lib/shortcuts'
 
 function makeKeyboardEvent(options: {
@@ -25,6 +30,65 @@ function makeKeyboardEvent(options: {
 function expectShortcut(event: KeyboardEvent, key: string): void {
   expect(matchShortcut(event)).toMatchObject({ key })
 }
+
+/**
+The physical key a US keyboard reports for the last part of `key`
+*/
+function physicalKey(key: string): string {
+  const name = key.slice(key.lastIndexOf('+') + 1)
+  if (name === ',') return 'Comma'
+  if (/^[a-z]$/.test(name)) return `Key${name.toUpperCase()}`
+  return /^\d$/.test(name) ? `Digit${name}` : name.toUpperCase()
+}
+
+/**
+The one command of the app's list that `key` runs
+*/
+function commandFor(key: string): ShortcutDefinition {
+  const [command, ...others] = SHORTCUTS.filter((shortcut) => shortcut.key === key)
+  if (command === undefined || others.length > 0) throw new Error(`not one command for ${key}`)
+  return command
+}
+
+describe('the command list', () => {
+  it('every command has its own id, and every key runs its own command only', () => {
+    const keyed = keyedCommands()
+    process.stdout.write(
+      `commands: entries ${String(SHORTCUTS.length)}, keyed ${String(keyed.length)}\n`
+    )
+
+    expect(SHORTCUTS.length).toBeGreaterThan(0)
+    expect(keyed.length).toBeGreaterThan(0)
+    expect(new Set(SHORTCUTS.map((command) => command.id)).size).toBe(SHORTCUTS.length)
+
+    const pressed = keyed.map(({ key }) => {
+      const event = makeKeyboardEvent({
+        code: physicalKey(key),
+        ctrlKey: key.startsWith('ctrl+'),
+        shiftKey: key.includes('shift+')
+      })
+      return { key, runs: matchShortcut(event)?.id }
+    })
+
+    expect(pressed).toStrictEqual(keyed.map(({ id, key }) => ({ key, runs: id })))
+  })
+
+  it('f1 is listed under Help, and every category has a command', () => {
+    expect(commandFor('f1').category).toBe('Help')
+    expect(new Set(SHORTCUTS.map((command) => command.category))).toStrictEqual(
+      new Set(COMMAND_CATEGORIES)
+    )
+  })
+
+  it.each([
+    ['ctrl+shift+s', 'Ctrl+Shift+S'],
+    ['ctrl+,', 'Ctrl+,'],
+    ['ctrl+1', 'Ctrl+1'],
+    ['f5', 'F5']
+  ])('%s is shown as %s', (key, label) => {
+    expect(keyLabel(key)).toBe(label)
+  })
+})
 
 describe(matchShortcut, () => {
   it.each<readonly [string, Parameters<typeof makeKeyboardEvent>[0], string]>([
@@ -91,70 +155,42 @@ describe(matchShortcut, () => {
 })
 
 describe(shouldOverrideMonaco, () => {
-  it('returns true for ctrl+s (global override)', () => {
-    const shortcut = {
-      key: 'ctrl+s',
-      label: 'Ctrl+S',
-      description: 'Save',
-      category: 'File' as const
-    }
+  it('lets exactly these keys through while the code editor has the focus', () => {
+    const through = keyedCommands().filter((command) => shouldOverrideMonaco(command))
 
-    expect(shouldOverrideMonaco(shortcut)).toBe(true)
+    expect(through.map(({ key }) => key)).toStrictEqual([
+      'ctrl+s',
+      'ctrl+n',
+      'ctrl+o',
+      'ctrl+shift+s',
+      'ctrl+b',
+      'ctrl+shift+e',
+      'f1'
+    ])
+  })
+
+  it('returns true for ctrl+s (global override)', () => {
+    expect(shouldOverrideMonaco(commandFor('ctrl+s'))).toBe(true)
   })
 
   it('returns true for ctrl+shift+s (save all)', () => {
-    const shortcut = {
-      key: 'ctrl+shift+s',
-      label: 'Ctrl+Shift+S',
-      description: 'Save All',
-      category: 'File' as const
-    }
-
-    expect(shouldOverrideMonaco(shortcut)).toBe(true)
+    expect(shouldOverrideMonaco(commandFor('ctrl+shift+s'))).toBe(true)
   })
 
   it('returns true for ctrl+b (toggle preview)', () => {
-    const shortcut = {
-      key: 'ctrl+b',
-      label: 'Ctrl+B',
-      description: 'Toggle preview',
-      category: 'View' as const
-    }
-
-    expect(shouldOverrideMonaco(shortcut)).toBe(true)
+    expect(shouldOverrideMonaco(commandFor('ctrl+b'))).toBe(true)
   })
 
   it('returns true for ctrl+shift+e (toggle plugin browser)', () => {
-    const shortcut = {
-      key: 'ctrl+shift+e',
-      label: 'Ctrl+Shift+E',
-      description: 'Toggle plugin browser',
-      category: 'View' as const
-    }
-
-    expect(shouldOverrideMonaco(shortcut)).toBe(true)
+    expect(shouldOverrideMonaco(commandFor('ctrl+shift+e'))).toBe(true)
   })
 
   it('returns false for ctrl+z (undo — Monaco should handle)', () => {
-    const shortcut = {
-      key: 'ctrl+z',
-      label: 'Ctrl+Z',
-      description: 'Undo',
-      category: 'Edit' as const
-    }
-
-    expect(shouldOverrideMonaco(shortcut)).toBe(false)
+    expect(shouldOverrideMonaco(commandFor('ctrl+z'))).toBe(false)
   })
 
   it('returns false for f5', () => {
-    const shortcut = {
-      key: 'f5',
-      label: 'F5',
-      description: 'Regenerate',
-      category: 'View' as const
-    }
-
-    expect(shouldOverrideMonaco(shortcut)).toBe(false)
+    expect(shouldOverrideMonaco(commandFor('f5'))).toBe(false)
   })
 })
 
@@ -191,7 +227,7 @@ describe(shortcutToHandle, () => {
     const event = makeKeyboardEvent({ code: 'KeyS', ctrlKey: true })
     const result = shortcutToHandle(event)
 
-    // ctrl+s is in GLOBAL_OVERRIDE_SHORTCUTS so should still return
+    // ctrl+s overrides the editor, so it should still return
     expect(result).toMatchObject({ key: 'ctrl+s' })
 
     editorDiv.remove()
@@ -207,7 +243,7 @@ describe(shortcutToHandle, () => {
 
     vi.spyOn(document, 'activeElement', 'get').mockReturnValue(inputElement)
 
-    // ctrl+z is NOT in GLOBAL_OVERRIDE_SHORTCUTS
+    // ctrl+z does not override the editor
     const event = makeKeyboardEvent({ code: 'KeyZ', ctrlKey: true })
     const result = shortcutToHandle(event)
 

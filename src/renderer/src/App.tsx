@@ -35,7 +35,7 @@ import { startHistoryRecording } from './stores/history-store'
 import { SettingsDialog } from './components/settings/SettingsDialog'
 import { ShortcutsDialog } from './components/settings/ShortcutsDialog'
 import { ToastContainer } from './components/ui/toast'
-import { shortcutToHandle } from './lib/shortcuts'
+import { shortcutToHandle, type CommandId } from './lib/shortcuts'
 import { createEmptyPlugin, type PluginDefinition } from './types/plugin'
 import type { MZProject } from './types/mz'
 import { saveAllPlugins, savePlugin } from './lib/save-plugin'
@@ -73,13 +73,6 @@ const EDITOR_TABS: readonly EditorTab[] = [
   'code',
   'preview'
 ]
-const TAB_SHORTCUTS = new Map<string, EditorTab>([
-  ['ctrl+1', 'meta'],
-  ['ctrl+2', 'parameters'],
-  ['ctrl+3', 'commands'],
-  ['ctrl+4', 'structs'],
-  ['ctrl+5', 'code']
-])
 
 // Applies the theme to the document root
 function useDocumentTheme(): void {
@@ -336,86 +329,71 @@ interface ShortcutHandlers {
   setShortcutsOpen: Dispatch<SetStateAction<boolean>>
 }
 
-// What each keyboard shortcut does
-function shortcutActions(handlers: ShortcutHandlers): Map<string, () => void> {
-  const { isSavingRef } = handlers
-  const actions = new Map<string, () => void>([
-    [
-      'ctrl+z',
-      () => {
-        restoreFromHistory(useHistoryStore.getState().undo(currentPlugin()))
-      }
-    ],
-    [
-      'ctrl+shift+z',
-      () => {
-        restoreFromHistory(useHistoryStore.getState().redo(currentPlugin()))
-      }
-    ],
-    [
-      'ctrl+s',
-      () => {
-        runSave(isSavingRef, async () => {
-          await savePlugin(currentPlugin().id, 'save')
-        })
-      }
-    ],
-    [
-      'ctrl+shift+s',
-      () => {
-        runSave(isSavingRef, saveAllPlugins)
-      }
-    ],
-    [
-      'ctrl+b',
-      () => {
-        useUIStore.getState().togglePreview()
-      }
-    ],
-    [
-      'ctrl+shift+e',
-      () => {
-        handlers.setPluginBrowserOpen((isOpen) => !isOpen)
-      }
-    ],
-    [
-      'ctrl+n',
-      () => {
-        const newPlugin = createEmptyPlugin(useSettingsStore.getState().defaultAuthor)
-        usePluginStore.getState().openPlugin(newPlugin)
-      }
-    ],
-    [
-      'ctrl+o',
-      () => {
-        void handlers.openProject()
-      }
-    ],
-    [
-      'ctrl+,',
-      () => {
-        handlers.setSettingsOpen(true)
-      }
-    ],
-    [
-      'f1',
-      () => {
-        handlers.setShortcutsOpen(true)
-      }
-    ],
-    [
-      'f5',
-      () => {
-        usePluginStore.getState().setPlugin({ ...currentPlugin() })
-      }
-    ]
-  ])
-  for (const [key, tab] of TAB_SHORTCUTS) {
-    actions.set(key, () => {
-      useUIStore.getState().setActiveTab(tab)
-    })
+type CommandActions = Readonly<Record<CommandId, () => void>>
+
+type FileCommand = 'save' | 'save-all' | 'new-plugin' | 'open-project'
+
+function fileActions({
+  isSavingRef,
+  openProject
+}: ShortcutHandlers): Pick<CommandActions, FileCommand> {
+  return {
+    save: () => {
+      runSave(isSavingRef, async () => {
+        await savePlugin(currentPlugin().id, 'save')
+      })
+    },
+    'save-all': () => {
+      runSave(isSavingRef, saveAllPlugins)
+    },
+    'new-plugin': () => {
+      const newPlugin = createEmptyPlugin(useSettingsStore.getState().defaultAuthor)
+      usePluginStore.getState().openPlugin(newPlugin)
+    },
+    'open-project': () => {
+      void openProject()
+    }
   }
-  return actions
+}
+
+// Shows one of the editor's tabs
+function showTab(tab: EditorTab): () => void {
+  return () => {
+    useUIStore.getState().setActiveTab(tab)
+  }
+}
+
+// What each command does
+function shortcutActions(handlers: ShortcutHandlers): CommandActions {
+  return {
+    ...fileActions(handlers),
+    undo: () => {
+      restoreFromHistory(useHistoryStore.getState().undo(currentPlugin()))
+    },
+    redo: () => {
+      restoreFromHistory(useHistoryStore.getState().redo(currentPlugin()))
+    },
+    'regenerate-preview': () => {
+      usePluginStore.getState().setPlugin({ ...currentPlugin() })
+    },
+    'open-settings': () => {
+      handlers.setSettingsOpen(true)
+    },
+    'toggle-preview': () => {
+      useUIStore.getState().togglePreview()
+    },
+    'toggle-plugin-browser': () => {
+      handlers.setPluginBrowserOpen((isOpen) => !isOpen)
+    },
+    'tab-meta': showTab('meta'),
+    'tab-parameters': showTab('parameters'),
+    'tab-commands': showTab('commands'),
+    'tab-structs': showTab('structs'),
+    'tab-code': showTab('code'),
+    'show-shortcuts': () => {
+      handlers.setShortcutsOpen(true)
+    }
+  }
 }
 
 // Keyboard shortcuts
@@ -435,7 +413,7 @@ function useShortcuts(handlers: ShortcutHandlers): void {
       if (!shortcut) return
 
       event.preventDefault()
-      actions.get(shortcut.key)?.()
+      actions[shortcut.id]()
     }
 
     addEventListener('keydown', handleKeyDown)

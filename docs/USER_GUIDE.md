@@ -1180,7 +1180,26 @@ If the app shows a red error screen with a stack trace, this is the built-in err
 
 ## Keyboard Shortcuts
 
-Press **F1** at any time to see every keyboard shortcut.
+Press **F1** at any time to see this list in the app.
+
+| Key              | Does                     |
+| ---------------- | ------------------------ |
+| **Ctrl+S**       | Save / Export plugin     |
+| **Ctrl+N**       | New plugin               |
+| **Ctrl+O**       | Open project             |
+| **Ctrl+Shift+S** | Save all open plugins    |
+| **Ctrl+Z**       | Undo                     |
+| **Ctrl+Shift+Z** | Redo                     |
+| **F5**           | Regenerate preview       |
+| **Ctrl+,**       | Open settings            |
+| **Ctrl+B**       | Toggle code preview      |
+| **Ctrl+Shift+E** | Toggle plugin browser    |
+| **Ctrl+1**       | Switch to Meta tab       |
+| **Ctrl+2**       | Switch to Parameters tab |
+| **Ctrl+3**       | Switch to Commands tab   |
+| **Ctrl+4**       | Switch to Structs tab    |
+| **Ctrl+5**       | Switch to Code tab       |
+| **F1**           | Show keyboard shortcuts  |
 
 ---
 
