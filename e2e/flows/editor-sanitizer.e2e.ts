@@ -2,7 +2,7 @@
 // older than package.json declares, and still rendering the editor's hover text
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { expect, field, isRecord, newPlugin, test } from '../fixtures/app'
+import { expect, field, isRecord, languageWorkers, newPlugin, test } from '../fixtures/app'
 
 const ROOT = process.cwd()
 
@@ -101,6 +101,14 @@ test('renders the hover text of a documented function', async ({ twin }) => {
   await page.keyboard.insertText(
     '/** Adds **two** numbers. */\nfunction addTwo(a, b) {\nreturn a + b\n}\naddTwo(1, 2)'
   )
+  // The editor asks for a hover once, when the mouse comes to rest, and the language mode loads after
+  // the editor shows. The mode starts its worker only once it has registered its hover.
+  await expect
+    .poll(async () => {
+      const { names } = await languageWorkers(page, 'before the hover')
+      return names
+    })
+    .toEqual(['javascript'])
   // The call on the last line; the hover's markdown passes through the sanitizer to the page
   await editor
     .locator('.view-line > span > span', { hasText: /^addTwo$/ })
