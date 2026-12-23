@@ -4,12 +4,12 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AnalysisView } from '../../src/renderer/src/components/analysis/AnalysisView'
-import { useProjectStore } from '../../src/renderer/src/stores'
+import { useProjectStore, useToastStore } from '../../src/renderer/src/stores'
 import type { ScannedPluginHeader, SkippedPluginFile } from '../../src/shared/ipc-types'
 import { createFakeApi, sampleProject } from '../helpers/fake-api'
 import { unstubGlobals } from './support/load-persisted'
 import { resetStores } from './support/reset-stores'
-import { EM_DASH } from '../helpers/characters'
+import { EM_DASH, RIGHT_ARROW } from '../helpers/characters'
 
 const header = (name: string, overrides: string[]): ScannedPluginHeader => ({
   filename: `${name}.js`,
@@ -33,6 +33,9 @@ const counter = (label: string): string => {
   return block.textContent.slice(label.length)
 }
 
+const toasts = (): string[][] =>
+  useToastStore.getState().toasts.map(({ type, message }) => [type, message])
+
 function setUp(): void {
   resetStores()
   vi.stubGlobal('api', createFakeApi())
@@ -41,8 +44,11 @@ function setUp(): void {
 /**
 Opens the sample project and runs the scan through `scanHeaders`, then shows the view
 */
-async function renderScanned(scanHeaders: Window['api']['plugin']['scanHeaders']): Promise<void> {
-  vi.stubGlobal('api', createFakeApi({ plugin: { scanHeaders } }))
+async function renderScanned(
+  scanHeaders: Window['api']['plugin']['scanHeaders'],
+  api: Parameters<typeof createFakeApi>[0] = {}
+): Promise<void> {
+  vi.stubGlobal('api', createFakeApi({ ...api, plugin: { ...api.plugin, scanHeaders } }))
   act(() => {
     useProjectStore.getState().setProject(sampleProject())
   })
@@ -150,5 +156,100 @@ describe('analysis view: what the scan could not read', () => {
     expect(screen.getByText('EACCES: permission denied')).toBeInTheDocument()
     expect(screen.queryByText('Dependency Issues')).not.toBeInTheDocument()
     expect(screen.queryByText('No conflicts detected')).not.toBeInTheDocument()
+  })
+})
+
+describe('analysis view: the report as a file', () => {
+  const saveFile = vi.fn<Window['api']['dialog']['saveFile']>()
+  const saveToPath = vi.fn<Window['api']['plugin']['saveToPath']>()
+
+  /**
+  Shows the view over a scan with one conflict, one missing plugin and one file not read
+  */
+  async function renderFindings(): Promise<void> {
+    const scanHeaders = vi.fn<Window['api']['plugin']['scanHeaders']>().mockResolvedValue({
+      headers: [
+        { ...header('Alpha', ['Scene_Map.prototype.update']), base: ['Core'] },
+        header('Beta', ['Scene_Map.prototype.update'])
+      ],
+      skipped: [{ filename: 'Latin1.js', reason: 'not UTF-8' }]
+    })
+    await renderScanned(scanHeaders, { dialog: { saveFile }, plugin: { saveToPath } })
+  }
+
+  beforeEach(() => {
+    setUp()
+    saveFile.mockReset().mockResolvedValue('out/report.md')
+    saveToPath.mockReset().mockResolvedValue({ success: true, path: 'out/report.md', sha256: '' })
+  })
+
+  afterEach(unstubGlobals)
+
+  it('writes the findings it shows to the file chosen in the save dialog', async () => {
+    expect.hasAssertions()
+
+    await renderFindings()
+    await userEvent.click(screen.getByRole('button', { name: 'Export report' }))
+    await waitFor(() => {
+      expect(toasts()).toStrictEqual([['success', 'Analysis report exported to out/report.md']])
+    })
+
+    expect(saveFile.mock.calls).toStrictEqual([
+      [
+        {
+          defaultPath: 'plugin-analysis.md',
+          filters: [{ name: 'Markdown Files', extensions: ['md'] }]
+        }
+      ]
+    ])
+    expect(saveToPath.mock.calls).toStrictEqual([['out/report.md', expect.any(String)]])
+  })
+
+  it('gives the file the texts the view shows and the counts, but not where the project is', async () => {
+    expect.hasAssertions()
+
+    await renderFindings()
+    await userEvent.click(screen.getByRole('button', { name: 'Export report' }))
+    await waitFor(() => {
+      expect(saveToPath).toHaveBeenCalledTimes(1)
+    })
+    const text = saveToPath.mock.calls[0]?.[1] ?? ''
+    const findings = [
+      'Scene_Map.prototype.update',
+      `Alpha ${RIGHT_ARROW} Beta`,
+      '"Alpha" requires "Core" but it was not found in the project',
+      `Latin1.js ${EM_DASH} not UTF-8`,
+      '1 plugin file could not be read and was not checked for conflicts'
+    ]
+
+    expect(findings.filter((each) => screen.queryByText(each) === null)).toStrictEqual([])
+    expect(findings.filter((each) => !text.includes(each))).toStrictEqual([])
+    expect(text).toContain('- Plugins scanned: 2\n- Plugin files not read: 1\n')
+    expect(text).not.toContain('/project')
+  })
+
+  it('writes and says nothing when the save dialog is cancelled', async () => {
+    expect.hasAssertions()
+
+    saveFile.mockResolvedValue(null)
+    await renderFindings()
+    await userEvent.click(screen.getByRole('button', { name: 'Export report' }))
+    await waitFor(() => {
+      expect(saveFile).toHaveBeenCalledTimes(1)
+    })
+
+    expect(saveToPath).not.toHaveBeenCalled()
+    expect(toasts()).toStrictEqual([])
+  })
+
+  it('offers no report of a scan that failed', async () => {
+    expect.hasAssertions()
+
+    await renderScanned(
+      vi.fn<Window['api']['plugin']['scanHeaders']>().mockRejectedValue(new Error('EACCES'))
+    )
+
+    expect(screen.getByRole('button', { name: 'Export report' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Rescan' })).toBeEnabled()
   })
 })

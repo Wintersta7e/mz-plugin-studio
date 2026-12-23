@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useProjectStore } from '../../stores'
+import { useProjectStore, useToastStore } from '../../stores'
 import {
   ChevronDown,
   ChevronRight,
@@ -7,16 +7,24 @@ import {
   Info,
   CheckCircle,
   AlertCircle,
+  Download,
   RefreshCw
 } from 'lucide-react'
 import { Button } from '../ui/button'
+import {
+  conflictText,
+  formatAnalysisReport,
+  issueText,
+  NO_CONFLICTS,
+  NO_ISSUES,
+  notReadText,
+  skippedText
+} from '../../lib/analysis-report'
+import { exportText } from '../../lib/export-text'
 import { cn } from '../../lib/utilities'
 import type { ConflictReport, PluginConflict } from '../../lib/conflict-detector'
 import type { DependencyIssue, DependencyReport } from '../../lib/dependency-analyzer'
 import type { SkippedPluginFile } from '../../../../shared/ipc-types'
-
-const EM_DASH = '\u{2014}'
-const RIGHT_ARROW = '\u{2192}'
 
 // Each entry keyed by its text and how often it came before, so a repeat keeps a key of its own
 function keyedByText<T>(
@@ -159,11 +167,10 @@ function NoneAmongRead({ text }: Readonly<{ text: string }>) {
 
 // How many plugin files the conflict check could not cover, as the scan could not read them
 function NotReadNote({ count }: Readonly<{ count: number }>) {
-  const files = count === 1 ? '1 plugin file' : `${String(count)} plugin files`
   return (
     <div className="flex items-center gap-2 pt-3 text-sm text-amber-500">
       <AlertTriangle className="h-4 w-4" />
-      {`${files} could not be read and ${count === 1 ? 'was' : 'were'} not checked for conflicts`}
+      {notReadText(count)}
     </div>
   )
 }
@@ -172,7 +179,7 @@ function ConflictList({
   conflicts,
   notRead
 }: Readonly<{ conflicts: readonly PluginConflict[]; notRead: number }>) {
-  if (notRead === 0 && conflicts.length === 0) return <NoneFound text="No conflicts detected" />
+  if (notRead === 0 && conflicts.length === 0) return <NoneFound text={NO_CONFLICTS} />
   if (conflicts.length === 0) {
     return (
       <>
@@ -192,7 +199,7 @@ function ConflictList({
             ) : (
               <Info className="h-4 w-4 text-blue-500" />
             )}
-            <code className="text-sm font-medium">{conflict.method}</code>
+            <code className="text-sm font-medium">{conflictText(conflict).title}</code>
             <span
               className={cn(
                 'rounded-full px-2 py-0.5 text-xs',
@@ -205,7 +212,7 @@ function ConflictList({
             </span>
           </div>
           <div className="pl-6 pt-1 text-sm text-muted-foreground">
-            {conflict.plugins.map((p) => p || '(unnamed)').join(` ${RIGHT_ARROW} `)}
+            {conflictText(conflict).detail}
           </div>
         </div>
       ))}
@@ -218,8 +225,7 @@ function IssueList({
   notRead
 }: Readonly<{ issues: readonly DependencyIssue[]; notRead: number }>) {
   if (issues.length === 0) {
-    const text = 'No dependency issues'
-    return notRead === 0 ? <NoneFound text={text} /> : <NoneAmongRead text={text} />
+    return notRead === 0 ? <NoneFound text={NO_ISSUES} /> : <NoneAmongRead text={NO_ISSUES} />
   }
   const keyed = keyedByText(issues, (issue) => `${issue.type}:${issue.pluginName}:${issue.message}`)
   return (
@@ -232,7 +238,7 @@ function IssueList({
             ) : (
               <AlertTriangle className="h-4 w-4 text-amber-500" />
             )}
-            <span className="text-sm">{issue.message}</span>
+            <span className="text-sm">{issueText(issue).title}</span>
             <span
               className={cn(
                 'rounded-full px-2 py-0.5 text-xs',
@@ -244,8 +250,8 @@ function IssueList({
               {issue.severity}
             </span>
           </div>
-          {issue.details !== undefined && issue.details !== '' && (
-            <div className="pl-6 pt-1 text-xs text-muted-foreground">{issue.details}</div>
+          {issueText(issue).detail !== '' && (
+            <div className="pl-6 pt-1 text-xs text-muted-foreground">{issueText(issue).detail}</div>
           )}
         </div>
       ))}
@@ -270,7 +276,7 @@ function SkippedCard({ skipped }: Readonly<{ skipped: readonly SkippedPluginFile
       <ul className="space-y-1 pt-3 text-sm">
         {skipped.map((file) => (
           <li key={file.filename} className="text-amber-500">
-            {`${file.filename} ${EM_DASH} ${file.reason}`}
+            {skippedText(file)}
           </li>
         ))}
       </ul>
@@ -368,28 +374,49 @@ function AnalysisReport({
   )
 }
 
-export function AnalysisView() {
-  const project = useProjectStore((s) => s.project)
+// The analysis as a Markdown file, saved where the user chooses
+async function exportReport(report: Parameters<typeof formatAnalysisReport>[0]): Promise<void> {
+  const filePath = await exportText({
+    text: formatAnalysisReport(report),
+    defaultPath: 'plugin-analysis.md',
+    filters: [{ name: 'Markdown Files', extensions: ['md'] }]
+  })
+  if (filePath === undefined) return
+  useToastStore
+    .getState()
+    .addToast({ type: 'success', message: `Analysis report exported to ${filePath}` })
+}
+
+// The view's title and its actions; without a finished scan there is no report to export
+function AnalysisHeader({ projectPath }: Readonly<{ projectPath: string }>) {
   const conflictReport = useProjectStore((s) => s.conflictReport)
   const dependencyReport = useProjectStore((s) => s.dependencyReport)
-  const scanSkipped = useProjectStore((s) => s.scanSkipped)
-  const scanFailure = useProjectStore((s) => s.scanFailure)
+  const skipped = useProjectStore((s) => s.scanSkipped)
   const isScanning = useProjectStore((s) => s.isScanning)
   const scanDependencies = useProjectStore((s) => s.scanDependencies)
 
-  // The cards' open state outlives a rescan and a project change, as the view does
-  const [isConflictsOpen, setIsConflictsOpen] = useState(true)
-  const [isDependenciesOpen, setIsDependenciesOpen] = useState(true)
-
-  if (!project) return <NoProject />
-
-  const isInitialScan = isScanning && !conflictReport && !dependencyReport
-
   return (
-    <div className="flex-1 overflow-auto p-6" data-testid="analysis-view">
-      {/* Header row */}
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-xl font-semibold">Plugin Analysis</h2>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-xl font-semibold">Plugin Analysis</h2>
+      <div className="flex gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            if (!conflictReport || !dependencyReport) return
+            void exportReport({
+              conflicts: conflictReport.conflicts,
+              dependencies: dependencyReport,
+              scanned: dependencyReport.pluginNames.length,
+              skipped,
+              projectPath
+            })
+          }}
+          disabled={isScanning || !conflictReport || !dependencyReport}
+        >
+          <Download className="mr-1 h-4 w-4" />
+          Export report
+        </Button>
         <Button
           variant="outline"
           size="sm"
@@ -402,6 +429,29 @@ export function AnalysisView() {
           Rescan
         </Button>
       </div>
+    </div>
+  )
+}
+
+export function AnalysisView() {
+  const project = useProjectStore((s) => s.project)
+  const conflictReport = useProjectStore((s) => s.conflictReport)
+  const dependencyReport = useProjectStore((s) => s.dependencyReport)
+  const scanSkipped = useProjectStore((s) => s.scanSkipped)
+  const scanFailure = useProjectStore((s) => s.scanFailure)
+  const isScanning = useProjectStore((s) => s.isScanning)
+
+  // The cards' open state outlives a rescan and a project change, as the view does
+  const [isConflictsOpen, setIsConflictsOpen] = useState(true)
+  const [isDependenciesOpen, setIsDependenciesOpen] = useState(true)
+
+  if (!project) return <NoProject />
+
+  const isInitialScan = isScanning && !conflictReport && !dependencyReport
+
+  return (
+    <div className="flex-1 overflow-auto p-6" data-testid="analysis-view">
+      <AnalysisHeader projectPath={project.path} />
 
       {/* Loading state during initial scan */}
       {isInitialScan && <ScanSkeleton />}

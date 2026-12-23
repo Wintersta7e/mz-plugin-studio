@@ -699,6 +699,10 @@ Severity is based on the class's popularity across the MZ plugin ecosystem:
 
 Click the **Rescan** button to re-analyze after making changes. Scanning also runs automatically when you load or switch projects.
 
+### Exporting the Report
+
+Click **Export report** to save the analysis as a Markdown file, for example to send it with a bug report. It holds the conflicts and dependency issues the view shows, how many plugins were scanned, and each plugin file that could not be read, with the reason. It names the project's folder, but not where the folder is on your computer. The button is off while a scan runs and after a scan that failed.
+
 ### Limitations
 
 - Only detects prototype assignment patterns (not `Object.defineProperty`)
