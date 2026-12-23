@@ -63,12 +63,16 @@ async function openApp({ id }: ShortcutDefinition): Promise<() => void> {
 }
 
 /**
-What a command can change: the plugins, the view, the settings, what main was asked and what shows
+What a command can change: the plugins, the view, the settings, what main was asked and what shows.
+The writes of the saved state are left out: they follow changes by half a second on a clock of their
+own, so whether one shows here tells how long the way took and not what the command did
 */
 function appState(): string {
   const { openPlugins, activePluginId, dirtyByPluginId, plugin } = usePluginStore.getState()
   const { activeTab, previewCollapsed } = useUIStore.getState()
-  const groups = Object.entries<object>({ ...globalThis.api })
+  const groups = Object.entries<object>({ ...globalThis.api }).filter(
+    ([group]) => group !== 'storage'
+  )
   const calls = groups.flatMap(([group, api]) => {
     const members: [string, unknown][] = Object.entries(api)
     return members.flatMap(([name, member]) => {
