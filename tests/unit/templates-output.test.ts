@@ -644,10 +644,8 @@ function optionCombinations(id: string): Record<string, unknown>[] {
 
 type PluginRun = ReturnType<typeof evaluatePlugin>
 
-// How the output of one combination fails to load with every game object null, or null when
-// it loads
-function loadFailure(id: string, values: Record<string, unknown>): PluginRun['threw'] {
-  const code = templateOf(id).generate(values)
+// How a template's code fails to load with every game object null, or null when it loads
+function loadFailure(code: string): PluginRun['threw'] {
   const loaded = evaluatePlugin(`${LOADING_ENGINE}\n${code}`, { mode: 'template' })
   return loaded.compileProblem?.message ?? loaded.threw
 }
@@ -657,9 +655,17 @@ describe('every template option while the plugins load', () => {
     const outputs = templateIds().flatMap((id) =>
       optionCombinations(id).map((values) => ({ id, values }))
     )
+    // Combinations that differ only in a choice the code does not use give the same text, which
+    // loads the same way each time: each text loads once and answers for all of them
+    const failures = new Map<string, PluginRun['threw']>()
     const failing: string[] = []
     for (const { id, values } of outputs) {
-      const failure = loadFailure(id, values)
+      const code = templateOf(id).generate(values)
+      let failure = failures.get(code)
+      if (failure === undefined) {
+        failure = loadFailure(code)
+        failures.set(code, failure)
+      }
       if (failure !== null) failing.push(`${id} ${JSON.stringify(values)}: ${failure}`)
     }
     process.stdout.write(
