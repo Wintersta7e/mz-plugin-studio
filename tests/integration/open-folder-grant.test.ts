@@ -88,6 +88,8 @@ async function session(userData: string) {
     counted.rows += 1
     dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [folder] })
     const returned = await ipc.invoke('dialog:open-folder')
+    // The dialog answers before the folder it granted is kept
+    await access.projectRootsSaved()
     const roots = rootsOf(await keptRoots(userData, access.PROJECT_ROOTS_FILE))
     const root: unknown =
       typeof returned === 'object' && returned !== null ? Reflect.get(returned, 'root') : undefined

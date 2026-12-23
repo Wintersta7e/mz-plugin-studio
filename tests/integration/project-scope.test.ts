@@ -7,7 +7,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { MessageBoxReturnValue, OpenDialogReturnValue, SaveDialogReturnValue } from 'electron'
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   ACCESS_DENIED,
   INVOKE_CHANNELS,
@@ -24,7 +24,7 @@ vi.mock<{ ipcMain: object }>(import('electron'), () => ({ ipcMain: {} }))
 Every filesystem call under a synthetic network host: on Windows looking one up sends the
 user's credentials. Matched by the host name, as a posix join folds the leading `//`.
 */
-const { NETWORK_HOST, networkCalls, renameFailures, renamedTo } = vi.hoisted(() => ({
+const { NETWORK_HOST, networkCalls, renameFailures, renamedTo, rootsWrite } = vi.hoisted(() => ({
   NETWORK_HOST: 'synthetic-host',
   networkCalls: [] as string[],
   /**
@@ -34,10 +34,26 @@ const { NETWORK_HOST, networkCalls, renameFailures, renamedTo } = vi.hoisted(() 
   /**
   Where each finished rename put its file, in order
   */
-  renamedTo: [] as unknown[]
+  renamedTo: [] as unknown[],
+  /**
+  Runs while a new list of granted folders is on its way to the disk, before its file is synced
+  */
+  rootsWrite: { beforeSync: undefined as (() => Promise<void>) | undefined }
 }))
 vi.mock(import('node:fs/promises'), async (importOriginal) => {
-  const actual: Record<string, unknown> = { ...(await importOriginal()) }
+  const original = await importOriginal()
+  const open: typeof original.open = async (file, ...rest) => {
+    const handle = await original.open(file, ...rest)
+    if (typeof file === 'string' && path.basename(file).startsWith('.project-roots.json.')) {
+      const sync = handle.sync.bind(handle)
+      handle.sync = async () => {
+        await rootsWrite.beforeSync?.()
+        await sync()
+      }
+    }
+    return handle
+  }
+  const actual: Record<string, unknown> = { ...original, open }
   const recorded = Object.entries(actual).map(([name, member]): [string, unknown] => {
     if (typeof member !== 'function') return [name, member]
     return [
@@ -113,14 +129,24 @@ async function twoProjects(): Promise<{ a: string; b: string }> {
 }
 
 /**
-Waits for `count` saves of the dialog folders kept in `userData`: a folder pick and a project load
-answer before theirs ends, and a save still running would fail inside the next test
+Runs `beforeSync` in every save of the granted folders until the test ends
 */
-async function dialogFoldersSaved(userData: string, count: number): Promise<void> {
+function onRootsWrite(beforeSync: () => Promise<void>): void {
+  rootsWrite.beforeSync = beforeSync
+  onTestFinished(() => {
+    rootsWrite.beforeSync = undefined
+  })
+}
+
+/**
+Waits for the two saves of the dialog folders kept in `userData`, a folder pick's and a project
+load's: each answers before its own ends, and a save still running would fail inside the next test
+*/
+async function dialogFoldersSaved(userData: string): Promise<void> {
   const file = path.join(userData, 'dialog-folders.json')
   await vi.waitFor(() => {
     const saved = renamedTo.filter((target) => target === file).length
-    if (saved < count) throw new Error(`${String(saved)} of ${String(count)} saves ended`)
+    if (saved < 2) throw new Error(`${String(saved)} of 2 saves ended`)
   })
 }
 
@@ -156,7 +182,7 @@ function field(value: unknown, key: string): unknown {
 
 // Describe blocks run in shuffled order: the count prints once the last of them ends
 const counted = { checked: 0, describes: 0 }
-const DESCRIBES = 4
+const DESCRIBES = 5
 
 function checkedProblems(): string[] {
   counted.describes += 1
@@ -336,6 +362,8 @@ describe('project scope: kept folders', () => {
     const userData = await freshFolder('project-scope-user-data-')
     const first = await session(userData)
     await first.choose(a)
+    // The pick answers before the folder is kept; a restart reads the file
+    await first.access.projectRootsSaved()
     const second = await session(userData)
 
     expect(second.access.getCurrentProjectRoot()).toBeUndefined()
@@ -347,10 +375,13 @@ describe('project scope: kept folders', () => {
     counted.checked += 1
 
     await expect(second.ipc.invoke('plugin:list', a)).resolves.toContain('Fixture_HandWritten.js')
+
+    await second.access.projectRootsSaved()
+
     await expect(readKept(userData)).resolves.toStrictEqual({ roots: [path.resolve(a)] })
 
     // The pick in the first session and the load in the second
-    await dialogFoldersSaved(userData, 2)
+    await dialogFoldersSaved(userData)
   })
 
   it('grants nothing from a missing or broken file of granted folders, and never fails on it', async () => {
@@ -416,6 +447,73 @@ describe('project scope: kept folders', () => {
     expect(renameFailures).toStrictEqual([])
     await expect(readKept(userData)).resolves.toStrictEqual({ roots: [path.resolve(a)] })
     expect(log.warn).not.toHaveBeenCalled()
+  })
+})
+
+describe('project scope: while the granted folders are saved', () => {
+  afterEach(removeTemps)
+
+  afterAll(afterAllTests(checkedProblems))
+
+  it('opens a picked project before the list of granted folders reaches the disk', async () => {
+    expect.assertions(5)
+
+    const { a } = await twoProjects()
+    const userData = await freshFolder('project-scope-user-data-')
+    const { access, choose, dialog, ipc } = await session(userData)
+    const saving = Promise.withResolvers<boolean>()
+    const disk = Promise.withResolvers<boolean>()
+    onTestFinished(() => {
+      disk.resolve(true)
+    })
+    onRootsWrite(async () => {
+      saving.resolve(true)
+      await disk.promise
+    })
+
+    // Each settles while the disk holds the list back
+    await expect(choose(a)).resolves.toStrictEqual({ kind: 'project', root: a })
+    await expect(ipc.invoke('project:load', a)).resolves.toMatchObject({ path: a })
+
+    await saving.promise
+
+    expect({
+      openProject: access.getCurrentProjectRoot(),
+      isListSaved: existsSync(path.join(userData, 'project-roots.json'))
+    }).toStrictEqual({ openProject: path.resolve(a), isListSaved: false })
+    expect(dialog.showMessageBox).not.toHaveBeenCalled()
+
+    disk.resolve(true)
+    await access.projectRootsSaved()
+
+    await expect(readKept(userData)).resolves.toStrictEqual({ roots: [path.resolve(a)] })
+
+    // The pick and the load
+    await dialogFoldersSaved(userData)
+  })
+
+  it('opens a picked project when saving the list of granted folders fails, and logs it once', async () => {
+    expect.assertions(4)
+
+    const { a } = await twoProjects()
+    const userData = await freshFolder('project-scope-user-data-')
+    const { access, choose, ipc, log } = await session(userData)
+    onRootsWrite(async () => {
+      await Promise.reject(new Error('ENOSPC: no space left on device, fsync'))
+    })
+    await choose(a)
+    await access.projectRootsSaved()
+
+    expect(log.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^\[file-access\] Could not save .*project-roots\.json: ENOSPC/)
+    )
+    expect(existsSync(path.join(userData, 'project-roots.json'))).toBe(false)
+
+    await expect(ipc.invoke('project:load', a)).resolves.toMatchObject({ path: a })
+    expect(access.getCurrentProjectRoot()).toBe(path.resolve(a))
+
+    await access.projectRootsSaved()
+    await dialogFoldersSaved(userData)
   })
 })
 

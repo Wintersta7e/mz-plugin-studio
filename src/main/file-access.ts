@@ -172,7 +172,8 @@ async function readPersistedRoots(directory: string): Promise<string[]> {
 
 /**
 Grant a project folder the user chose in the folder dialog or confirmed opening; it moves to
-the front of the kept list. A failed write is logged and the grant still holds this session.
+the front of the kept list. The grant holds from the call on: only what has to read the kept list
+back waits for the promise, which never rejects. A failed write is logged.
 */
 export async function recordProjectRoot(
   projectPath: string,
@@ -199,6 +200,14 @@ export async function recordProjectRoot(
       log.warn(`[file-access] Could not save ${file}: ${reasonOf(error)}`)
     }
   })()
+  await session.persisting
+}
+
+/**
+Resolves once every save of the kept list started so far has ended
+@internal exported for tests
+*/
+export async function projectRootsSaved(): Promise<void> {
   await session.persisting
 }
 

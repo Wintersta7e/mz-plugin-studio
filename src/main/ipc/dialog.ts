@@ -167,7 +167,8 @@ async function openFolderDialog(
   const count = String(candidates.length)
   if ('root' in found) {
     log.info(`[dialog:open-folder] Picked ${selected}; project ${found.root} (${count} candidates)`)
-    await recordProjectRoot(found.root)
+    // Granted from here on; the disk may take its time to keep it
+    void recordProjectRoot(found.root)
     return { kind: 'project', root: found.root }
   }
   log.info(`[dialog:open-folder] Picked ${selected}; project none (${count} candidates)`)

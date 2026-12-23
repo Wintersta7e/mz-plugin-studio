@@ -20,6 +20,7 @@ import {
   openFromBrowser,
   openProject,
   pluginsDirectory,
+  projectKept,
   queueDialog,
   save,
   saveAndWaitForWrite,
@@ -135,6 +136,7 @@ test('saves an imported plugin byte-identical after a relaunch', async ({ twin }
   const tabs = await tabNames(twin.page)
   expect(tabs).toContain(file.replace(/\.js$/, ''))
   await assertDialogsDrained(twin.app)
+  await projectKept(twin.userDataDir, project)
   // The queue is empty: a prompt on the way out fails the close
   await closeWithin(twin.app)
 

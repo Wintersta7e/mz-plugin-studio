@@ -130,7 +130,7 @@ describe('open project: where the folder dialog opens', () => {
     await mkdir(picked)
     const loaded = await project()
     const userData = await freshFolder('open-project-user-data-')
-    const { ipc, choose, seedFor, answer } = await session(userData)
+    const { ipc, access, choose, seedFor, answer } = await session(userData)
     await choose(picked)
 
     await expect(seedFor(suggested)).resolves.toBe(elsewhere)
@@ -147,6 +147,8 @@ describe('open project: where the folder dialog opens', () => {
 
       expect(kept).toStrictEqual({ folders: { 'open-folder': path.dirname(loaded) } })
     })
+    // So does the load before the folder it opened is kept
+    await access.projectRootsSaved()
   })
 })
 
@@ -280,6 +282,8 @@ describe('open project: picking a folder', () => {
       const { access, choose, seedFor } = await session(userData)
 
       const result = await choose(picked)
+      // The dialog answers before the folder it granted is kept
+      await access.projectRootsSaved()
       const kept = await rootsFile(userData)
       countPick(kept)
 

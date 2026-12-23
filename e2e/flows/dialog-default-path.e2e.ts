@@ -13,6 +13,7 @@ import {
   loadFixtureProject,
   newPlugin,
   pluginsDirectory,
+  projectKept,
   queueDialog,
   settle,
   stubDialogs,
@@ -67,6 +68,7 @@ test('opens the folder dialog beside the most recent project after a restart', a
   await expect
     .poll(() => readJson(file))
     .toEqual({ folders: { 'open-folder': path.dirname(project) } })
+  await projectKept(twin.userDataDir, project)
   await closeApp(twin.app)
 
   const { app, page } = await launchTwin({ userDataDir: twin.userDataDir })

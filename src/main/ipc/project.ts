@@ -101,7 +101,8 @@ async function loadGrantedProject(
   if (!isGranted && !(await isOpenConfirmed(dialog, root))) {
     refuse('project:load', root, PROJECT_OPEN_CANCELLED)
   }
-  await recordProjectRoot(root)
+  // Granted from here on; the disk may take its time to keep it
+  void recordProjectRoot(root)
   const project = await runProjectLoad(root)
   setCurrentProjectRoot(root)
   // The next folder dialog opens beside it, as after picking it there

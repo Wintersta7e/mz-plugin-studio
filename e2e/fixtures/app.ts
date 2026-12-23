@@ -459,6 +459,21 @@ export async function openProject(
 }
 
 /**
+Waits until the profile keeps `projectPath` as the project folder opened last: main opens a project
+before it has saved that list, which the next start on the profile reads
+*/
+export async function projectKept(userDataDirectory: string, projectPath: string): Promise<void> {
+  const file = path.join(userDataDirectory, 'project-roots.json')
+  await expect
+    .poll(() => {
+      if (!existsSync(file)) return
+      const kept: unknown = JSON.parse(readFileSync(file, 'utf8'))
+      return kept
+    })
+    .toEqual({ roots: [projectPath] })
+}
+
+/**
 The game title the status bar shows once the project is open
 */
 export function projectTitle(projectPath: string): string {
