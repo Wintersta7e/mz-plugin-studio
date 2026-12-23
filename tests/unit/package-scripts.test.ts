@@ -563,15 +563,20 @@ describe('package.json scripts: mutation testing', () => {
       cwd: ROOT,
       encoding: 'utf8'
     })
-    const bare = spawnSync(process.execPath, ['scripts/mutation.mjs'], {
-      cwd: ROOT,
-      encoding: 'utf8'
-    })
 
     expect({ status: run.status, stdout: run.stdout }).toStrictEqual({
       status: 0,
       stdout: 'mutation: no src change\n'
     })
+  })
+
+  // A test of its own: each run of the script loads the whole mutation tester
+  it('mutation testing without a range prints its usage', () => {
+    const bare = spawnSync(process.execPath, ['scripts/mutation.mjs'], {
+      cwd: ROOT,
+      encoding: 'utf8'
+    })
+
     expect({ status: bare.status, stdout: bare.stdout }).toStrictEqual({
       status: 2,
       stdout: 'usage: node scripts/mutation.mjs --since <base>\n'
