@@ -9,6 +9,7 @@ import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = path.resolve(process.cwd(), 'scripts/check-golden-commits.mjs')
 const GOLDEN = 'tests/golden/__golden__'
+const BASELINES = 'e2e/__screenshots__/linux'
 // No user or system git configuration reaches the throwaway repositories.
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
 const IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid']
@@ -66,7 +67,15 @@ const counts = (
   y: number,
   z: number,
   w: number,
-  { subjects = 0, trailers = 0, bots = 0, refactors = 0, refactorLines = 0 } = {}
+  {
+    subjects = 0,
+    trailers = 0,
+    bots = 0,
+    refactors = 0,
+    refactorLines = 0,
+    baselines = 0,
+    pngs = 0
+  } = {}
 ): string =>
   `commits ${String(n)}; src commits ${String(s)}; refactor commits ${String(refactors)}; ` +
   `golden lines changed in refactor commits ${String(refactorLines)}; ` +
@@ -75,7 +84,8 @@ const counts = (
   `user-visible golden changes without CHANGELOG ${String(z)}; ` +
   `golden lines deleted in test-only commits ${String(w)}; subjects over 72 ${String(subjects)}; ` +
   `trailers not allowed ${String(trailers)}; co-authors not allowed 0; ` +
-  `bot commits skipped ${String(bots)}`
+  `bot commits skipped ${String(bots)}; ` +
+  `baseline commits ${String(baselines)}, PNGs ${String(pngs)}`
 
 const short = (sha: string): string => sha.slice(0, 7)
 
@@ -425,6 +435,102 @@ describe('golden commit check: refactor commits', GIT_TEST_BOUND, () => {
       status: 0,
       lines: [counts(2, 1, 0, 0, 0, 0)]
     })
+  })
+})
+
+describe('golden commit check: visual baseline commits', GIT_TEST_BOUND, () => {
+  afterEach(removeRepositories)
+
+  it('fails a baseline commit that also changes another file', () => {
+    const { directory, base } = makeRepository()
+    write(directory, `${BASELINES}/a-dark.png`, 'a')
+    write(directory, 'README.md', 'Changed\n')
+    const sha = commit(directory, 'test: re-baseline a\n\n- a-dark.png: the header moved')
+
+    expect(check(directory, [`${base}..HEAD`])).toStrictEqual({
+      status: 1,
+      lines: [
+        counts(1, 0, 0, 0, 0, 0, { baselines: 1, pngs: 1 }),
+        `FAIL ${short(sha)} baseline commit touches other files: README.md`
+      ]
+    })
+  })
+
+  it('fails a baseline commit whose body leaves out a changed image', () => {
+    const { directory, base } = makeRepository()
+    write(directory, `${BASELINES}/a-dark.png`, 'a')
+    write(directory, `${BASELINES}/b-dark.png`, 'b')
+    const sha = commit(directory, 'test: re-baseline a and b-dark.png\n\n- a-dark.png: moved')
+
+    expect(check(directory, [`${base}..HEAD`])).toStrictEqual({
+      status: 1,
+      lines: [
+        counts(1, 0, 0, 0, 0, 0, { baselines: 1, pngs: 2 }),
+        `FAIL ${short(sha)} baseline commit body omits: b-dark.png`
+      ]
+    })
+  })
+
+  it('does not take a longer file name for the image it ends with', () => {
+    const { directory, base } = makeRepository()
+    write(directory, `${BASELINES}/a-dark.png`, 'a')
+    write(directory, `${BASELINES}/data-dark.png`, 'b')
+    write(directory, `${BASELINES}/meta-a-dark.png`, 'c')
+    const sha = commit(directory, 'test: re-baseline\n\n- data-dark.png, meta-a-dark.png: moved')
+
+    expect(check(directory, [`${base}..HEAD`])).toStrictEqual({
+      status: 1,
+      lines: [
+        counts(1, 0, 0, 0, 0, 0, { baselines: 1, pngs: 3 }),
+        `FAIL ${short(sha)} baseline commit body omits: a-dark.png`
+      ]
+    })
+  })
+})
+
+describe('golden commit check: named visual baselines and bots', GIT_TEST_BOUND, () => {
+  afterEach(removeRepositories)
+
+  it('passes a baseline commit that names every added, changed and deleted image', () => {
+    const { directory, base } = makeRepository()
+    write(directory, `${BASELINES}/a-dark.png`, 'a')
+    write(directory, `${BASELINES}/b-dark.png`, 'b')
+    commit(directory, `test: re-baseline\n\n- ${BASELINES}/a-dark.png and b-dark.png.`)
+    write(directory, `${BASELINES}/a-dark.png`, 'changed')
+    rmSync(path.join(directory, BASELINES, 'b-dark.png'))
+    commit(directory, 'test: re-baseline\n\n- `a-dark.png` moved; b-dark.png is gone')
+
+    expect(check(directory, [`${base}..HEAD`])).toStrictEqual({
+      status: 0,
+      lines: [counts(2, 0, 0, 0, 0, 0, { baselines: 2, pngs: 4 })]
+    })
+  })
+
+  it('checks the baselines of a bot commit whose message it skips', () => {
+    const { directory, base } = makeRepository()
+    write(directory, `${BASELINES}/a-dark.png`, 'a')
+    const sha = botCommit(directory, HOST_IDENTITY)
+
+    expect(check(directory, [`${base}..HEAD`])).toStrictEqual({
+      status: 1,
+      lines: [
+        counts(1, 0, 0, 0, 0, 0, { bots: 1, baselines: 1, pngs: 1 }),
+        `FAIL ${short(sha)} baseline commit body omits: a-dark.png`,
+        `FAIL ${short(sha)} baseline commit touches other files: notes.txt`
+      ]
+    })
+  })
+
+  it('counts no baseline commit in a range that changes no image', () => {
+    const { directory, base } = makeRepository()
+    write(directory, 'README.md', 'Changed\n')
+    commit(directory, 'docs: mention a-dark.png')
+
+    const { status, lines } = check(directory, [`${base}..HEAD`])
+
+    expect(status).toBe(0)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/; baseline commits 0, PNGs 0$/)
   })
 })
 

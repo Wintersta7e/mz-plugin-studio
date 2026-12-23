@@ -4,7 +4,9 @@
 //   - a commit that changes no src/ file deletes no golden line;
 //   - a changed user-visible golden (generated output) comes with a CHANGELOG.md change,
 //     unless a commit that changes no src/ file only adds whole cases (or index lines) to it;
-//   - a commit whose subject type is `refactor` adds, deletes or changes no golden line.
+//   - a commit whose subject type is `refactor` adds, deletes or changes no golden line;
+//   - a commit that changes a visual baseline (e2e/__screenshots__/) changes nothing but baseline
+//     images, and its body gives the file name of each one it adds, changes or deletes.
 // And the commit-message rules over the same range (older history predates them):
 //   - a subject is at most 72 characters;
 //   - the only trailer is `Co-Authored-By:` (exact case), naming an allowed co-author, read from
@@ -20,6 +22,9 @@ import { pathToFileURL } from 'node:url'
 
 const GOLDEN = 'tests/golden/__golden__/'
 const USER_VISIBLE = ['templates/', 'generator/', 'raw-mode/', 'mzparams/'].map((d) => GOLDEN + d)
+const BASELINES = 'e2e/__screenshots__/'
+// A file name in prose: a full stop that ends the sentence is not part of it.
+const FILE_NAME = /[\w-]+(?:\.[\w-]+)+/g
 const CASE_HEADER = '+// ==== case:'
 const REMOVED_CASE_HEADER = '-// ==== case:'
 const NO_COMMIT = /^0+$/
@@ -308,7 +313,7 @@ const isBotCommit = ({ email, committer }, openedBy) =>
   (openedBy === undefined ? committer === HOST_COMMITTER_EMAIL : openedBy === BOT_LOGIN)
 
 /**
-@typedef {{ src: number, refactors: number, refactorLines: number, x: number, y: number, z: number, w: number, subjects: number, trailers: number, coAuthors: number, bots: number }} RuleCounts
+@typedef {{ src: number, refactors: number, refactorLines: number, baselines: number, pngs: number, baselineProblems: number, x: number, y: number, z: number, w: number, subjects: number, trailers: number, coAuthors: number, bots: number }} RuleCounts
 @typedef {(sha: string, rule: string, file: string) => void} Fail
 @typedef {{ sha: string, touchesSource: boolean, touchesChangelog: boolean, counts: RuleCounts, fail: Fail }} CommitScope
 @typedef {{ status: string, file: string }} Change
@@ -408,6 +413,32 @@ function checkRefactor(sha, counts, fail) {
 }
 
 /**
+The visual baseline rule on one commit, whoever made it: a commit that changes a baseline image
+changes only those, and its body names each one.
+@param {string} sha
+@param {Change[]} changes
+@param {RuleCounts} counts
+@param {Fail} fail
+*/
+function checkBaselines(sha, changes, counts, fail) {
+  if (changes.every(({ file }) => !file.startsWith(BASELINES))) return
+  counts.baselines++
+  const named = new Set(commitMessage(sha).body.match(FILE_NAME))
+  for (const { file } of changes) {
+    if (!file.startsWith(BASELINES) || !file.endsWith('.png')) {
+      counts.baselineProblems++
+      fail(sha, 'baseline commit touches other files', file)
+      continue
+    }
+    counts.pngs++
+    const name = path.posix.basename(file)
+    if (named.has(name)) continue
+    counts.baselineProblems++
+    fail(sha, 'baseline commit body omits', name)
+  }
+}
+
+/**
 The golden-file rules on one commit.
 @param {string} sha
 @param {RuleCounts} counts
@@ -416,6 +447,7 @@ The golden-file rules on one commit.
 function checkGoldens(sha, counts, fail) {
   checkRefactor(sha, counts, fail)
   const changes = changedPaths(sha)
+  checkBaselines(sha, changes, counts, fail)
   const touchesSource = changes.some(({ file }) => file.startsWith('src/'))
   const touchesChangelog = changes.some(({ file }) => file === 'CHANGELOG.md')
   const golden = changes.filter(({ file }) => file.startsWith(GOLDEN))
@@ -458,6 +490,9 @@ function checkRange(range, openedBy) {
     src: 0,
     refactors: 0,
     refactorLines: 0,
+    baselines: 0,
+    pngs: 0,
+    baselineProblems: 0,
     x: 0,
     y: 0,
     z: 0,
@@ -489,13 +524,14 @@ function checkRange(range, openedBy) {
       `user-visible golden changes without CHANGELOG ${counts.z}; ` +
       `golden lines deleted in test-only commits ${counts.w}; ` +
       `subjects over ${MAX_SUBJECT} ${counts.subjects}; trailers not allowed ${counts.trailers}; ` +
-      `co-authors not allowed ${counts.coAuthors}; bot commits skipped ${counts.bots}`
+      `co-authors not allowed ${counts.coAuthors}; bot commits skipped ${counts.bots}; ` +
+      `baseline commits ${counts.baselines}, PNGs ${counts.pngs}`
   )
   for (const line of failures) print(line)
   const messages = counts.subjects + counts.trailers + counts.coAuthors
   if (messages > 0) print(RULES)
   const golden = counts.x + counts.y + counts.z + counts.w + counts.refactorLines
-  return golden + messages > 0 ? 1 : 0
+  return golden + messages + counts.baselineProblems > 0 ? 1 : 0
 }
 
 /**
