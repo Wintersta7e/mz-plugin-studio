@@ -6,6 +6,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { CommandBuilder } from '../../src/renderer/src/components/plugin/CommandBuilder'
 import { CodePreview } from '../../src/renderer/src/components/preview/CodePreview'
 import { generateCommandSkeleton } from '../../src/renderer/src/lib/generator'
+import { getTemplate, getTemplatesByCategory } from '../../src/renderer/src/lib/generator/templates'
 import { usePluginStore } from '../../src/renderer/src/stores'
 import {
   createEmptyCommand,
@@ -96,6 +97,170 @@ describe('command skeleton', () => {
       )
     }
   )
+})
+
+const PLUGIN = 'QuestJournal'
+
+/**
+Opens a plugin with the commands called `names` and `customCode`; gives the open card's name field
+of the command at `index`, and a reader of the custom code
+*/
+function openCommand(
+  names: string[],
+  customCode: string,
+  index = 0
+): { field: HTMLElement; code: () => string | undefined } {
+  const plugin = createEmptyPlugin()
+  usePluginStore.getState().openPlugin({
+    ...plugin,
+    meta: { ...plugin.meta, name: PLUGIN },
+    commands: names.map((name) => ({ ...createEmptyCommand(), name, text: '' })),
+    customCode
+  })
+  render(<CommandBuilder />)
+  const cards = screen.getAllByRole('button', { expanded: false })
+  fireEvent.click(cards[index] ?? cards[0] ?? document.body)
+  return {
+    field: screen.getByLabelText('Command Name'),
+    code: () => usePluginStore.getState().plugin.customCode
+  }
+}
+
+const rename = (field: HTMLElement, name: string): void => {
+  fireEvent.change(field, { target: { value: name } })
+}
+
+/**
+The code the command template `id` writes for the plugin's command called `commandName`
+*/
+function templateCode(
+  id: string,
+  commandName: string,
+  values: Record<string, unknown> = {}
+): string {
+  const template = getTemplate(id)
+  if (template === undefined) throw new Error(`no template ${id}`)
+  return template.generate({ commandName, pluginName: PLUGIN, ...values })
+}
+
+const registration = (plugin: string, name: string): string =>
+  `PluginManager.registerCommand(${plugin}, '${name}', function(args) {`
+
+const templateCall = (name: string): string => registration(`'${PLUGIN}'`, name)
+
+const skeleton = (name: string): string =>
+  generateCommandSkeleton({ ...createEmptyCommand(), name })
+
+// Each command template, with every way it writes its registration
+const COMMAND_TEMPLATES: [string, Record<string, unknown>][] = [
+  ['plugin-command-basic', { arg1Name: 'target' }],
+  ['plugin-command-async', { waitType: 'setWaitMode' }],
+  ['plugin-command-async', { waitType: 'waitCount', waitDuration: 60 }],
+  ['plugin-command-async', { waitType: 'callback' }],
+  ['plugin-command-validated', { validateActorId: true, errorHandling: 'warning' }]
+]
+
+describe('renaming a command an inserted template registers', () => {
+  beforeEach(resetStores)
+
+  it.each(COMMAND_TEMPLATES)('%s with %j: only the name it registers changes', (id, values) => {
+    const inserted = templateCode(id, 'GiveReward', values)
+    const { field, code } = openCommand(['GiveReward'], inserted)
+    const parts = inserted.split(templateCall('GiveReward'))
+
+    expect(parts).toHaveLength(2)
+
+    rename(field, 'GiveGold')
+
+    expect(code()).toBe(parts.join(templateCall('GiveGold')))
+  })
+
+  it('the cases above hold every command template', () => {
+    expect([...new Set(COMMAND_TEMPLATES.map(([id]) => id))]).toStrictEqual(
+      getTemplatesByCategory('plugin-command').map(({ id }) => id)
+    )
+  })
+
+  it('the name stays where the code uses it in any other way', () => {
+    const call = templateCall('Show')
+    const others = [
+      `// ${call}`,
+      `/*\n${call}\n*/`,
+      `const text = \`\n${call}\n\`;`,
+      `${registration("'OtherPlugin'", 'Show')} });`,
+      `PluginManager.registerCommand('${PLUGIN}', 'Show', (args) => {});`,
+      `if (isOn) ${call} });`,
+      `$gameTemp.${call} });`,
+      `PluginManager.callCommand(this, '${PLUGIN}', 'Show', {});`
+    ].join('\n')
+    const { field, code } = openCommand(['Show'], `${others}\n${call}\n});\n${others}`)
+    rename(field, 'Hide')
+
+    expect(code()).toBe(`${others}\n${templateCall('Hide')}\n});\n${others}`)
+  })
+
+  it('a command registered twice is renamed in both places', () => {
+    const inserted = templateCode('plugin-command-basic', 'Show')
+    const { field, code } = openCommand(['Show'], [skeleton('Show'), inserted].join('\n\n'))
+    rename(field, 'Hide')
+
+    const renamed = inserted.replace(templateCall('Show'), () => templateCall('Hide'))
+
+    expect(code()).toBe([skeleton('Hide'), renamed].join('\n\n'))
+  })
+
+  it('two commands of one name leave it alone, as it could be either', () => {
+    const inserted = templateCode('plugin-command-basic', 'Show')
+    const { field, code } = openCommand(['Show', 'Show'], inserted)
+    rename(field, 'Hide')
+
+    expect(code()).toBe(inserted)
+  })
+})
+
+describe("typing a command's name past another command's", () => {
+  beforeEach(resetStores)
+
+  it.each([
+    ['a skeleton', skeleton('Show')],
+    ['a template', templateCode('plugin-command-basic', 'Show')]
+  ])("leaves the other's registration by %s as it is", async (_by, other) => {
+    expect.hasAssertions()
+
+    const { field, code } = openCommand(['Show', 'New'], `${other}\n\n${skeleton('New')}`, 1)
+    await retype(userEvent.setup(), field, 'ShowAll')
+
+    expect(code()).toBe(`${other}\n\n${skeleton('ShowAll')}`)
+  })
+
+  it("leaves the other's registration as it is when the code registers only that one", async () => {
+    expect.hasAssertions()
+
+    const { field, code } = openCommand(['Show', 'New'], skeleton('Show'), 1)
+    await retype(userEvent.setup(), field, 'ShowAll')
+
+    expect(code()).toBe(skeleton('Show'))
+  })
+
+  it('a skeleton whose comments are gone is renamed without a look at the next one', () => {
+    const written = `${registration('PLUGIN_NAME', 'New')}\n    first();\n});`
+    const { field, code } = openCommand(['New', 'New'], [written, skeleton('New')].join('\n\n'))
+    rename(field, 'Show')
+
+    expect(code()).toBe([written.replace('New', 'Show'), skeleton('New')].join('\n\n'))
+
+    rename(field, 'Hide')
+
+    expect(code()).toBe([written.replace('New', 'Hide'), skeleton('New')].join('\n\n'))
+  })
+
+  it('the second of two new commands renames the second skeleton', () => {
+    const filled = skeleton('New').replace('});', '    first();\n});')
+    const { field, code } = openCommand(['New', 'New'], `${filled}\n\n${skeleton('New')}`, 1)
+    rename(field, 'Show')
+
+    expect(code()).toBe(`${filled}\n\n${skeleton('Show')}`)
+  })
 })
 
 describe('command annotations', () => {

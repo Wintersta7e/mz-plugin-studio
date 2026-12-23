@@ -288,7 +288,6 @@ The comment, string, template and regex literal ranges of `code`, in order. A `/
 regex where the previous token cannot end a value (after `)`, only when its `(` follows `if`,
 `while`, `for` or `with`); a regex literal never spans a line break. A template's range holds
 its substitutions, and the templates nested in them.
-@internal exported for tests
 */
 export function scanLiterals(code: string): readonly LiteralRange[] {
   const state: ScanState = {

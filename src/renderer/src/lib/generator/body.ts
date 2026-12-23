@@ -25,6 +25,13 @@ export function quotedAnnotationName(name: string): string {
 }
 
 /**
+The opening line of a command's registration; `plugin` is the expression for the plugin's name.
+*/
+export function registrationCall(plugin: string, commandName: string): string {
+  return `PluginManager.registerCommand(${plugin}, ${quotedAnnotationName(commandName)}, function(args) {`
+}
+
+/**
 Find names of `PluginManager.registerCommand(...)` calls already present in
 comment-stripped source. Both quote styles, both PLUGIN_NAME and the literal
 plugin name. Used to skip re-emitting commands the user already wrote.
@@ -151,9 +158,7 @@ function customCodeLines(customCode = ''): string[] {
 An added command's registration, its arguments parsed into constants with distinct names.
 */
 export function registrationLines(command: PluginCommand, name: string): string[] {
-  const lines = [
-    `    PluginManager.registerCommand(${name}, ${quotedAnnotationName(command.name)}, function(args) {`
-  ]
+  const lines = [`    ${registrationCall(name, command.name)}`]
   const argNames = new Set<string>()
   const constants: string[] = []
   for (const arg of command.args) {
@@ -280,16 +285,22 @@ function formatJSDefault(shown: string, type: ParamType): string {
 }
 
 /**
+The lines of a command's skeleton that name it, without their indentation
+*/
+export function skeletonLines(name: string): { header: string; call: string; todo: string } {
+  return {
+    header: `// --- ${escapeLineComment(name)} ---`,
+    call: registrationCall('PLUGIN_NAME', name),
+    todo: `// TODO: Implement ${escapeJSString(name)} logic`
+  }
+}
+
+/**
 Generate a command skeleton for insertion into customCode
 */
 export function generateCommandSkeleton(command: PluginCommand): string {
-  const lines = [
-    `// --- ${escapeLineComment(command.name)} ---`,
-    `PluginManager.registerCommand(PLUGIN_NAME, ${quotedAnnotationName(command.name)}, function(args) {`,
-    `    // TODO: Implement ${escapeJSString(command.name)} logic`,
-    '});'
-  ]
-  return lines.join('\n')
+  const { header, call, todo } = skeletonLines(command.name)
+  return [header, call, `    ${todo}`, '});'].join('\n')
 }
 
 /**

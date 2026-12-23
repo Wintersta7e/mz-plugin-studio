@@ -434,7 +434,7 @@ PluginManager.registerCommand(PLUGIN_NAME, 'spawnEnemy', function(args) {
 
 You can immediately fill in the implementation. The Generated Code preview (right panel) will **not** duplicate `registerCommand` blocks that already exist in your custom code.
 
-When you rename a command, the skeleton in the Code tab is automatically updated to match the new name.
+When you rename a command, the skeleton in the Code tab is automatically updated to match the new name. So is the name registered by a **Plugin Commands** template you inserted there, as long as the template's **Plugin Name** is your plugin's name. Any other place your code uses the name stays as it is.
 
 A **Plugin Commands** template you insert in the Code tab adds its command and arguments to the **Commands** tab, so the command shows up in RPG Maker MZ's event editor. If the plugin already has a command of that name, that command stays as it is.
 

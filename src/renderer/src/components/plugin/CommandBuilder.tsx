@@ -12,6 +12,7 @@ import {
   type PluginParameter
 } from '../../types/plugin'
 import { generateCommandSkeleton } from '../../lib/generator'
+import { renameCommandInCode, type RenamedCode } from '../../lib/generator/rename-command'
 import { RAW_MODE_HEADER_READ_ONLY_NOTICE, useIsHeaderReadOnly } from '../../lib/raw-mode'
 import {
   ExpandableCard,
@@ -32,32 +33,6 @@ import { ARG_TYPES } from './param-types'
 import { TypeFields } from './TypeFields'
 
 /**
-The parts of a command's skeleton that name it, escaped exactly as the skeleton writes them.
-*/
-function skeletonMarkers(command: PluginCommand): readonly [string, string, string] {
-  const lines = generateCommandSkeleton(command).split('\n', 3)
-  const register = lines.at(1) ?? ''
-  const call = register.slice(
-    register.indexOf('registerCommand('),
-    register.lastIndexOf("', function(args) {") + 1
-  )
-  return [lines.at(0) ?? '', call, (lines.at(2) ?? '').trim()]
-}
-
-/**
-The custom code with the command's skeleton renamed after `name`.
-*/
-function renameSkeleton(code: string, command: PluginCommand, name: string): string {
-  const [header, call, todo] = skeletonMarkers(command)
-  const [newHeader, newCall, newTodo] = skeletonMarkers({ ...command, name })
-  // A function inserts the name literally: a string would expand $' $` $& in it
-  return code
-    .replace(header, () => newHeader)
-    .replace(call, () => newCall)
-    .replace(todo, () => newTodo)
-}
-
-/**
 Adds an empty command and its skeleton at the end of the custom code; `onAdded` gets its id.
 */
 function useAddCommand(onAdded: (id: string) => void): () => void {
@@ -75,20 +50,26 @@ function useAddCommand(onAdded: (id: string) => void): () => void {
 }
 
 /**
-Updates a command; a new name also renames its skeleton in the custom code.
+Updates a command; a new name also renames it where the custom code registers it.
 */
 function useUpdateCommand(command: PluginCommand): (updates: Partial<PluginCommand>) => void {
-  const updateCommand = usePluginStore((s) => s.updateCommand)
-  const customCode = usePluginStore((s) => s.plugin.customCode)
-  const setCustomCode = usePluginStore((s) => s.setCustomCode)
+  const lastRenameRef = useRef<RenamedCode>(undefined)
   return (updates) => {
+    const { plugin, updateCommand, setCustomCode } = usePluginStore.getState()
     updateCommand(command.id, updates)
     if (updates.name === undefined || updates.name === command.name) return
-    const current = customCode ?? ''
-    const updated = renameSkeleton(current, command, updates.name)
-    if (updated !== current) {
-      setCustomCode(updated)
-    }
+    const renamed = renameCommandInCode(
+      plugin.customCode ?? '',
+      {
+        command,
+        name: updates.name,
+        pluginName: plugin.meta.name,
+        namesakes: plugin.commands.filter(({ name }) => name === command.name)
+      },
+      lastRenameRef.current
+    )
+    lastRenameRef.current = renamed
+    if (renamed !== undefined) setCustomCode(renamed.code)
   }
 }
 
