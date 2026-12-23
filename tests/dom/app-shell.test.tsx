@@ -602,3 +602,122 @@ describe('app shell: keyboard shortcuts', APP_TIMEOUT, () => {
     expect(after).toStrictEqual(before)
   })
 })
+
+// One view is shown at a time: the next one waits until the last has faded out
+const shownView = (): HTMLElement => screen.getByTestId('plugin-view')
+
+// Opens another plugin and returns the view that is now fading out
+function openAnother(): HTMLElement {
+  const leaving = shownView()
+  act(() => {
+    usePluginStore.getState().openPlugin(createEmptyPlugin())
+  })
+
+  expect(shownView()).toBe(leaving)
+
+  return leaving
+}
+
+const viewReplaced = async (leaving: HTMLElement): Promise<void> => {
+  await waitFor(() => {
+    expect(leaving).not.toBeInTheDocument()
+  })
+}
+
+describe('app shell: replacing the shown plugin', APP_TIMEOUT, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(shellSetUp)
+
+  afterEach(tearDown)
+
+  it('the view that fades out takes no input, and the one that follows does', async () => {
+    expect.hasAssertions()
+
+    await newPlugin()
+
+    expect(shownView()).not.toHaveAttribute('inert')
+
+    const leaving = openAnother()
+
+    expect(leaving).toHaveAttribute('inert')
+
+    await viewReplaced(leaving)
+
+    expect(shownView()).not.toHaveAttribute('inert')
+  })
+
+  it('a field that loses the focus with its view hands it to the chosen tab of the next', async () => {
+    expect.hasAssertions()
+
+    const user = await newPlugin()
+    await user.click(screen.getByRole('tab', { name: 'Parameters' }))
+    await user.click(await screen.findByRole('button', { name: 'Add Parameter' }))
+    const leaving = shownView()
+    await user.keyboard('{Control>}n{/Control}')
+
+    expect(leaving).toHaveAttribute('inert')
+    expect(document.body).toHaveFocus()
+
+    await viewReplaced(leaving)
+
+    expect(screen.getByRole('tab', { name: 'Parameters' })).toHaveFocus()
+  })
+
+  it('with the analysis shown, the first button of the next view takes the focus', async () => {
+    expect.hasAssertions()
+
+    act(() => {
+      useProjectStore.getState().setProject(sampleProject())
+      usePluginStore.getState().openPlugin(createEmptyPlugin())
+    })
+    render(<App />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Analysis' }))
+    await viewReplaced(openAnother())
+
+    expect(screen.getByRole('button', { name: 'Editor' })).toHaveFocus()
+  })
+
+  it('going back before the fade ends gives the view its input and the focus back', async () => {
+    expect.hasAssertions()
+
+    await newPlugin()
+    const first = usePluginStore.getState().plugin.id
+    act(() => {
+      screen.getByTestId('meta-name').focus()
+    })
+    const view = openAnother()
+    act(() => {
+      usePluginStore.getState().setActivePlugin(first)
+    })
+
+    expect(shownView()).toBe(view)
+    expect(view).not.toHaveAttribute('inert')
+    expect(screen.getByRole('tab', { name: 'Metadata' })).toHaveFocus()
+  })
+
+  it('the focus stays where it is outside the view, and where it went during the fade', async () => {
+    expect.hasAssertions()
+
+    await newPlugin()
+    const settings = screen.getByTestId('settings-open')
+    act(() => {
+      settings.focus()
+    })
+    await viewReplaced(openAnother())
+
+    expect(settings).toHaveFocus()
+
+    act(() => {
+      screen.getByTestId('meta-name').focus()
+    })
+    const leaving = openAnother()
+    act(() => {
+      settings.focus()
+    })
+    await viewReplaced(leaving)
+
+    expect(settings).toHaveFocus()
+  })
+})

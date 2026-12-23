@@ -1,7 +1,8 @@
 // The app's main views scanned for WCAG 2.1 A and AA violations: the start view, a plugin's
 // parameters, the command builder and the settings dialog. Every violation is printed with the
 // elements it names, so one run lists them all. The buttons that show on hover are also walked to
-// with the Tab key: only a real page leaves an element that is not shown out of the tab order.
+// with the Tab key: only a real page leaves an element that is not shown out of the tab order. So is
+// the fade between two plugins, as only a real page refuses the focus to a view that is leaving.
 import { AxeBuilder } from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
 import {
@@ -169,4 +170,50 @@ test('Tab reaches the buttons that show on hover', async ({ twin }) => {
   await page.getByTestId('template-inserter-open').click()
   const card = page.getByTestId('template-card').first()
   await tabReaches(page, card, card.locator(NEXT_BUTTON))
+})
+
+interface FocusAttempt {
+  tried: number
+  taken: number
+}
+
+/**
+Has the page try to focus every control of the plugin view the moment it starts to fade out.
+Resolves once the page is watching, to a function that waits for how many controls it tried and
+how many of them took the focus.
+*/
+async function focusOnceLeaving(page: Page): Promise<() => Promise<FocusAttempt>> {
+  const watch = await page.getByTestId('plugin-view').evaluateHandle((view) => ({
+    attempt: new Promise<FocusAttempt>((resolve) => {
+      new MutationObserver((_changes, observer) => {
+        observer.disconnect()
+        const controls = [...view.querySelectorAll<HTMLElement>('input, textarea, button')]
+        const taken = controls.filter((control) => {
+          control.focus()
+          return document.activeElement === control
+        })
+        resolve({ tried: controls.length, taken: taken.length })
+      }).observe(view, { attributeFilter: ['inert'] })
+    })
+  }))
+  return async () => watch.evaluate(async ({ attempt }) => attempt)
+}
+
+test('a plugin view that fades out gives up the focus to the next one', async ({ twin }) => {
+  const { page } = twin
+  await newPlugin(page)
+  await page.getByTestId('meta-description').focus()
+
+  const attempt = await focusOnceLeaving(page)
+  await page.keyboard.press('Control+n')
+  const { tried, taken } = await attempt()
+  process.stdout.write(`leaving view: controls ${String(tried)}, focused ${String(taken)}\n`)
+  expect(tried).toBeGreaterThan(0)
+  expect(taken).toBe(0)
+
+  const tab = page.getByTestId('editor-tab-meta')
+  await expect(page.getByTestId('plugin-tab')).toHaveCount(2)
+  await expect(tab).toBeFocused()
+  await animationsSettled(page)
+  await expect(tab).toHaveCSS('box-shadow', / 0px 0px 0px 4px/)
 })

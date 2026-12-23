@@ -3,10 +3,12 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useState,
   useRef,
   type Dispatch,
   type ReactElement,
+  type ReactNode,
   type RefObject,
   type SetStateAction
 } from 'react'
@@ -43,7 +45,7 @@ import { NOTICE_MS } from './stores/toast-store'
 import { PREVIEW_WIDTH_DEFAULT, PREVIEW_WIDTH_MAX, PREVIEW_WIDTH_MIN } from './stores/ui-store'
 import { offerReloadFromProject } from './lib/raw-mode'
 import { FolderOpen, FilePlus } from 'lucide-react'
-import { motion, AnimatePresence, MotionConfig, stagger } from 'framer-motion'
+import { motion, AnimatePresence, MotionConfig, stagger, useIsPresent } from 'framer-motion'
 import { cn, refusalReason, userMessage } from './lib/utilities'
 import { PROJECT_OPEN_CANCELLED } from '../../shared/ipc-types'
 
@@ -572,23 +574,79 @@ function MainContent({
   return <PluginWorkspace resize={resize} />
 }
 
+// Moves the focus between plugin views. A view that starts to fade out lets go of the focus it
+// holds, as nothing in it takes input any more; `isFocusOwedRef` keeps that for the view shown
+// next, which puts the focus on its chosen editor tab, or on its first button when it shows the
+// analysis. Focus that is outside the view, or was moved elsewhere during the fade, stays there.
+function useFocusHandover(isFocusOwedRef: RefObject<boolean>): {
+  viewRef: RefObject<HTMLDivElement | null>
+  isPresent: boolean
+} {
+  const viewRef = useRef<HTMLDivElement>(null)
+  const isPresent = useIsPresent()
+
+  useLayoutEffect(() => {
+    const view = viewRef.current
+    if (view === null) return
+    const focused = document.activeElement
+    if (!isPresent) {
+      if (focused instanceof HTMLElement && view.contains(focused)) {
+        isFocusOwedRef.current = true
+        focused.blur()
+      }
+      return
+    }
+    if (!isFocusOwedRef.current) return
+    isFocusOwedRef.current = false
+    if (focused !== document.body) return
+    const target =
+      view.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
+      view.querySelector('button')
+    // With its ring even after a mouse click: the app moved the focus, so it shows where to
+    target?.focus({ focusVisible: true })
+  }, [isPresent, isFocusOwedRef])
+
+  return { viewRef, isPresent }
+}
+
+// The view of one plugin, fading in and out as tabs change. While it fades out it already shows
+// the next plugin's data, so it takes no input.
+function PluginView({
+  isFocusOwedRef,
+  children
+}: {
+  readonly isFocusOwedRef: RefObject<boolean>
+  readonly children: ReactNode
+}): ReactElement {
+  const { viewRef, isPresent } = useFocusHandover(isFocusOwedRef)
+
+  return (
+    <motion.div
+      ref={viewRef}
+      inert={!isPresent}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={pluginFade}
+      className="flex flex-1 flex-col overflow-hidden"
+      data-testid="plugin-view"
+    >
+      {children}
+    </motion.div>
+  )
+}
+
 // The open plugin: the editor and code preview, or the analysis view
 function PluginWorkspace({ resize }: { readonly resize: PreviewResize }): ReactElement {
   const project = useProjectStore((s) => s.project)
   const activePluginId = usePluginStore((s) => s.activePluginId)
   const mainView = useUIStore((s) => s.mainView)
   const isPreviewCollapsed = useUIStore((s) => s.previewCollapsed)
+  const isFocusOwedRef = useRef(false)
 
   return (
     <AnimatePresence mode="wait">
-      <motion.div
-        key={activePluginId ?? 'none'}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={pluginFade}
-        className="flex flex-1 flex-col overflow-hidden"
-      >
+      <PluginView key={activePluginId ?? 'none'} isFocusOwedRef={isFocusOwedRef}>
         {/* View switch tabs — only when project is loaded */}
         {project && <ViewSwitch />}
 
@@ -618,7 +676,7 @@ function PluginWorkspace({ resize }: { readonly resize: PreviewResize }): ReactE
             </motion.div>
           )}
         </AnimatePresence>
-      </motion.div>
+      </PluginView>
     </AnimatePresence>
   )
 }
