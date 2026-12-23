@@ -10,6 +10,7 @@ import {
   type RefObject,
   type SetStateAction
 } from 'react'
+import { HostSkeleton } from './components/layout/HostSkeleton'
 import { TitleBar } from './components/layout/TitleBar'
 import { Sidebar } from './components/layout/Sidebar'
 import { StatusBar } from './components/layout/StatusBar'
@@ -706,7 +707,7 @@ function EditorTabs(): ReactElement {
               {activeTab === 'commands' && <CommandBuilder />}
               {activeTab === 'structs' && <StructBuilder />}
               {activeTab === 'code' && (
-                <Suspense fallback={null}>
+                <Suspense fallback={<HostSkeleton />}>
                   <CodeEditor />
                 </Suspense>
               )}
@@ -745,7 +746,7 @@ function PreviewPanel({ resize }: { readonly resize: PreviewResize }): ReactElem
         className="overflow-hidden transition-shadow duration-300 focus-within:shadow-[inset_0_0_20px_hsl(var(--primary)/0.04)]"
         style={{ width: previewWidth }}
       >
-        <Suspense fallback={null}>
+        <Suspense fallback={<HostSkeleton />}>
           <CodePreview />
         </Suspense>
       </div>
