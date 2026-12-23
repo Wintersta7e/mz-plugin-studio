@@ -1,7 +1,7 @@
 {
   "jscpd": {
     "clones": 28,
-    "duplicatedLines": 318,
+    "duplicatedLines": 315,
     "src": {
       "clones": 0,
       "duplicatedLines": 0

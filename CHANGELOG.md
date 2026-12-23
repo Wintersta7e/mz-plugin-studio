@@ -10,6 +10,7 @@
 - The question before a save replaces a file that changed on disk, or that the tab did not open or save, offers **Show Diff**: it saves nothing and compares the file on disk with the code the save would write. In a Save All with no project open it also ends Save All, and the report names the plugins not tried. **Show Diff** in the question about saving with raw mode off does the same there, and shows the plugin it asked about even when another one was on screen.
 - The code preview counts and lists an error when the generated code is not valid JavaScript, for example because of an unfinished line in the Code tab, and gives the line and column. Before, only a save said so. Such a plugin can still be saved as before.
 - The startup message about saved data the app could not load has a button. **Open backups** opens the list of copies in Settings. When some of the data was not copied, because an earlier copy is there or storage is full, **Export original data** saves it to a file you choose. Before, the next save replaced such data and it was lost.
+- The title bar has menus: **File**, **Edit**, **View**, **Navigation** and **Help** list every command that has a key, with the key beside it. F10 goes to them from the keyboard, and the arrow keys, Enter and Esc work as in other programs. The game's name in the title bar is cut off when it does not fit, and the window can be dragged by it.
 
 ### Changed
 

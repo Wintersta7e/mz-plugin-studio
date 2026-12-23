@@ -192,6 +192,12 @@
   -webkit-app-region: no-drag;
 }
 
+/* Clicks on a drag region never reach the page, so while a menu is open the bar gives that up:
+   a click beside the menu then closes it */
+.titlebar-drag-region:has([role='menubar'] [data-state='open']) {
+  -webkit-app-region: no-drag;
+}
+
 /* Prevent issues during drag operations */
 [draggable='true'] {
   cursor: grab;

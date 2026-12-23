@@ -24,6 +24,15 @@ export type CommandId =
   | 'tab-structs'
   | 'tab-code'
   | 'show-shortcuts'
+  | 'open-menu'
+
+/**
+What is open in the app, which decides what the menus offer
+*/
+export interface CommandContext {
+  readonly hasPlugin: boolean
+  readonly hasProject: boolean
+}
 
 export interface ShortcutDefinition {
   readonly id: CommandId
@@ -45,9 +54,17 @@ export interface ShortcutDefinition {
   Whether the key runs the command while the code editor has the focus
   */
   readonly overridesEditor: boolean
+  /**
+  Whether the command has something to act on; one without it always has. Only the menus ask: the
+  key runs the command either way.
+  */
+  readonly isEnabled?: (context: CommandContext) => boolean
 }
 
 type KeyedCommand = ShortcutDefinition & { readonly key: string }
+
+const hasOpenPlugin = ({ hasPlugin }: CommandContext): boolean => hasPlugin
+const hasOpenProject = ({ hasProject }: CommandContext): boolean => hasProject
 
 /**
 @internal exported for tests
@@ -59,7 +76,8 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     key: 'ctrl+s',
     description: 'Save / Export plugin',
     category: 'File',
-    overridesEditor: true
+    overridesEditor: true,
+    isEnabled: hasOpenPlugin
   },
   {
     id: 'new-plugin',
@@ -80,14 +98,16 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     key: 'ctrl+shift+s',
     description: 'Save all open plugins',
     category: 'File',
-    overridesEditor: true
+    overridesEditor: true,
+    isEnabled: hasOpenPlugin
   },
   {
     id: 'close-plugin',
     key: 'ctrl+w',
     description: 'Close plugin',
     category: 'File',
-    overridesEditor: true
+    overridesEditor: true,
+    isEnabled: hasOpenPlugin
   },
 
   // Edit
@@ -96,14 +116,16 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     key: 'ctrl+z',
     description: 'Undo',
     category: 'Edit',
-    overridesEditor: false
+    overridesEditor: false,
+    isEnabled: hasOpenPlugin
   },
   {
     id: 'redo',
     key: 'ctrl+shift+z',
     description: 'Redo',
     category: 'Edit',
-    overridesEditor: false
+    overridesEditor: false,
+    isEnabled: hasOpenPlugin
   },
 
   // View
@@ -112,7 +134,8 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     key: 'f5',
     description: 'Regenerate preview',
     category: 'View',
-    overridesEditor: false
+    overridesEditor: false,
+    isEnabled: hasOpenPlugin
   },
   {
     id: 'open-settings',
@@ -126,14 +149,16 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     key: 'ctrl+b',
     description: 'Toggle code preview',
     category: 'View',
-    overridesEditor: true
+    overridesEditor: true,
+    isEnabled: hasOpenPlugin
   },
   {
     id: 'toggle-plugin-browser',
     key: 'ctrl+shift+e',
     description: 'Toggle plugin browser',
     category: 'View',
-    overridesEditor: true
+    overridesEditor: true,
+    isEnabled: hasOpenProject
   },
   {
     id: 'zoom-in',
@@ -167,35 +192,40 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     key: 'ctrl+1',
     description: 'Switch to Meta tab',
     category: 'Navigation',
-    overridesEditor: false
+    overridesEditor: false,
+    isEnabled: hasOpenPlugin
   },
   {
     id: 'tab-parameters',
     key: 'ctrl+2',
     description: 'Switch to Parameters tab',
     category: 'Navigation',
-    overridesEditor: false
+    overridesEditor: false,
+    isEnabled: hasOpenPlugin
   },
   {
     id: 'tab-commands',
     key: 'ctrl+3',
     description: 'Switch to Commands tab',
     category: 'Navigation',
-    overridesEditor: false
+    overridesEditor: false,
+    isEnabled: hasOpenPlugin
   },
   {
     id: 'tab-structs',
     key: 'ctrl+4',
     description: 'Switch to Structs tab',
     category: 'Navigation',
-    overridesEditor: false
+    overridesEditor: false,
+    isEnabled: hasOpenPlugin
   },
   {
     id: 'tab-code',
     key: 'ctrl+5',
     description: 'Switch to Code tab',
     category: 'Navigation',
-    overridesEditor: false
+    overridesEditor: false,
+    isEnabled: hasOpenPlugin
   },
 
   // Help
@@ -203,6 +233,13 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     id: 'show-shortcuts',
     key: 'f1',
     description: 'Show keyboard shortcuts',
+    category: 'Help',
+    overridesEditor: true
+  },
+  {
+    id: 'open-menu',
+    key: 'f10',
+    description: 'Open the menu',
     category: 'Help',
     overridesEditor: true
   }
@@ -216,6 +253,15 @@ export function keyedCommands(): KeyedCommand[] {
 }
 
 /**
+The commands in the menu of `category`: every one but the one that opens the menus
+*/
+export function menuCommands(category: CommandCategory): KeyedCommand[] {
+  return keyedCommands().filter(
+    (command) => command.category === category && command.id !== 'open-menu'
+  )
+}
+
+/**
 A key as the app shows it: `ctrl+shift+s` is `Ctrl+Shift+S`
 */
 export function keyLabel(key: string): string {
@@ -223,6 +269,13 @@ export function keyLabel(key: string): string {
     .split('+')
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join('+')
+}
+
+/**
+A key as screen readers take it from `aria-keyshortcuts`: `ctrl+s` is `Control+S`
+*/
+export function ariaKeyShortcuts(key: string): string {
+  return keyLabel(key).replace(/^Ctrl/, 'Control')
 }
 
 // Whether `event` presses `key`, named by its place on a US keyboard

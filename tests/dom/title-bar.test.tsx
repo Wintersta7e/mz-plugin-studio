@@ -4,11 +4,14 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TitleBar } from '../../src/renderer/src/components/layout/TitleBar'
+import type { CommandId } from '../../src/renderer/src/lib/shortcuts'
 import { usePluginStore, useProjectStore } from '../../src/renderer/src/stores'
 import { createEmptyPlugin } from '../../src/renderer/src/types/plugin'
 import { createFakeApi, sampleProject } from '../helpers/fake-api'
 import { unstubGlobals } from './support/load-persisted'
 import { resetStores } from './support/reset-stores'
+
+const titleBar = <TitleBar onCommand={vi.fn<(id: CommandId) => void>()} />
 
 /**
 Opens a tab and makes it active; a `name` typed into it leaves it unsaved.
@@ -36,7 +39,7 @@ describe('title bar close', () => {
 
   it('title-bar close with no unsaved tab asks main to close the window', () => {
     openTab()
-    render(<TitleBar />)
+    render(titleBar)
     clickClose()
 
     expect(globalThis.api.window.close).toHaveBeenCalledTimes(1)
@@ -51,7 +54,7 @@ describe('title bar close', () => {
     expect(dirtyByPluginId[background]).toBe(true)
     expect(activePluginId).toBe(active)
 
-    render(<TitleBar />)
+    render(titleBar)
     clickClose()
 
     expect(globalThis.api.window.close).toHaveBeenCalledTimes(1)
@@ -60,7 +63,7 @@ describe('title bar close', () => {
 
   it('title-bar close with the active tab unsaved leaves the question to main', () => {
     openTab('Edited')
-    render(<TitleBar />)
+    render(titleBar)
     clickClose()
 
     expect(globalThis.api.window.close).toHaveBeenCalledTimes(1)
@@ -72,7 +75,7 @@ describe('title bar close', () => {
 Renders the title bar and lets the window's first maximized answer land.
 */
 async function renderTitleBar(): Promise<ReturnType<typeof render>> {
-  const view = render(<TitleBar />)
+  const view = render(titleBar)
   await act(async () => {
     await Promise.resolve()
   })
@@ -93,10 +96,19 @@ function reportMaximized(
   report(isMaximized)
 }
 
+/**
+The drag and no-drag regions of the title bar that hold `element`
+*/
+function regionsAround(element: HTMLElement): string[] {
+  return ['titlebar-drag-region', 'titlebar-no-drag'].filter((name) =>
+    [...document.querySelectorAll(`.${name}`)].some((region) => region.contains(element))
+  )
+}
+
+const gameTitle = (): HTMLElement => screen.getByText('- Sample Game')
+
 describe('title bar window controls', () => {
-  beforeEach(() => {
-    resetStores()
-  })
+  beforeEach(resetStores)
 
   afterEach(unstubGlobals)
 
@@ -113,7 +125,9 @@ describe('title bar window controls', () => {
       useProjectStore.getState().setProject(sampleProject())
     })
 
-    expect(screen.getByText('- Sample Game')).toBeInTheDocument()
+    expect(gameTitle()).toBeInTheDocument()
+    expect(gameTitle()).toHaveClass('truncate')
+    expect(regionsAround(gameTitle())).toStrictEqual(['titlebar-drag-region'])
   })
 
   it('the first two buttons minimize and maximize the window', async () => {

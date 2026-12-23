@@ -28,6 +28,14 @@ When you first open MZ Plugin Studio, you'll see:
 
 ## Interface Overview
 
+### Menus (Title Bar)
+
+The menus **File**, **Edit**, **View**, **Navigation** and **Help** hold every command that has a key, with the key beside it. An item does the same as its key. It is greyed out when it needs an open plugin or project and there is none.
+
+Press **F10** to reach the menus from the keyboard. **Left** and **Right** move between them, **Enter**, **Space** or **Down** opens one, **Up** and **Down** move through its items and **Enter** runs one. **Esc** closes the menu and **Tab** leaves the row.
+
+To move the window, drag any part of the title bar beside the menus and the window buttons.
+
 ### Sidebar (Left Panel)
 
 - **Plugin List** - All open plugins as tabs
@@ -1193,7 +1201,7 @@ If the app shows a red error screen with a stack trace, this is the built-in err
 
 ## Keyboard Shortcuts
 
-Press **F1** at any time to see this list in the app.
+Press **F1** at any time to see this list in the app. The menus in the title bar show the same keys beside their commands.
 
 | Key              | Does                     |
 | ---------------- | ------------------------ |
@@ -1217,6 +1225,7 @@ Press **F1** at any time to see this list in the app.
 | **Ctrl+4**       | Switch to Structs tab    |
 | **Ctrl+5**       | Switch to Code tab       |
 | **F1**           | Show keyboard shortcuts  |
+| **F10**          | Open the menu            |
 
 The zoom keys resize the whole window, from 67% to 150%, and the app keeps the size when you start it again. **Ctrl** with plus or minus works wherever your keyboard has those characters, also on the number pad.
 

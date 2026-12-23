@@ -1,15 +1,18 @@
 // COV-10: shortcuts.ts tests
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
+  ariaKeyShortcuts,
   COMMAND_CATEGORIES,
   keyedCommands,
   keyLabel,
   matchShortcut,
+  menuCommands,
   SHORTCUTS,
   shortcutToHandle,
   shouldOverrideMonaco,
   type ShortcutDefinition
 } from '../../src/renderer/src/lib/shortcuts'
+import { physicalKey } from './support/physical-key'
 
 function makeKeyboardEvent(options: {
   code: string
@@ -32,18 +35,6 @@ function expectShortcut(event: KeyboardEvent, key: string): void {
 }
 
 /**
-The physical key a US keyboard reports for the last part of `key`
-*/
-function physicalKey(key: string): string {
-  const name = key.slice(key.lastIndexOf('+') + 1)
-  if (name === ',') return 'Comma'
-  if (name === '=') return 'Equal'
-  if (name === '-') return 'Minus'
-  if (/^[a-z]$/.test(name)) return `Key${name.toUpperCase()}`
-  return /^\d$/.test(name) ? `Digit${name}` : name.toUpperCase()
-}
-
-/**
 The one command of the app's list that `key` runs
 */
 function commandFor(key: string): ShortcutDefinition {
@@ -55,13 +46,16 @@ function commandFor(key: string): ShortcutDefinition {
 describe('the command list', () => {
   it('every command has its own id, and every key runs its own command only', () => {
     const keyed = keyedCommands()
+    const inMenus = COMMAND_CATEGORIES.flatMap((category) => menuCommands(category))
     process.stdout.write(
-      `commands: entries ${String(SHORTCUTS.length)}, keyed ${String(keyed.length)}\n`
+      `commands: entries ${String(SHORTCUTS.length)}, keyed ${String(keyed.length)}, menu items ${String(inMenus.length)}\n`
     )
 
     expect(SHORTCUTS.length).toBeGreaterThan(0)
     expect(keyed.length).toBeGreaterThan(0)
     expect(new Set(SHORTCUTS.map((command) => command.id)).size).toBe(SHORTCUTS.length)
+    // The one command that is not in a menu opens the menus
+    expect(inMenus).toHaveLength(SHORTCUTS.length - 1)
 
     const pressed = keyed.map(({ key }) => {
       const event = makeKeyboardEvent({
@@ -90,6 +84,15 @@ describe('the command list', () => {
     ['f5', 'F5']
   ])('%s is shown as %s', (key, label) => {
     expect(keyLabel(key)).toBe(label)
+  })
+
+  it.each([
+    ['ctrl+shift+s', 'Control+Shift+S'],
+    ['ctrl+,', 'Control+,'],
+    ['ctrl+1', 'Control+1'],
+    ['f5', 'F5']
+  ])('%s is announced as %s', (key, announced) => {
+    expect(ariaKeyShortcuts(key)).toBe(announced)
   })
 })
 
@@ -178,7 +181,8 @@ describe(shouldOverrideMonaco, () => {
       'ctrl+=',
       'ctrl+-',
       'ctrl+0',
-      'f1'
+      'f1',
+      'f10'
     ])
   })
 

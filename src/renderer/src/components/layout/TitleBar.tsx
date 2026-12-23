@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react'
 import { Minus, Square, X, Maximize2 } from 'lucide-react'
 import { Button } from '../ui/button'
-import { useProjectStore } from '../../stores'
+import { usePluginStore, useProjectStore } from '../../stores'
+import type { CommandId } from '../../lib/shortcuts'
+import { MenuRow } from './MenuRow'
 
 async function readMaximized(setIsMaximized: (isMaximized: boolean) => void): Promise<void> {
   setIsMaximized(await globalThis.api.window.isMaximized())
@@ -20,9 +22,10 @@ function handleClose(): void {
   globalThis.api.window.close()
 }
 
-export function TitleBar() {
+export function TitleBar({ onCommand }: { readonly onCommand: (id: CommandId) => void }) {
   const [isMaximized, setIsMaximized] = useState(false)
   const project = useProjectStore((s) => s.project)
+  const hasPlugin = usePluginStore((s) => s.openPlugins.length > 0)
 
   useEffect(() => {
     void readMaximized(setIsMaximized)
@@ -30,16 +33,19 @@ export function TitleBar() {
   }, [])
 
   return (
-    <div className="titlebar-drag-region flex h-10 items-center justify-between border-b border-border bg-card px-2">
-      <div className="flex items-center gap-2 titlebar-no-drag">
-        <div className="flex h-6 w-6 items-center justify-center rounded bg-primary/20">
+    <div className="titlebar-drag-region flex h-10 items-center justify-between gap-2 border-b border-border bg-card px-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-primary/20">
           <span className="text-xs font-bold text-primary-text">MZ</span>
         </div>
-        <span className="text-sm font-medium text-foreground">Plugin Studio</span>
-        {project && <span className="text-sm text-muted-foreground">- {project.gameTitle}</span>}
+        <span className="whitespace-nowrap text-sm font-medium text-foreground">Plugin Studio</span>
+        <MenuRow onCommand={onCommand} context={{ hasPlugin, hasProject: project !== null }} />
+        {project && (
+          <span className="truncate text-sm text-muted-foreground">- {project.gameTitle}</span>
+        )}
       </div>
 
-      <div className="flex titlebar-no-drag">
+      <div className="flex shrink-0 titlebar-no-drag">
         <Button
           variant="ghost"
           size="icon"

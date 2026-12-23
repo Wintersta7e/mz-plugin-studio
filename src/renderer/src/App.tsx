@@ -561,7 +561,8 @@ function shortcutActions(handlers: ShortcutHandlers): CommandActions {
     'tab-code': showTab('code'),
     'show-shortcuts': () => {
       handlers.setShortcutsOpen(true)
-    }
+    },
+    'open-menu': focusMenuRow
   }
 }
 
@@ -570,18 +571,35 @@ function isDialogOpen(): boolean {
   return document.querySelector('[role="dialog"][data-state="open"]') !== null
 }
 
-// Keyboard shortcuts
-function useShortcuts(handlers: ShortcutHandlers): void {
+// Puts the focus on the first menu of the menu row. An open menu, list or dialog keeps it: the
+// arrow keys work there, and a dialog would take the focus straight back.
+function focusMenuRow(): void {
+  const popup = document.querySelector(
+    ':is([role="dialog"], [role="menu"], [role="listbox"])[data-state="open"]'
+  )
+  if (popup !== null) return
+  document.querySelector<HTMLElement>('[role="menubar"] [role="menuitem"]')?.focus()
+}
+
+// The commands and their keys: listens for the keys, and gives what runs a command by its id
+function useCommands(handlers: ShortcutHandlers): (id: CommandId) => void {
   const { isSavingRef, openProject, setPluginBrowserOpen, openSettings, setShortcutsOpen } =
     handlers
+  const runCommand = useCallback(
+    (id: CommandId) => {
+      const actions = shortcutActions({
+        isSavingRef,
+        openProject,
+        setPluginBrowserOpen,
+        openSettings,
+        setShortcutsOpen
+      })
+      actions[id]()
+    },
+    [isSavingRef, openProject, setPluginBrowserOpen, openSettings, setShortcutsOpen]
+  )
+
   useEffect(() => {
-    const actions = shortcutActions({
-      isSavingRef,
-      openProject,
-      setPluginBrowserOpen,
-      openSettings,
-      setShortcutsOpen
-    })
     const handleKeyDown = (event: KeyboardEvent): void => {
       const shortcut = shortcutToHandle(event)
       if (!shortcut) return
@@ -589,14 +607,16 @@ function useShortcuts(handlers: ShortcutHandlers): void {
       event.preventDefault()
       // A key held down closes one plugin, not one after another, and none behind an open dialog
       if (shortcut.id === 'close-plugin' && (event.repeat || isDialogOpen())) return
-      actions[shortcut.id]()
+      runCommand(shortcut.id)
     }
 
     addEventListener('keydown', handleKeyDown)
     return () => {
       removeEventListener('keydown', handleKeyDown)
     }
-  }, [isSavingRef, openProject, setPluginBrowserOpen, openSettings, setShortcutsOpen])
+  }, [runCommand])
+
+  return runCommand
 }
 
 function App(): ReactElement {
@@ -617,7 +637,7 @@ function App(): ReactElement {
   useEffect(() => startHistoryRecording(usePluginStore), [])
   useWindowClosing(isSavingRef)
   const { openProject, openRecentProject } = useProjectOpening()
-  useShortcuts({
+  const runCommand = useCommands({
     isSavingRef,
     openProject,
     setPluginBrowserOpen,
@@ -631,7 +651,7 @@ function App(): ReactElement {
   return (
     <MotionConfig reducedMotion="user">
       <div className="animated-bg flex h-screen flex-col">
-        <TitleBar />
+        <TitleBar onCommand={runCommand} />
 
         <div className="flex flex-1 overflow-hidden">
           <Sidebar
