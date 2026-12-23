@@ -5,7 +5,7 @@ import path from 'node:path'
 import { PRODUCTION_CSP } from '../../src/main/csp'
 import { DEFAULT_WINDOW_SIZE } from '../../src/main/window-size'
 import { APP_PAGE_URL } from '../../src/shared/app-origin'
-import { expect, field, isWithin, runRoot, test } from '../fixtures/app'
+import { expect, field, isWithin, runRoot, test, trustTestText } from '../fixtures/app'
 
 const MANIFEST = path.join(process.cwd(), 'package.json')
 const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'))
@@ -62,34 +62,37 @@ test('boots the packaged app hardened with the production policy', async ({ twin
     ['Content-Security-Policy', PRODUCTION_CSP]
   ])
 
-  const { directives, ...ran } = await page.evaluate(async () => {
-    const { document } = globalThis
-    const seen: string[] = []
-    const both = new Promise<void>((resolve) => {
-      document.addEventListener('securitypolicyviolation', (event) => {
-        seen.push(event.effectiveDirective)
-        if (seen.length === 2) resolve()
+  const { directives, ...ran } = await page.evaluate(
+    async (trust) => {
+      const { document } = globalThis
+      const seen: string[] = []
+      const both = new Promise<void>((resolve) => {
+        document.addEventListener('securitypolicyviolation', (event) => {
+          seen.push(event.effectiveDirective)
+          if (seen.length === 2) resolve()
+        })
       })
-    })
-    const script = document.createElement('script')
-    script.textContent = 'window.e2eInlineRan = true'
-    document.head.append(script)
-    // Code from a string, in a task the page scheduled (the evaluated callback itself may eval):
-    // the policy refuses it and the page's eval throws
-    setTimeout(() => {
-      try {
-        globalThis.eval('window.e2eStringRan = true')
-      } catch {
-        // The violation event records the refusal
+      const script = document.createElement('script')
+      Reflect.set(script, 'textContent', trust.script('window.e2eInlineRan = true'))
+      document.head.append(script)
+      // Code from a string, in a task the page scheduled (the evaluated callback itself may eval):
+      // the policy refuses it and the page's eval throws
+      setTimeout(() => {
+        try {
+          Reflect.apply(eval, globalThis, [trust.script('window.e2eStringRan = true')])
+        } catch {
+          // The violation event records the refusal
+        }
+      }, 0)
+      await Promise.race([both, new Promise((resolve) => setTimeout(resolve, 5000))])
+      return {
+        directives: seen,
+        inlineRan: 'e2eInlineRan' in globalThis,
+        stringRan: 'e2eStringRan' in globalThis
       }
-    }, 0)
-    await Promise.race([both, new Promise((resolve) => setTimeout(resolve, 5000))])
-    return {
-      directives: seen,
-      inlineRan: 'e2eInlineRan' in globalThis,
-      stringRan: 'e2eStringRan' in globalThis
-    }
-  })
+    },
+    await trustTestText(page)
+  )
   expect({ directives: directives.toSorted(byCodeUnit), ...ran }).toEqual({
     directives: ['script-src', 'script-src-elem'],
     inlineRan: false,

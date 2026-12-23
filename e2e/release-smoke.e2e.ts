@@ -30,8 +30,10 @@ import {
   startReleaseAgain,
   tabNames,
   test,
+  trustTestText,
   typeInCodeTab,
-  type Cdp
+  type Cdp,
+  type TestTrust
 } from './fixtures/app'
 import { appArchive, readPackedFile } from './fixtures/asar'
 import {
@@ -75,6 +77,24 @@ const VIOLATION_RECORDER = `document.addEventListener('securitypolicyviolation',
   list.push({ directive: event.effectiveDirective, blocked: event.blockedURI, policy: event.originalPolicy })
 })`
 
+const TRUSTED_SINKS = 'e2eTrustedSinks'
+
+// Installed before any app script runs; counts each text a Trusted Types policy is asked about, on
+// its way to a script or markup sink
+const SINK_COUNTER = `{
+  const create = trustedTypes.createPolicy.bind(trustedTypes)
+  globalThis[${JSON.stringify(TRUSTED_SINKS)}] = 0
+  const counted = ([kind, rule]) => [kind, (...values) => {
+    globalThis[${JSON.stringify(TRUSTED_SINKS)}] += 1
+    return rule(...values)
+  }]
+  trustedTypes.createPolicy = (name, rules) =>
+    create(name, Object.fromEntries(Object.entries(rules).map(counted)))
+}`
+
+// What the page logs before the directive and the address its policy refused
+const POLICY_REFUSAL = 'Content policy refused: '
+
 // Request schemes that leave the computer; app: files and data: fonts stay inside the app
 const REMOTE_SCHEMES = ['http:', 'https:', 'ws:', 'wss:']
 
@@ -102,6 +122,7 @@ interface ProbeTargets {
   text: string
   script: string
   sentinel: string
+  trust: TestTrust
 }
 
 interface PolicyProbe {
@@ -119,16 +140,18 @@ interface PolicyProbe {
   run: (targets: ProbeTargets) => string | Promise<string>
 }
 
-// Each refused by the production policy, or, for a script on disk, by the browser itself
+// Each refused by the production policy, or, for a script on disk, by the browser itself. Text the
+// test vouches for passes the page's Trusted Types and meets the directive behind them.
 const POLICY_PROBES: PolicyProbe[] = [
   {
     name: 'eval in a task the page scheduled',
     directive: 'script-src',
-    run: async () =>
+    run: async ({ trust }) =>
       new Promise<string>((resolve) => {
         setTimeout(() => {
           try {
-            resolve(`ran ${String(globalThis.eval('1'))}`)
+            const text = trust.script('1')
+            resolve(`ran ${String(Reflect.apply(eval, globalThis, [text]))}`)
           } catch {
             resolve('blocked')
           }
@@ -138,9 +161,10 @@ const POLICY_PROBES: PolicyProbe[] = [
   {
     name: 'inline script',
     directive: 'script-src-elem',
-    run: () => {
+    run: ({ trust }) => {
       const script = document.createElement('script')
-      script.textContent = 'globalThis.e2eInlineProbe = 1'
+      const text = trust.script('globalThis.e2eInlineProbe = 1')
+      Reflect.set(script, 'textContent', text)
       document.body.append(script)
       script.remove()
       return Reflect.get(globalThis, 'e2eInlineProbe') === undefined ? 'blocked' : 'ran'
@@ -187,9 +211,10 @@ const POLICY_PROBES: PolicyProbe[] = [
   {
     name: 'object',
     directive: 'object-src',
-    run: async () => {
+    run: async ({ trust }) => {
       const object = document.createElement('object')
-      object.data = 'https://example.invalid/x'
+      const address = trust.address('https://example.invalid/x')
+      Reflect.set(object, 'data', address)
       document.body.append(object)
       await new Promise((resolve) => setTimeout(resolve, 100))
       object.remove()
@@ -240,9 +265,10 @@ const POLICY_PROBES: PolicyProbe[] = [
   {
     name: 'worker from a blob',
     directive: 'worker-src',
-    run: () => {
+    run: ({ trust }) => {
       try {
-        new Worker(URL.createObjectURL(new Blob(['']))).terminate()
+        const blob = URL.createObjectURL(new Blob(['']))
+        Reflect.construct(Worker, [trust.address(blob)])
       } catch {
         return 'blocked'
       }
@@ -250,8 +276,45 @@ const POLICY_PROBES: PolicyProbe[] = [
     }
   },
   {
+    name: 'worker from an address no policy vouches for',
+    directive: 'require-trusted-types-for',
+    run: () => {
+      try {
+        new Worker(new URL('index.html', location.href)).terminate()
+      } catch {
+        return 'blocked'
+      }
+      return 'ran'
+    }
+  },
+  {
+    name: 'markup no policy vouches for',
+    directive: 'require-trusted-types-for',
+    run: () => {
+      const element = document.createElement('div')
+      try {
+        element.innerHTML = '<b>x</b>'
+      } catch {
+        return 'blocked'
+      }
+      return `holds ${String(element.childElementCount)}`
+    }
+  },
+  {
+    name: 'policy under a name the page does not list',
+    directive: 'trusted-types',
+    run: ({ trust }) => {
+      try {
+        trust.makePolicy('e2eUnlisted')
+      } catch {
+        return 'blocked'
+      }
+      return 'made'
+    }
+  },
+  {
     name: 'script from a file outside the app',
-    run: async ({ script, sentinel }) =>
+    run: async ({ script, sentinel, trust }) =>
       new Promise<string>((resolve) => {
         const element = document.createElement('script')
         element.addEventListener('load', () => {
@@ -260,7 +323,7 @@ const POLICY_PROBES: PolicyProbe[] = [
         element.addEventListener('error', () => {
           resolve(Reflect.get(globalThis, sentinel) === undefined ? 'blocked' : 'ran')
         })
-        element.src = script
+        Reflect.set(element, 'src', trust.address(script))
         document.head.append(element)
       })
   }
@@ -454,7 +517,7 @@ The lines of the profile's main.log that hold `part`
 */
 function logLines(userDataDirectory: string, part: string): string[] {
   return readFileSync(path.join(userDataDirectory, 'logs', 'main.log'), 'utf8')
-    .split('\n')
+    .split(/\r?\n/)
     .filter((line) => line.includes(part))
 }
 
@@ -509,6 +572,31 @@ async function runScriptedSession(page: Page, projectPath: string): Promise<void
 }
 
 /**
+Types broken code into the Code tab: the editor's two workers start, and the error is underlined.
+Soft checks, so a failing run still prints what its recorders counted
+*/
+async function checkBrokenCode(page: Page): Promise<void> {
+  const editor = await typeInCodeTab(page, 'const x = {;')
+  await expect.soft(editor.locator('.squiggly-error').first()).toBeVisible({ timeout: 10_000 })
+  await expect.soft.poll(() => page.workers().length).toBe(2)
+}
+
+type Release = Awaited<ReturnType<typeof launchRelease>>
+
+/**
+A copy of the fixture project, opened in an earlier session: reopening it from the recent projects
+does not ask first
+*/
+async function projectOpenedBefore(release: Release): Promise<string> {
+  const project = await release.fixtureProject()
+  writeFileSync(
+    path.join(release.userDataDir, 'project-roots.json'),
+    JSON.stringify({ roots: [project] })
+  )
+  return project
+}
+
+/**
 Waits until `directive` shows among the violations recorded after the first `before`; a probe
 without one raises none to wait for
 */
@@ -546,24 +634,28 @@ test('release build serves the production policy and blocks inline code', async 
   const csp = headers.filter(([name]) => name.toLowerCase() === 'content-security-policy')
   expect(csp.map(([, value]) => value)).toEqual([PRODUCTION_CSP])
 
-  await page.evaluate(() => {
-    const { document } = globalThis
-    const script = document.createElement('script')
-    script.textContent = 'globalThis.e2eInline = 1'
-    document.body.append(script)
-    // Code from a string, in a task the page scheduled (the evaluated callback itself may eval):
-    // the policy refuses it and the page's eval throws, which the page records
-    setTimeout(() => {
-      try {
-        globalThis.eval('globalThis.e2eTimer = 1')
-      } catch (error) {
-        Reflect.set(globalThis, 'e2eEvalRefusal', {
-          evalError: error instanceof EvalError,
-          message: error instanceof Error ? error.message : String(error)
-        })
-      }
-    }, 0)
-  })
+  await page.evaluate(
+    (trust) => {
+      const { document } = globalThis
+      const script = document.createElement('script')
+      Reflect.set(script, 'textContent', trust.script('globalThis.e2eInline = 1'))
+      document.body.append(script)
+      // Code from a string, in a task the page scheduled (the evaluated callback itself may eval):
+      // the policy refuses it and the page's eval throws, which the page records
+      setTimeout(() => {
+        try {
+          const text = trust.script('globalThis.e2eTimer = 1')
+          Reflect.apply(eval, globalThis, [text])
+        } catch (error) {
+          Reflect.set(globalThis, 'e2eEvalRefusal', {
+            evalError: error instanceof EvalError,
+            message: error instanceof Error ? error.message : String(error)
+          })
+        }
+      }, 0)
+    },
+    await trustTestText(page)
+  )
   await expect
     .poll(async () => {
       const seen = await policy.violations(page)
@@ -599,12 +691,7 @@ test('release build serves the production policy and blocks inline code', async 
 
 test('release build runs a scripted session without policy violations', async ({ release }) => {
   const { page, cdp, pageErrors } = release
-  const project = await release.fixtureProject()
-  // Opened in an earlier session, so reopening it from the recent projects does not ask first
-  writeFileSync(
-    path.join(release.userDataDir, 'project-roots.json'),
-    JSON.stringify({ roots: [project] })
-  )
+  const project = await projectOpenedBefore(release)
   const targets = await attachPage(cdp)
   const network = await attachNetworkRecorder(cdp, targets)
   const policy = await recordViolations(cdp, targets)
@@ -627,10 +714,7 @@ test('release build checks code offline in the bundled editor', async ({ release
   await previewShows(page, 'PLUGIN_NAME')
   const previewOnly = await languageWorkers(page, 'with the preview shown')
   expect.soft(previewOnly.names, previewOnly.message).toEqual([])
-  const editor = await typeInCodeTab(page, 'const x = {;')
-  // Every leg is read, so one failing run shows them all
-  await expect.soft(editor.locator('.squiggly-error').first()).toBeVisible({ timeout: 10_000 })
-  await expect.soft.poll(() => page.workers().length).toBe(2)
+  await checkBrokenCode(page)
   network.print()
   policy.print()
   for (const scheme of REMOTE_SCHEMES) expect.soft(network.count(scheme), scheme).toBe(0)
@@ -652,6 +736,7 @@ test('release build blocks every probe of its content policy', async ({ release 
   const targets = await attachPage(cdp)
   const policy = await recordViolations(cdp, targets)
   await reloadWindow(page)
+  const trust = await trustTestText(page)
 
   let blocked = 0
   for (const probe of POLICY_PROBES) {
@@ -659,7 +744,8 @@ test('release build blocks every probe of its content policy', async ({ release 
     const outcome = await page.evaluate(probe.run, {
       text: pathToFileURL(outsideText).href,
       script: pathToFileURL(outsideScript).href,
-      sentinel: OUTSIDE_SENTINEL
+      sentinel: OUTSIDE_SENTINEL,
+      trust
     })
     expect(probe.directive === undefined ? ['blocked'] : ['blocked', 'sent'], probe.name).toContain(
       outcome
@@ -673,8 +759,17 @@ test('release build blocks every probe of its content policy', async ({ release 
     .toContain(`Not allowed to load local resource: ${pathToFileURL(outsideScript).href}`)
   expect(logLines(release.userDataDir, 'Refused a file request')).toEqual([])
   const violations = await policy.violations(page)
+  // What the page refused reaches main's log too, each distinct refusal once, in the same order
+  const refusals = [
+    ...new Set(violations.map((violation) => `${violation.directive} ${violation.blocked}`))
+  ]
+  const logged = (): string[] =>
+    logLines(release.userDataDir, POLICY_REFUSAL).map(
+      (line) => line.split(POLICY_REFUSAL).at(-1) ?? ''
+    )
+  await expect.poll(logged).toEqual(refusals)
   process.stdout.write(
-    `csp probes: run ${String(POLICY_PROBES.length)}, blocked ${String(blocked)}; violations ${String(violations.length)}\n`
+    `csp probes: run ${String(POLICY_PROBES.length)}, blocked ${String(blocked)}; violations ${String(violations.length)}, refusals logged ${String(logged().length)}\n`
   )
   expect(POLICY_PROBES.length).toBeGreaterThan(0)
   expect(blocked).toBe(POLICY_PROBES.length)
@@ -874,6 +969,72 @@ test('release build carries the saved state of 1.9.0 over once', async ({ playwr
     `upgrade: keys ${String(expected.size)}, tabs ${String(names.length)}, starts 3; ` +
       'what survives a crash during the first start is not measured here\n'
   )
+})
+
+test('release build sends every script sink through its own policies', async ({ playwright }) => {
+  // Each leg on its own launch; the first two load the page again under the recorders, and the
+  // upgrade is read as it loaded: from the browser's log, which keeps earlier entries, and main.log
+  const legs: { name: string; userDataDir?: string; play: (release: Release) => Promise<void> }[] =
+    [
+      {
+        name: 'scripted session',
+        async play(release) {
+          const { page } = release
+          await runScriptedSession(page, await projectOpenedBefore(release))
+          // An open list brings a style of its own
+          await page.getByTestId('plugin-browser-toggle').click()
+          await page.getByTestId('plugin-browser-panel').getByRole('combobox').first().click()
+          await expect(page.getByRole('listbox')).toBeVisible()
+        }
+      },
+      {
+        name: 'editor',
+        async play({ page }) {
+          await reloadWindow(page)
+          await newPlugin(page)
+          await checkBrokenCode(page)
+        }
+      },
+      {
+        name: 'upgrade',
+        userDataDir: copyV190Profile(runRoot()),
+        async play({ page }) {
+          await expect(page.getByTestId('plugin-tab')).toHaveCount(savedPluginNames().length)
+        }
+      }
+    ]
+  const seen: { name: string; violations: Violation[]; refused: string[]; logged: string[] }[] = []
+  let sinks = 0
+  for (const { name, play, ...options } of legs) {
+    const release = await launchRelease(playwright.chromium, options)
+    try {
+      const targets = await attachPage(release.cdp)
+      const policy = await recordViolations(release.cdp, targets)
+      await release.cdp.send(
+        'Page.addScriptToEvaluateOnNewDocument',
+        { source: SINK_COUNTER },
+        targets.page
+      )
+      await play(release)
+      const counted = await release.page.evaluate(
+        (key): unknown => Reflect.get(globalThis, key),
+        TRUSTED_SINKS
+      )
+      sinks += Number(counted ?? 0)
+      seen.push({
+        name,
+        violations: await policy.violations(release.page),
+        refused: [...policy.refused, ...policy.errors],
+        logged: logLines(release.userDataDir, POLICY_REFUSAL)
+      })
+    } finally {
+      await release.close()
+    }
+  }
+  const violations = seen.reduce((sum, leg) => sum + leg.violations.length, 0)
+  process.stdout.write(`trusted types violations ${String(violations)}, sinks ${String(sinks)}\n`)
+  expect(seen).toEqual(legs.map(({ name }) => ({ name, violations: [], refused: [], logged: [] })))
+  expect(sinks).toBeGreaterThan(0)
 })
 
 test('a second start on the same profile focuses the first', async ({ release, playwright }) => {

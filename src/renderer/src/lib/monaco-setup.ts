@@ -11,6 +11,7 @@ import { loader } from '@monaco-editor/react'
 import { APP_SCHEME } from '../../../shared/app-origin'
 import { DARK_EDITOR_THEME, darkEditorTheme } from './editor-theme'
 import { PREVIEW_LANGUAGE_ID } from './preview-language'
+import { admitWorkerFiles } from './trusted-types'
 
 /**
 The built page starts each worker from the worker's own file, as the classic script the build makes
@@ -23,10 +24,18 @@ function startWorker(url: string, label: string): Worker {
   return new Worker(url, isBuiltPage ? { name: label } : { type: 'module', name: label })
 }
 
+// The page's Trusted Types admit a worker from these two files and from no other address
+admitWorkerFiles([editorWorkerUrl, tsWorkerUrl])
+
 globalThis.MonacoEnvironment = {
   getWorker(_workerId, label) {
     const isTypescript = label === 'typescript' || label === 'javascript'
     return startWorker(isTypescript ? tsWorkerUrl : editorWorkerUrl, label)
+  },
+  createTrustedTypesPolicy() {
+    // Makes none. The editor core has its own policies by now; the language features load later and
+    // ask for one more under a name already taken, for workers that `getWorker` starts instead. So
+    // the page's content policy need not allow two policies of one name.
   }
 }
 

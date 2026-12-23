@@ -1,9 +1,28 @@
 // Content Security Policy and the page's file requests. The app ships everything it loads, so the
 // page may load only its own files; the dev server additionally needs inline scripts and eval for
 // hot reload, and its socket. Workers start from the page's own files too, never from a blob.
+// The built page also sends no plain text to a script or markup sink: only the policies named below
+// may vouch for one.
 import type { Session } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+// The page's own policy (`default`, in the renderer's trusted-types module), then those the code
+// editor and its HTML sanitizer make, each once
+const TRUSTED_TYPES_POLICIES = [
+  'default',
+  'defaultWorkerFactory',
+  'diffEditorWidget',
+  'diffReview',
+  'domLineBreaksComputer',
+  'dompurify',
+  'editorGhostText',
+  'editorViewLayer',
+  'richScreenReaderContent',
+  'standaloneColorizer',
+  'stickyScrollViewLayer',
+  'tokenizeToString'
+]
 
 /**
 @internal exported for tests
@@ -20,7 +39,10 @@ export function buildCsp({ devServer }: { devServer: boolean }): string {
     "base-uri 'none'",
     "form-action 'none'",
     "object-src 'none'",
-    "frame-ancestors 'none'"
+    "frame-ancestors 'none'",
+    ...(devServer
+      ? []
+      : ["require-trusted-types-for 'script'", `trusted-types ${TRUSTED_TYPES_POLICIES.join(' ')}`])
   ].join('; ')
 }
 

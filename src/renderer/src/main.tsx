@@ -2,6 +2,8 @@ import log from 'electron-log/renderer'
 import { Component, StrictMode, type ErrorInfo, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { forwardPolicyViolations } from './lib/policy-violations'
+import { installDefaultPolicy } from './lib/trusted-types'
 import './styles/globals.css'
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -57,6 +59,9 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
     )
   }
 }
+
+forwardPolicyViolations(document, log)
+installDefaultPolicy()
 
 const root = document.querySelector('#root')
 if (!root) throw new Error('Missing root element')

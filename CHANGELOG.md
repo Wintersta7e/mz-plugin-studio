@@ -46,6 +46,7 @@
 ### Security
 
 - The app loads from its own `app://` origin with file-protocol privileges off; editor workers run from bundled files.
+- The page refuses script sinks that do not come from the app's own policies.
 
 ## [1.9.0] - 2026-11-19
 

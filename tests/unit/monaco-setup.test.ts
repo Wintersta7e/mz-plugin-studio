@@ -73,6 +73,19 @@ function getWorker(label: string): FakeWorker {
 }
 
 /**
+What the page's default Trusted Types policy answers to the address of each label's worker
+*/
+async function admittedAddresses(labels: string[]): Promise<unknown[]> {
+  const { installDefaultPolicy } = await import('../../src/renderer/src/lib/trusted-types')
+  const createPolicy = vi.fn<typeof trustedTypes.createPolicy>()
+  vi.stubGlobal('location', APP_LOCATION)
+  vi.stubGlobal('trustedTypes', { createPolicy })
+  installDefaultPolicy()
+  const rules = createPolicy.mock.calls[0]?.[1]
+  return labels.map((label) => rules?.createScriptURL(getWorker(label).url))
+}
+
+/**
 Loads the setup under the app's own page, with workers and object URLs recorded, and keeps the
 calls it made while loading
 */
@@ -152,6 +165,22 @@ describe('code editor setup', () => {
 
     expect([ts.url, ts.options]).toStrictEqual([h.tsWorkerUrl, { name: 'typescript' }])
     expect(madeUrls).toStrictEqual([])
+  })
+
+  it('starts every worker from an address the page policy admits', async () => {
+    expect.hasAssertions()
+
+    await expect(admittedAddresses(['typescript', 'css'])).resolves.toStrictEqual([
+      h.tsWorkerUrl,
+      h.editorWorkerUrl
+    ])
+  })
+
+  it('refuses the editor a second policy under a name the page policy admits once', () => {
+    const environment = globalThis.MonacoEnvironment
+
+    expect(Object.keys(environment ?? {})).toContain('createTrustedTypesPolicy')
+    expect(environment?.createTrustedTypesPolicy?.('defaultWorkerFactory', {})).toBeUndefined()
   })
 
   it('starts module workers from their URL under the dev server', () => {

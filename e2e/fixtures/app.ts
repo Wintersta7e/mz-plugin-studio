@@ -13,6 +13,7 @@ import {
   type Browser,
   type BrowserType,
   type ElectronApplication,
+  type JSHandle,
   type Locator,
   type Page
 } from '@playwright/test'
@@ -604,6 +605,47 @@ export async function previewShows(page: Page, ...names: string[]): Promise<void
       return missing.length === 0 ? 'shown' : `[${missing.join(', ')}] not in view`
     })
     .toBe('shown')
+}
+
+/**
+Vouches for a test's own text, in the page
+*/
+export interface TestTrust {
+  script(text: string): unknown
+  address(url: string): unknown
+  /**
+  Asks the page for a policy named `name`; throws where the page does not list the name
+  */
+  makePolicy(name: string): unknown
+}
+
+/**
+Lets a test put its own text past the page's Trusted Types, to reach the directive behind them.
+The policy takes the name of the editor's HTML sanitizer, one the page allows and has not used:
+the sanitizer makes its own with the first hover, so a test that calls this shows no hover.
+*/
+export async function trustTestText(page: Page): Promise<JSHandle<TestTrust>> {
+  return page.evaluateHandle((): TestTrust => {
+    const factory: unknown = Reflect.get(globalThis, 'trustedTypes')
+    const call = (method: string, values: unknown[], target = factory): unknown => {
+      const own: unknown =
+        typeof target === 'object' && target !== null ? Reflect.get(target, method) : undefined
+      if (typeof own !== 'function') throw new TypeError(`no ${method} here`)
+      const result: unknown = Reflect.apply(own, target, values)
+      return result
+    }
+    const rules = {
+      createScript: (text: string): string => text,
+      createScriptURL: (url: string): string => url
+    }
+    const makePolicy = (name: string): unknown => call('createPolicy', [name, rules])
+    const policy = makePolicy('dompurify')
+    return {
+      script: (text) => call('createScript', [text], policy),
+      address: (url) => call('createScriptURL', [url], policy),
+      makePolicy
+    }
+  })
 }
 
 /**
