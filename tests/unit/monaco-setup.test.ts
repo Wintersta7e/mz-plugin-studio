@@ -1,11 +1,13 @@
-// The bundled code editor's setup: the editor instance handed to the React wrapper, its dark theme,
+// The bundled code editor's setup: the editor instance handed to the React wrapper, its themes,
 // the preview's highlighting-only language, and the workers it starts, each named after its
 // label, as classic workers on the app's own page and as modules under the dev server
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DARK_EDITOR_THEME,
   darkEditorTheme,
-  editorTheme
+  editorTheme,
+  LIGHT_EDITOR_THEME,
+  lightEditorTheme
 } from '../../src/renderer/src/lib/editor-theme'
 import { APP_PAGE_URL } from '../../src/shared/app-origin'
 import { PREVIEW_LANGUAGE_ID } from '../../src/renderer/src/lib/preview-language'
@@ -59,6 +61,12 @@ class FakeWorker {
   }
 }
 
+// The dark theme and, beside it, the light one the hosts pass for the light app theme
+const EDITOR_THEME_NAMES = [DARK_EDITOR_THEME, LIGHT_EDITOR_THEME]
+const EDITOR_THEMES = [
+  [DARK_EDITOR_THEME, darkEditorTheme],
+  [LIGHT_EDITOR_THEME, lightEditorTheme]
+]
 const APP_LOCATION = { href: APP_PAGE_URL, protocol: 'app:' }
 const madeUrls: unknown[] = []
 const configCalls: unknown[][] = []
@@ -133,8 +141,8 @@ describe('code editor setup', () => {
   })
 
   it('defines the dark theme the editor hosts pass for the dark app theme', () => {
-    expect(themeCalls).toStrictEqual([[DARK_EDITOR_THEME, darkEditorTheme]])
-    expect([editorTheme('dark'), editorTheme('light')]).toStrictEqual([DARK_EDITOR_THEME, 'vs'])
+    expect(themeCalls).toStrictEqual(EDITOR_THEMES)
+    expect([editorTheme('dark'), editorTheme('light')]).toStrictEqual(EDITOR_THEME_NAMES)
   })
 
   it('starts each built worker as a classic worker from its app URL', () => {

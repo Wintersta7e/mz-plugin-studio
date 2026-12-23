@@ -9,7 +9,12 @@ import editorWorkerUrl from 'monaco-editor/editor/editor.worker?worker&url'
 import tsWorkerUrl from 'monaco-editor/languages/features/typescript/ts.worker?worker&url'
 import { loader } from '@monaco-editor/react'
 import { APP_SCHEME } from '../../../shared/app-origin'
-import { DARK_EDITOR_THEME, darkEditorTheme } from './editor-theme'
+import {
+  DARK_EDITOR_THEME,
+  darkEditorTheme,
+  LIGHT_EDITOR_THEME,
+  lightEditorTheme
+} from './editor-theme'
 import { PREVIEW_LANGUAGE_ID } from './preview-language'
 import { admitWorkerFiles } from './trusted-types'
 
@@ -47,5 +52,6 @@ monaco.languages.onLanguage(PREVIEW_LANGUAGE_ID, () => {
 })
 
 monaco.editor.defineTheme(DARK_EDITOR_THEME, darkEditorTheme)
+monaco.editor.defineTheme(LIGHT_EDITOR_THEME, lightEditorTheme)
 
 loader.config({ monaco })

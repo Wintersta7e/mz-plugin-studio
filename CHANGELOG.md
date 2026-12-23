@@ -70,6 +70,7 @@
 - Closing Settings, the keyboard shortcuts or a list opened from the status bar gives the focus back to what had it before: the button, the field, or the menu the dialog was opened from. When that is gone, as with the startup message's **Open backups** button, the main view gets it. Before, the focus was lost and the next Tab started again from the top of the window.
 - Renaming a command in the **Commands** tab also renames it where an inserted command template registers it. Before, the code kept the old name, and the app added a second, empty command under the new one, so events that called it did nothing.
 - Typing a command name that starts with another command's name, such as `ShowAll` with a `Show` in the plugin, renames only the command you edit. Before, the code of the other command was renamed on the way and the two swapped their code. The same happened to two new commands that still had the same name.
+- In the light code editor, brackets inside other brackets are a darker green and a bracket without a partner a darker red, so both are as easy to read as other small text.
 
 ### Security
 
