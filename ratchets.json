@@ -35,7 +35,7 @@
       },
       "src/renderer/src/components": {
         "lines": 95,
-        "branches": 87
+        "branches": 88
       },
       "src/renderer/src": {
         "lines": 94,
@@ -59,6 +59,7 @@
         "src/renderer/src/lib/generator/naming.ts": 100,
         "src/renderer/src/lib/generator/own-name.ts": 100,
         "src/renderer/src/lib/generator/custom-code.ts": 0,
+        "src/renderer/src/lib/generator/rename-command.ts": 0,
         "src/renderer/src/lib/generator/templates/index.ts": 100,
         "src/renderer/src/lib/generator/templates/types.ts": 100,
         "src/renderer/src/lib/generator/templates/actor-party.ts": 100,
