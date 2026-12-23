@@ -25,6 +25,7 @@ import {
   createEmptyCommand,
   createEmptyParameter,
   createEmptyPlugin,
+  type PluginDefinition,
   type PluginMeta
 } from '../../src/renderer/src/types/plugin'
 import { ACCESS_DENIED, IPC_CHANNELS } from '../../src/shared/ipc-types'
@@ -996,6 +997,14 @@ function fakeExport(names: string[] = ['Alpha.js']): void {
   )
 }
 
+// The plugin "Alpha" as read from a file, without the file's text
+const importedAlpha = (): PluginDefinition => {
+  const empty = createEmptyPlugin()
+  return { ...empty, meta: { ...empty.meta, name: 'Alpha' }, importedFrom: 'Alpha.js' }
+}
+
+const notValid = /^The generated code is not valid JavaScript \(/
+
 describe('code preview panel: raw mode', () => {
   beforeEach(setUp)
 
@@ -1040,12 +1049,7 @@ describe('code preview panel: raw mode', () => {
 
     const user = userEvent.setup()
     vi.stubGlobal('api', createFakeApi())
-    const empty = createEmptyPlugin()
-    const imported = {
-      ...empty,
-      meta: { ...empty.meta, name: 'Alpha' },
-      importedFrom: 'Alpha.js'
-    }
+    const imported = importedAlpha()
     const rawSource = `${generatePlugin(imported)}\n// body-kept\n`
     act(() => {
       usePluginStore.getState().openPlugin({ ...imported, rawSource })
@@ -1089,9 +1093,11 @@ describe('code preview panel: copy and errors', () => {
 
     expect(screen.queryByText('Duplicate parameter name: speed')).not.toBeInTheDocument()
 
-    await user.click(await screen.findByRole('button', { name: /^1 error\b/u }))
+    // Two parameters of one name also declare one constant twice, which does not parse
+    await user.click(await screen.findByRole('button', { name: /^2 errors\b/u }))
 
     expect(screen.getByText('Duplicate parameter name: speed')).toBeInTheDocument()
+    expect(screen.getByText(notValid)).toBeInTheDocument()
   })
 
   it('copy puts the shown code on the clipboard and says so', async () => {
@@ -1114,6 +1120,57 @@ describe('code preview panel: copy and errors', () => {
     const code = preview()
 
     await expect(navigator.clipboard.readText()).resolves.toBe(code)
+  })
+})
+
+// Sets the plugin's own code, as the Code tab does
+const editCode = (code: string): void => {
+  act(() => {
+    usePluginStore.getState().setCustomCode(code)
+  })
+}
+
+describe('code preview panel: code that does not parse', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('counts and names the error until the code parses again', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    vi.stubGlobal('api', createFakeApi())
+    editCode('function (')
+    render(<CodePreview />)
+    await user.click(await screen.findByRole('button', { name: /^1 error\b/u }))
+
+    expect(screen.getByText(notValid)).toHaveTextContent(
+      /^The generated code is not valid JavaScript \(.+ \(\d+:\d+\)\), so the game could not load the plugin\.$/
+    )
+
+    editCode('function fine() {}')
+    await waitFor(() => {
+      expect(screen.queryByText(notValid)).not.toBeInTheDocument()
+    })
+
+    expect(screen.queryByRole('button', { name: /\berrors?\b/u })).not.toBeInTheDocument()
+  })
+
+  it('names it for an opened file that did not parse to begin with', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    vi.stubGlobal('api', createFakeApi())
+    const imported = importedAlpha()
+    act(() => {
+      usePluginStore
+        .getState()
+        .openPlugin({ ...imported, rawSource: `${generatePlugin(imported)}\nfunction (\n` })
+    })
+    render(<CodePreview />)
+    await user.click(await screen.findByRole('button', { name: /^1 error\b/u }))
+
+    expect(screen.getByText(notValid)).toBeInTheDocument()
   })
 })
 

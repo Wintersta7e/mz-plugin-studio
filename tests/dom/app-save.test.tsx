@@ -14,6 +14,7 @@ import {
   beforeEach,
   describe,
   expect,
+  expectTypeOf,
   it,
   type Mock,
   vi
@@ -23,7 +24,7 @@ import { RENAME_RETRY_MS } from '../../src/main/atomic-write'
 import { createDialogHandlers, type DialogPort } from '../../src/main/ipc/dialog'
 import { savePluginFile } from '../../src/main/ipc/plugin'
 import { generatePlugin } from '../../src/renderer/src/lib/generator'
-import { didReloadFromProject } from '../../src/renderer/src/lib/raw-mode'
+import { didReloadFromProject, type SaveRefusal } from '../../src/renderer/src/lib/raw-mode'
 import {
   useHistoryStore,
   usePluginStore,
@@ -1216,6 +1217,93 @@ describe('app save: overwrite', APP_TIMEOUT, () => {
     expect(
       screen.getByText(new RegExp(String.raw`does not compile \(line ${brokenLine}\)`))
     ).toBeInTheDocument()
+  })
+})
+
+// Gives the open plugin an error of its fields and code that does not parse
+function addErrors(): void {
+  act(() => {
+    const { addParameter, setCustomCode } = usePluginStore.getState()
+    addParameter({ ...createEmptyParameter(), name: 'speed' })
+    addParameter({ ...createEmptyParameter(), name: 'speed' })
+    setCustomCode('function (')
+  })
+}
+
+describe('app save: errors in the preview do not block a save', APP_TIMEOUT, () => {
+  const conflicts = conflictChecks(['would-break'])
+
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  afterAll(conflicts.afterAll)
+
+  it('a new plugin with errors is written, with a warning that it does not compile', async () => {
+    expect.hasAssertions()
+
+    vi.stubGlobal('api', createMainApi())
+    await openProject()
+    openTab('Alpha')
+    addErrors()
+    render(<App />)
+    await screen.findByRole('button', { name: /^2 errors\b/u }, { timeout: 10_000 })
+    pressSave()
+    await toastCount(2)
+
+    expect(toasts().join('\n')).toMatch(
+      /^success: Plugin saved\nwarning: Saved, but the file does not compile \(line \d+\): .+$/
+    )
+    expect(guards()).toStrictEqual([{ base: null }])
+    expect(messages()).toStrictEqual([])
+
+    const written = await readText(fileIn('Alpha.js'))
+    await validationCountsStill()
+
+    expect(written).toBe(generatePlugin(plugin()))
+  })
+
+  it('the same errors over a file that compiles are asked about, not refused', async () => {
+    expect.hasAssertions()
+
+    vi.stubGlobal('api', createMainApi({ answers: [0] }))
+    await openProject()
+    openTab('Alpha')
+    render(<App />)
+    pressSave()
+    await toastsShow(['success: Plugin saved'])
+    const compiling = await readText(fileIn('Alpha.js'))
+    addErrors()
+    pressSave()
+    await messagesShown(1)
+    await settle()
+
+    expect(conflicts.dialog(0, 'would-break').buttons).toStrictEqual(['Cancel', 'Overwrite'])
+
+    await validationCountsStill()
+
+    await expect(readText(fileIn('Alpha.js'))).resolves.toBe(compiling)
+  })
+
+  it('no error of the preview is a reason to refuse a save', () => {
+    // The compiler checks each type; at run time each check returns true
+    const typeChecks = [
+      expectTypeOf<SaveConflict>().toEqualTypeOf<
+        'exists-unrelated' | 'changed-on-disk' | 'would-break'
+      >(),
+      expectTypeOf<SaveRefusal>().toEqualTypeOf<
+        | 'source-missing'
+        | 'header-without-main-block'
+        | 'unparsable-source'
+        | 'invalid-output'
+        | 'duplicate-struct'
+        | 'needs-confirmation'
+      >()
+    ]
+
+    expect(typeChecks).toStrictEqual([true, true])
   })
 })
 

@@ -960,6 +960,7 @@ Before exporting, the studio validates your plugin:
 - Two arguments of one command whose names make the same variable name in the code
 - Two structs with the same name (in raw mode, such a save is refused)
 - Parameters referencing a nonexistent parent
+- Generated code that is not valid JavaScript, for example because of an unfinished line in the **Code** tab: the game could not load the plugin. The message says what is wrong and gives the line and column in the preview. You can still save such a plugin; the app warns you, and asks first when the save would replace a file that works
 
 **Warnings** (review recommended)
 

@@ -3,7 +3,7 @@
 // unchanged is checked from what raw mode already read of it. A very large imported file gets
 // its preview once typing pauses, so its keys generate nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type * as Acorn from 'acorn'
 import { PluginParser } from '../../src/main/services/plugin-parser'
 import { CodePreview } from '../../src/renderer/src/components/preview/CodePreview'
@@ -100,6 +100,25 @@ describe('code preview: parses of the generated code', () => {
     const count = parsesOf(previewCode())
 
     expect(count, 'parses of the generated code').toBe(1)
+  })
+
+  it('names code that does not parse from the one parse of its generation', () => {
+    expect.hasAssertions()
+
+    const plugin = createEmptyPlugin()
+    usePluginStore.getState().openPlugin({
+      ...plugin,
+      meta: { ...plugin.meta, name: 'Count' },
+      customCode: 'function ('
+    })
+    parse.mockClear()
+    render(<CodePreview />)
+    const count = parsesOf(previewCode())
+    fireEvent.click(screen.getByRole('button', { name: /^1 error\b/u }))
+
+    expect(screen.getByText(/^The generated code is not valid JavaScript/)).toBeInTheDocument()
+    expect(count, 'parses of the generated code').toBe(1)
+    expect(parsesOf(previewCode()), 'parses once its error is listed').toBe(1)
   })
 
   it('refuses a raw mode output that does not parse after one parse, with its error', () => {

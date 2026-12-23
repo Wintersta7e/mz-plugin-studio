@@ -140,8 +140,11 @@ function usePreviewOutput(
   return { output, isRawMode: isDeferredRawMode, baseline: deferredBaseline }
 }
 
-function useValidation(deferredPlugin: PluginDefinition): Validation {
-  return useMemo(() => {
+// What the validator finds in the plugin, and the generation's own answer on whether its code
+// parses
+function useValidation(deferredPlugin: PluginDefinition, output: PluginOutput): Validation {
+  const parseError = output.ok ? output.parseError : null
+  const validation = useMemo(() => {
     try {
       return validatePlugin(deferredPlugin)
     } catch (error) {
@@ -149,6 +152,9 @@ function useValidation(deferredPlugin: PluginDefinition): Validation {
       return { valid: false, errors: [String(error)], warnings: [] }
     }
   }, [deferredPlugin])
+  if (parseError === null) return validation
+  const message = `The generated code is not valid JavaScript (${parseError}), so the game could not load the plugin.`
+  return { ...validation, valid: false, errors: [...validation.errors, message] }
 }
 
 // True for a moment after the error or warning count changes
@@ -673,7 +679,7 @@ export function CodePreview() {
   // Defer expensive computations so keystrokes aren't blocked by code gen + validation
   const deferredPlugin = useDeferredValue(useQuietPlugin(plugin))
   const { output, isRawMode: isOutputRawMode, baseline } = usePreviewOutput(deferredPlugin)
-  const validation = useValidation(deferredPlugin)
+  const validation = useValidation(deferredPlugin, output)
   const isBouncing = useIsBadgeBouncing(validation.errors.length, validation.warnings.length)
 
   // The diff shows the code a save would write
