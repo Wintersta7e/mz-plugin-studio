@@ -337,7 +337,7 @@ When working with plugins that have many parameters, bulk operations save time.
 
 ### Multi-Select
 
-Click the **checkbox** next to any parameter to select it. A toolbar appears with bulk actions:
+Click the **checkbox** next to any parameter to select it. The toolbar above the list acts on the parameters you selected:
 
 | Action         | Description                                    |
 | -------------- | ---------------------------------------------- |
@@ -348,7 +348,7 @@ Click the **checkbox** next to any parameter to select it. A toolbar appears wit
 
 ### Import Parameters
 
-Click the **Import** dropdown to import parameters from:
+Click the **Import** dropdown, which works in a plugin with no parameters too, to import parameters from:
 
 | Source          | Description                                                     |
 | --------------- | --------------------------------------------------------------- |

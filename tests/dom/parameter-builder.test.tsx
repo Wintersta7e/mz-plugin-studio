@@ -69,8 +69,7 @@ const namesWhenShown: string[][] = []
 // The fresh temporary folder of the running test
 const temporary = { root: '' }
 
-// Every test starts from a plugin holding the parameter Existing: the Import menu sits in the
-// toolbar, which shows once the plugin has a parameter.
+// Every test starts from a plugin holding the parameter Existing, so an import adds beside it.
 function setUp(): void {
   resetStores()
   namesWhenShown.length = 0
@@ -570,6 +569,25 @@ async function nameNewParameter(text: string): Promise<{ user: UserEvent; name: 
   return { user, name }
 }
 
+// The toolbar buttons that act on the listed parameters, and whether each can be used
+const toolbarStates = (): Record<string, boolean> =>
+  Object.fromEntries(
+    ['Select All', 'Duplicate', 'Delete', 'Export', 'Import', 'Presets'].map((name) => [
+      name,
+      !screen.getByRole('button', { name }).hasAttribute('disabled')
+    ])
+  )
+
+// With nothing listed, only the menus that add parameters can be used
+const EMPTY_LIST_TOOLBAR = {
+  'Select All': false,
+  Duplicate: false,
+  Delete: false,
+  Export: false,
+  Import: true,
+  Presets: true
+}
+
 describe('parameter rows: name and label', () => {
   beforeEach(setUp)
 
@@ -578,16 +596,35 @@ describe('parameter rows: name and label', () => {
   it('shows an empty list, then a new row with its name field and the selection toolbar', async () => {
     expect.hasAssertions()
 
-    const user = openTab()
+    const user = openTab({ withPreview: false })
 
     expect(screen.getByText('No parameters defined')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Select All' })).not.toBeInTheDocument()
+    expect(toolbarStates()).toStrictEqual(EMPTY_LIST_TOOLBAR)
 
     await addParameter(user)
 
     expect(screen.queryByText('No parameters defined')).not.toBeInTheDocument()
     expect(screen.getByPlaceholderText('paramName')).toHaveValue('NewParameter')
-    expect(screen.getByRole('button', { name: 'Select All' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Select All' })).toBeEnabled()
+  })
+
+  it('a plugin with no parameters shows the toolbar with both Import entries enabled and the rest disabled', async () => {
+    expect.hasAssertions()
+
+    const user = openTab({ withPreview: false })
+
+    expect(toolbarStates()).toStrictEqual(EMPTY_LIST_TOOLBAR)
+
+    await user.click(screen.getByRole('button', { name: 'Import' }))
+    const entries = await screen.findAllByRole('menuitem')
+
+    expect(entries.map((entry) => entry.textContent)).toStrictEqual([
+      'From File (.mzparams)',
+      'From Plugin (.js)'
+    ])
+    expect(entries.filter((entry) => entry.getAttribute('aria-disabled') === 'true')).toHaveLength(
+      0
+    )
   })
 
   it('writes the typed name and label into the row header and the plugin code', async () => {

@@ -372,22 +372,20 @@ export function ParameterBuilder() {
       <div className="flex flex-col border-b border-border">
         <ParamHeader readOnly={isHeaderReadOnly} onAdd={handleAddParameter} />
 
-        {/* Toolbar - visible when parameters exist */}
-        {parameters.length > 0 && (
-          <ParamToolbar
-            allSelected={selectedIds.size === parameters.length}
-            hasSelection={selectedIds.size > 0}
-            readOnly={isHeaderReadOnly}
-            onSelectAll={selectAll}
-            onDuplicate={handleDuplicate}
-            onBulkDelete={handleBulkDelete}
-            onExport={async () => exportParams(selectedParams, pluginName)}
-            onImportFile={async () => importParamsFile(addParameter)}
-            onImportPlugin={importPicker.start}
-            onSavePreset={presetDialog.start}
-            presetsButtonRef={presetDialog.returnFocusRef}
-          />
-        )}
+        <ParamToolbar
+          hasParameters={parameters.length > 0}
+          allSelected={selectedIds.size === parameters.length}
+          hasSelection={selectedIds.size > 0}
+          readOnly={isHeaderReadOnly}
+          onSelectAll={selectAll}
+          onDuplicate={handleDuplicate}
+          onBulkDelete={handleBulkDelete}
+          onExport={async () => exportParams(selectedParams, pluginName)}
+          onImportFile={async () => importParamsFile(addParameter)}
+          onImportPlugin={importPicker.start}
+          onSavePreset={presetDialog.start}
+          presetsButtonRef={presetDialog.returnFocusRef}
+        />
       </div>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -428,6 +426,7 @@ function ParamHeader({ readOnly, onAdd }: Readonly<{ readOnly: boolean; onAdd: (
 }
 
 interface ParamToolbarProps {
+  hasParameters: boolean
   allSelected: boolean
   hasSelection: boolean
   readOnly: boolean
@@ -442,6 +441,7 @@ interface ParamToolbarProps {
 }
 
 function ParamToolbar({
+  hasParameters,
   allSelected,
   hasSelection,
   readOnly,
@@ -460,10 +460,11 @@ function ParamToolbar({
         variant="ghost"
         size="sm"
         onClick={onSelectAll}
+        disabled={!hasParameters}
         className="text-xs text-muted-foreground"
       >
         <CheckSquare className="mr-1 h-3.5 w-3.5" />
-        {allSelected ? 'Deselect' : 'Select All'}
+        {hasParameters && allSelected ? 'Deselect' : 'Select All'}
       </Button>
 
       <div className="mx-1 h-4 w-px bg-border" />
