@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useState,
   useRef,
+  type ComponentProps,
   type Dispatch,
   type ReactElement,
   type ReactNode,
@@ -32,12 +33,21 @@ import {
   useSettingsStore,
   useToastStore
 } from './stores'
-import { formatRestoreReport, isCloseHeldByFailedWrite, takeRestoreReport } from './stores/persist'
+import {
+  damagedTexts,
+  EXPORT_ORIGINAL,
+  formatRestoreReport,
+  isCloseHeldByFailedWrite,
+  releaseDamagedText,
+  releaseDamagedTexts,
+  takeRestoreReport
+} from './stores/persist'
 import { startHistoryRecording } from './stores/history-store'
-import { SettingsDialog } from './components/settings/SettingsDialog'
+import { SettingsDialog, type SettingsTab } from './components/settings/SettingsDialog'
 import { ShortcutsDialog } from './components/settings/ShortcutsDialog'
 import { ToastContainer } from './components/ui/toast'
 import { closeTabAsking } from './lib/close-tab'
+import { exportText } from './lib/export-text'
 import { shortcutToHandle, type CommandId } from './lib/shortcuts'
 import { createEmptyPlugin, type PluginDefinition } from './types/plugin'
 import type { MZProject } from './types/mz'
@@ -94,18 +104,84 @@ function useAppearance(): void {
   }, [zoomFactor])
 }
 
-// Reports saved state that could not be loaded as stored, once per startup
-function useRestoreReport(): void {
+// Shows `message` with a button that saves the data no backup was made of; closing it drops the data
+function offerDamagedTexts(message: string): void {
+  useToastStore.getState().addToast({
+    type: 'warning',
+    message,
+    duration: 0,
+    action: {
+      label: EXPORT_ORIGINAL,
+      run: () => void exportDamagedTexts(),
+      onDismiss: releaseDamagedTexts
+    }
+  })
+}
+
+// Saves each held text to a file of its own, one dialog after another, and offers again what a
+// cancelled dialog or a failed write left
+async function exportDamagedTexts(): Promise<void> {
+  const texts = damagedTexts()
+  for (const held of texts) {
+    const ofStore = texts.filter(({ name }) => name === held.name)
+    const number = ofStore.length > 1 ? `-${String(ofStore.indexOf(held) + 1)}` : ''
+    const filePath = await exportText({
+      text: held.text,
+      defaultPath: `${held.name}-original${number}.json`,
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    })
+    if (filePath === undefined) continue
+    releaseDamagedText(held)
+    useToastStore
+      .getState()
+      .addToast({ type: 'success', message: `${held.area} data exported to ${filePath}` })
+  }
+  const areas = new Set(damagedTexts().map(({ area }) => area))
+  if (areas.size === 0) return
+  offerDamagedTexts(
+    `Not saved to a file yet: ${[...areas].join(', ')}. The app keeps this data only until you close this message or the app.`
+  )
+}
+
+// Reports saved state that could not be loaded as stored, once per startup, with the way to the
+// copies kept of it or, for what was not copied, to a file
+function useRestoreReport(openSettings: (tab: SettingsTab) => void): void {
   useEffect(() => {
     const entries = takeRestoreReport()
-    if (entries.length > 0) {
-      useToastStore.getState().addToast({
-        type: 'warning',
-        message: formatRestoreReport(entries),
-        duration: 0
-      })
+    if (entries.length === 0) return
+    const message = formatRestoreReport(entries)
+    if (damagedTexts().length > 0) {
+      offerDamagedTexts(message)
+      return
     }
+    useToastStore.getState().addToast({
+      type: 'warning',
+      message,
+      duration: 0,
+      action: {
+        label: 'Open backups',
+        run: () => {
+          openSettings('data')
+        }
+      }
+    })
+  }, [openSettings])
+}
+
+interface SettingsWindow {
+  dialog: ComponentProps<typeof SettingsDialog>
+  openSettings: (tab: SettingsTab) => void
+}
+
+// Whether the settings are open, and on which tab they open
+function useSettingsWindow(): SettingsWindow {
+  const [isOpen, setIsOpen] = useState(false)
+  const [tab, setTab] = useState<SettingsTab>('editor')
+  const openSettings = useCallback((next: SettingsTab) => {
+    setTab(next)
+    setIsOpen(true)
   }, [])
+  return { dialog: { open: isOpen, initialTab: tab, onOpenChange: setIsOpen }, openSettings }
 }
 
 interface PreviewResize {
@@ -390,7 +466,7 @@ interface ShortcutHandlers {
   isSavingRef: RefObject<boolean>
   openProject: () => Promise<void>
   setPluginBrowserOpen: Dispatch<SetStateAction<boolean>>
-  setSettingsOpen: Dispatch<SetStateAction<boolean>>
+  openSettings: (tab: SettingsTab) => void
   setShortcutsOpen: Dispatch<SetStateAction<boolean>>
 }
 
@@ -454,7 +530,7 @@ function shortcutActions(handlers: ShortcutHandlers): CommandActions {
       usePluginStore.getState().setPlugin({ ...currentPlugin() })
     },
     'open-settings': () => {
-      handlers.setSettingsOpen(true)
+      handlers.openSettings('editor')
     },
     'toggle-preview': () => {
       useUIStore.getState().togglePreview()
@@ -485,14 +561,14 @@ function isDialogOpen(): boolean {
 
 // Keyboard shortcuts
 function useShortcuts(handlers: ShortcutHandlers): void {
-  const { isSavingRef, openProject, setPluginBrowserOpen, setSettingsOpen, setShortcutsOpen } =
+  const { isSavingRef, openProject, setPluginBrowserOpen, openSettings, setShortcutsOpen } =
     handlers
   useEffect(() => {
     const actions = shortcutActions({
       isSavingRef,
       openProject,
       setPluginBrowserOpen,
-      setSettingsOpen,
+      openSettings,
       setShortcutsOpen
     })
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -509,14 +585,15 @@ function useShortcuts(handlers: ShortcutHandlers): void {
     return () => {
       removeEventListener('keydown', handleKeyDown)
     }
-  }, [isSavingRef, openProject, setPluginBrowserOpen, setSettingsOpen, setShortcutsOpen])
+  }, [isSavingRef, openProject, setPluginBrowserOpen, openSettings, setShortcutsOpen])
 }
 
 function App(): ReactElement {
   const project = useProjectStore((s) => s.project)
 
   useAppearance()
-  useRestoreReport()
+  const settings = useSettingsWindow()
+  useRestoreReport(settings.openSettings)
 
   // Guard: prevent concurrent save operations (BUG-03)
   const isSavingRef = useRef(false)
@@ -524,7 +601,6 @@ function App(): ReactElement {
   const [projectBrowserOpen, setProjectBrowserOpen] = useState(false)
   const [pluginBrowserOpen, setPluginBrowserOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const resize = usePreviewResize()
 
   useEffect(() => startHistoryRecording(usePluginStore), [])
@@ -534,7 +610,7 @@ function App(): ReactElement {
     isSavingRef,
     openProject,
     setPluginBrowserOpen,
-    setSettingsOpen,
+    openSettings: settings.openSettings,
     setShortcutsOpen
   })
   const openProjectFromUi = () => {
@@ -558,7 +634,7 @@ function App(): ReactElement {
             }}
             pluginBrowserOpen={pluginBrowserOpen}
             onOpenSettings={() => {
-              setSettingsOpen(true)
+              settings.openSettings('editor')
             }}
             onOpenShortcuts={() => {
               setShortcutsOpen(true)
@@ -594,7 +670,7 @@ function App(): ReactElement {
         </div>
 
         <StatusBar />
-        <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+        <SettingsDialog {...settings.dialog} />
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         <ToastContainer />
       </div>

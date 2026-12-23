@@ -71,7 +71,18 @@ export interface RestoreReportEntry {
   backup: BackupOutcome
 }
 
+/**
+Saved data this build could not use and has no backup of, as it was stored.
+*/
+export interface DamagedText {
+  name: PersistedKey
+  area: string
+  text: string
+}
+
 const pendingReport: RestoreReportEntry[] = []
+// Kept in memory only, for the user to save to a file: never written to storage and never logged
+const heldTexts: DamagedText[] = []
 // Writes of each store that failed on a full quota since its last successful write
 const quotaFailures = new Map<PersistedKey, number>()
 // Stores whose failed write, other than on a full quota, was shown this session
@@ -80,6 +91,7 @@ const shownFailures = new Set<PersistedKey>()
 const wordsOf = new Map<string, { area: string; labels: FieldLabels }>()
 
 const BACKUPS_PLACE = 'Settings > Data > Saved-state backups'
+export const EXPORT_ORIGINAL = 'Export original data'
 
 function report(
   name: PersistedKey,
@@ -104,10 +116,10 @@ function backupText(key: string, backup: BackupOutcome): string {
       return `a copy was kept as ${key}.`
     }
     case 'earlier-copy-kept': {
-      return `it was not copied because ${key} already holds an earlier copy, and it will be replaced at the next save.`
+      return `it was not copied because ${key} already holds an earlier copy.`
     }
     case 'failed': {
-      return `it could not be copied to ${key} because storage is full, and it will be replaced at the next save.`
+      return `it could not be copied to ${key} because storage is full.`
     }
   }
 }
@@ -184,7 +196,16 @@ export function formatRestoreReport(entries: RestoreReportEntry[]): string {
     const described = fields.map((field) => describeField(field, labels))
     return `${area}: ${loadText(kind, described)}; ${backupText(name + BACKUP_SUFFIX, backup)}`
   })
-  return [...lines, `Backups can be exported or deleted in ${BACKUPS_PLACE}.`].join(' ')
+  const isAllCopied = entries.every(({ backup }) => backup === 'kept')
+  return [
+    ...lines,
+    ...(isAllCopied
+      ? []
+      : [
+          `Click ${EXPORT_ORIGINAL} to save to a file what was not copied: the app keeps it only until you close this message or the app.`
+        ]),
+    `Backups can be exported or deleted in ${BACKUPS_PLACE}.`
+  ].join(' ')
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -286,9 +307,40 @@ function isEnvelope(value: unknown): value is { state: Record<string, unknown>; 
 }
 
 /**
-Keeps the first copy of saved data this build could not use.
+The saved data no backup was made of, in load order, until it is released.
+*/
+export function damagedTexts(): DamagedText[] {
+  return [...heldTexts]
+}
+
+/**
+Lets go of one of `damagedTexts`, once it is saved to a file.
+*/
+export function releaseDamagedText(held: DamagedText): void {
+  const index = heldTexts.indexOf(held)
+  if (index !== -1) heldTexts.splice(index, 1)
+}
+
+/**
+Lets go of everything `damagedTexts` lists.
+*/
+export function releaseDamagedTexts(): void {
+  heldTexts.length = 0
+}
+
+/**
+Keeps the first copy of saved data this build could not use; a text not copied is held in memory.
 */
 function backUp(name: PersistedKey, raw: string): BackupOutcome {
+  const outcome = copyToBackup(name, raw)
+  const isHeld = heldTexts.some((held) => held.name === name && held.text === raw)
+  if (outcome !== 'kept' && !isHeld) {
+    heldTexts.push({ name, area: wordsOf.get(name)?.area ?? name, text: raw })
+  }
+  return outcome
+}
+
+function copyToBackup(name: PersistedKey, raw: string): BackupOutcome {
   const key = name + BACKUP_SUFFIX
   const existing = localStorage.getItem(key)
   if (existing === raw) return 'kept'

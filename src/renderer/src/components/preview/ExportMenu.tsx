@@ -4,7 +4,7 @@ import { Button } from '../ui/button'
 import { useToastStore } from '../../stores'
 import { generatePluginsJsonEntry, generateReadme, typeDeclaration } from '../../lib/export-formats'
 import { NOTICE_MS } from '../../stores/toast-store'
-import { userMessage } from '../../lib/utilities'
+import { exportText } from '../../lib/export-text'
 import type { PluginDefinition } from '../../types/plugin'
 import log from 'electron-log/renderer'
 
@@ -53,29 +53,18 @@ function exportFile(format: ExportFormat, plugin: PluginDefinition): ExportFile 
 async function exportAs(format: ExportFormat, plugin: PluginDefinition): Promise<void> {
   const { addToast } = useToastStore.getState()
   const { content, defaultName, filters, notes } = exportFile(format, plugin)
-  const filePath = await globalThis.api.dialog.saveFile({ defaultPath: defaultName, filters })
-  if (filePath === null || filePath === '') return
-  try {
-    await globalThis.api.plugin.saveToPath(filePath, content)
-    if (notes.length === 0) {
-      addToast({ type: 'success', message: 'Plugin exported successfully' })
-    } else {
-      const plural = notes.length > 1 ? 's' : ''
-      addToast({
-        type: 'warning',
-        message: `Exported, with ${String(notes.length)} change${plural} to fit TypeScript: ${notes.join('; ')}`,
-        duration: NOTICE_MS
-      })
-    }
-    log.info('[export] Plugin exported')
-  } catch (error) {
-    log.error('Failed to export:', error)
+  if ((await exportText({ text: content, defaultPath: defaultName, filters })) === undefined) return
+  if (notes.length === 0) {
+    addToast({ type: 'success', message: 'Plugin exported successfully' })
+  } else {
+    const plural = notes.length > 1 ? 's' : ''
     addToast({
-      type: 'error',
-      message: `Export failed: ${userMessage(error)}`,
+      type: 'warning',
+      message: `Exported, with ${String(notes.length)} change${plural} to fit TypeScript: ${notes.join('; ')}`,
       duration: NOTICE_MS
     })
   }
+  log.info('[export] Plugin exported')
 }
 
 function ExportItem({

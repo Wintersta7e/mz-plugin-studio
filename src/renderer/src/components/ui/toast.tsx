@@ -92,6 +92,7 @@ function ToastItem({
   action?: ToastAction
 }>): React.ReactElement {
   const dismiss = useToastStore((s) => s.dismiss)
+  const runAction = useToastStore((s) => s.runAction)
   const Icon = icons[type]
   const { paused, hold } = useCountdownHold(id)
 
@@ -126,8 +127,7 @@ function ToastItem({
             size="sm"
             variant="outline"
             onClick={() => {
-              dismiss(id)
-              action.run()
+              runAction(id)
             }}
           >
             {action.label}

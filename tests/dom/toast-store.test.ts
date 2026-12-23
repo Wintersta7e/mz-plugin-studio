@@ -276,6 +276,69 @@ describe('toastStore: eviction', () => {
   })
 })
 
+// Shows a toast with an action; returns what its action and its dismissal call
+function addWithAction(duration = 0) {
+  const run = vi.fn<() => void>()
+  const onDismiss = vi.fn<() => void>()
+  useToastStore.getState().addToast({
+    type: 'info',
+    message: 'Pick',
+    duration,
+    action: { label: 'Go', run, onDismiss }
+  })
+  return { run, onDismiss }
+}
+
+describe('toastStore: a toast with an action', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it.each([
+    [
+      'is dismissed',
+      0,
+      () => {
+        useToastStore.getState().dismiss(toastAt(0).id)
+      }
+    ],
+    [
+      'goes with all others',
+      0,
+      () => {
+        useToastStore.getState().dismissAll()
+      }
+    ],
+    [
+      'runs out of time',
+      50,
+      () => {
+        vi.advanceTimersByTime(50)
+      }
+    ]
+  ])('says it was not used when it %s, once', (_how, duration, leave) => {
+    const { run, onDismiss } = addWithAction(duration)
+    const { id } = toastAt(0)
+    leave()
+    useToastStore.getState().dismiss(id)
+
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('runs its action once and leaves, without counting as dismissed', () => {
+    const { run, onDismiss } = addWithAction(50)
+    const { id } = toastAt(0)
+    useToastStore.getState().runAction(id)
+    useToastStore.getState().runAction(id)
+    vi.advanceTimersByTime(50)
+
+    expect(useToastStore.getState().toasts).toStrictEqual([])
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(onDismiss).not.toHaveBeenCalled()
+  })
+})
+
 describe('resetStores and toast countdowns', () => {
   beforeEach(() => {
     vi.useFakeTimers()

@@ -1,18 +1,25 @@
 // Saved data the app cannot use is backed up and reported, and a full storage quota is reported
-// once instead of thrown out of every change.
+// once instead of thrown out of every change. Data no backup was made of is held in memory, and
+// the startup message offers to save it to a file.
 import { createElement } from 'react'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { generatePlugin } from '../../src/renderer/src/lib/generator'
 import type { FieldPath } from '../../src/renderer/src/stores/persist'
 import { createFakeApi } from '../helpers/fake-api'
-import { resetStoreModules, unstubGlobals } from './support/load-persisted'
+import { resetStoreModules, seed, unstubGlobals } from './support/load-persisted'
 import { savedStateOf } from './support/persisted-state'
+import { previewShown } from './support/preview'
+
+type Api = Window['api']
 
 const KEY = 'mz-plugin-studio-settings'
 const BACKUP = `${KEY}.backup`
 const PLUGIN_KEY = 'mz-plugin-studio-plugin'
 const SEE_BACKUPS = 'Backups can be exported or deleted in Settings > Data > Saved-state backups.'
+const EXPORT_IT =
+  'Click Export original data to save to a file what was not copied: the app keeps it only until you close this message or the app.'
 // Every saved tab here has this id
 const TAB_ID = 'a'
 
@@ -200,7 +207,7 @@ describe('damaged saved state: unreadable data', () => {
       { name: KEY, area: 'Settings', kind: 'unparseable', fields: [], backup: 'earlier-copy-kept' }
     ])
     expect(persist.formatRestoreReport(entries)).toBe(
-      `Settings: the saved data could not be read, so defaults were loaded; it was not copied because ${BACKUP} already holds an earlier copy, and it will be replaced at the next save. ${SEE_BACKUPS}`
+      `Settings: the saved data could not be read, so defaults were loaded; it was not copied because ${BACKUP} already holds an earlier copy. ${EXPORT_IT} ${SEE_BACKUPS}`
     )
   })
 
@@ -223,7 +230,7 @@ describe('damaged saved state: unreadable data', () => {
     const text = persist.formatRestoreReport(entries)
 
     expect(text).toBe(
-      `Settings: the saved data could not be read, so defaults were loaded; it could not be copied to ${BACKUP} because storage is full, and it will be replaced at the next save. ${SEE_BACKUPS}`
+      `Settings: the saved data could not be read, so defaults were loaded; it could not be copied to ${BACKUP} because storage is full. ${EXPORT_IT} ${SEE_BACKUPS}`
     )
     expect(text).not.toContain('already holds an earlier copy')
   })
@@ -375,6 +382,9 @@ describe('damaged saved state: open tabs', () => {
       // the tab is stored once, so it is named once
       expect(messages[0]?.split('dependencies of open plugin NoDeps')).toHaveLength(2)
       expect(localStorage.getItem(`${PLUGIN_KEY}.backup`)).toBe(stored)
+
+      // A preview still loading when the test ends would report its load in a later test
+      await previewShown()
     } finally {
       cleanup()
       unstubGlobals()
@@ -608,5 +618,289 @@ describe('damaged saved state: presets and full storage', () => {
       'Storage is full: recent changes to settings were not saved. Backup entries present: mz-plugin-studio-ui.backup; export or delete them in Settings > Data > Saved-state backups. Nothing was deleted.'
     ])
     expect(Object.keys(localStorage)).toHaveLength(keysBefore)
+  })
+})
+
+// A text no other test stores, so finding it anywhere means this one was kept there
+const LOST = '{"state":"held in memory only'
+
+const ALPHA = { name: PLUGIN_KEY, area: 'Open plugins', text: '{"tab":"Alpha' }
+const BETA = { name: PLUGIN_KEY, area: 'Open plugins', text: '{"tab":"Beta' }
+
+// Stores two open tabs that cannot be read
+function storeDamagedTabs(): void {
+  const index = { schemaVersion: PLUGIN_SCHEMA, tabIds: ['a', 'b'], activePluginId: 'a' }
+  localStorage.setItem(PLUGIN_KEY, JSON.stringify({ state: index, version: 0 }))
+  localStorage.setItem(`${PLUGIN_KEY}.tab.a`, ALPHA.text)
+  localStorage.setItem(`${PLUGIN_KEY}.tab.b`, BETA.text)
+}
+
+// Everything storage holds, as one text
+const allStored = (): string =>
+  Object.keys(localStorage)
+    .map((key) => localStorage.getItem(key))
+    .join('\n')
+
+describe('damaged saved state: data that was not copied', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('is held until it is released, and the next save leaves it in no key', async () => {
+    expect.hasAssertions()
+
+    localStorage.setItem(BACKUP, '{"state":1}')
+    localStorage.setItem(KEY, LOST)
+    const { useSettingsStore, persist } = await loadSettings()
+    useSettingsStore.getState().setTheme('light')
+    persist.flushPersistedState()
+
+    expect(persist.damagedTexts()).toStrictEqual([{ name: KEY, area: 'Settings', text: LOST }])
+    expect(allStored()).not.toContain('held in memory only')
+    expect(localStorage.getItem(BACKUP)).toBe('{"state":1}')
+
+    persist.releaseDamagedTexts()
+
+    expect(persist.damagedTexts()).toStrictEqual([])
+  })
+
+  it('is held when storage had no room for its copy', async () => {
+    expect.hasAssertions()
+
+    localStorage.setItem(KEY, LOST)
+    failBackupWrites()
+    const { persist } = await loadSettings()
+
+    expect(persist.damagedTexts()).toStrictEqual([{ name: KEY, area: 'Settings', text: LOST }])
+  })
+
+  it('is not held when its copy was kept', async () => {
+    expect.hasAssertions()
+
+    localStorage.setItem(KEY, LOST)
+    const { persist } = await loadSettings()
+
+    expect(localStorage.getItem(BACKUP)).toBe(LOST)
+    expect(persist.damagedTexts()).toStrictEqual([])
+  })
+
+  it.each([
+    [
+      'with an earlier copy of the open plugins',
+      { [`${PLUGIN_KEY}.backup`]: '{"state":1}' },
+      [ALPHA, BETA]
+    ],
+    ['with room for the copy of the first one only', {}, [BETA]]
+  ])('is held for each of two damaged tabs, %s', async (_case, earlier, held) => {
+    expect.hasAssertions()
+
+    for (const [key, text] of Object.entries(earlier)) localStorage.setItem(key, text)
+    storeDamagedTabs()
+    const { persist } = await loadPlugins()
+
+    expect(persist.damagedTexts()).toStrictEqual(held)
+  })
+
+  it('is held once when more than one thing is wrong with it', async () => {
+    expect.hasAssertions()
+
+    const text = JSON.stringify({ state: { theme: 'purple', schemaVersion: 99 }, version: 0 })
+    localStorage.setItem(BACKUP, '{"state":1}')
+    localStorage.setItem(KEY, text)
+    const { persist } = await loadSettings()
+
+    expect(persist.takeRestoreReport().map(({ kind }) => kind)).toStrictEqual([
+      'newer-schema',
+      'fields-reset'
+    ])
+    expect(persist.damagedTexts()).toStrictEqual([{ name: KEY, area: 'Settings', text }])
+  })
+})
+
+const LAYOUT = 'mz-plugin-studio-ui'
+// Texts found nowhere else, so finding one means this data was kept there
+const DAMAGED_SETTINGS = '{"state":"damaged settings é\r\n'
+const DAMAGED_LAYOUT = '{"state":"damaged layout'
+const EXPORT = 'Export original data'
+const OPEN = 'Open backups'
+// Each case renders the whole app from modules imported afresh
+const APP_TIMEOUT = { timeout: 30_000 }
+
+const writes = vi.fn<Api['plugin']['saveToPath']>()
+const asked = vi.fn<Api['dialog']['saveFile']>()
+
+// Starts the app afresh over what storage holds
+async function start() {
+  await resetStoreModules()
+  const { default: App } = await import('../../src/renderer/src/App')
+  const { useToastStore } = await import('../../src/renderer/src/stores/toast-store')
+  const persist = await import('../../src/renderer/src/stores/persist')
+  const { default: log } = await import('electron-log/renderer')
+  const logged: unknown[] = []
+  for (const level of ['error', 'warn', 'info'] as const) {
+    vi.spyOn(log, level).mockImplementation((...params: unknown[]) => {
+      logged.push(...params)
+    })
+  }
+  render(createElement(App))
+  return {
+    user: userEvent.setup(),
+    messages: () => useToastStore.getState().toasts.map(({ message }) => message),
+    held: () => persist.damagedTexts().map(({ text }) => text),
+    logged: () => logged.map(String).join('\n')
+  }
+}
+
+// Stores two damaged texts of stores that each have an earlier copy
+function storeTwoDamaged(): void {
+  seed({ [KEY]: DAMAGED_SETTINGS, [LAYOUT]: DAMAGED_LAYOUT })
+  localStorage.setItem(`${KEY}.backup`, 'earlier settings')
+  localStorage.setItem(`${LAYOUT}.backup`, 'earlier layout')
+}
+
+// The close button of the message shown last
+function lastCloseButton(): HTMLElement {
+  const close = screen.getAllByRole('button', { name: 'Dismiss notification' }).at(-1)
+  if (close === undefined) throw new Error('no message to close')
+  return close
+}
+
+const button = async (name: string): Promise<HTMLElement> => screen.findByRole('button', { name })
+
+function setUpApp(): void {
+  seed({})
+  asked.mockReset().mockImplementation(async ({ defaultPath } = {}) => {
+    await Promise.resolve()
+    return `out/${String(defaultPath)}`
+  })
+  writes.mockReset().mockImplementation(async (path) => {
+    await Promise.resolve()
+    return { success: true, path, sha256: '' }
+  })
+  vi.stubGlobal(
+    'api',
+    createFakeApi({ dialog: { saveFile: asked }, plugin: { saveToPath: writes } })
+  )
+  // The build defines this; the status bar shows it.
+  vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
+}
+
+function tearDownApp(): void {
+  cleanup()
+  unstubGlobals()
+}
+
+describe('startup message: data that was not copied', APP_TIMEOUT, () => {
+  beforeEach(setUpApp)
+
+  afterEach(tearDownApp)
+
+  it('saves each damaged text to a file of its own, as it was, then forgets it', async () => {
+    expect.hasAssertions()
+
+    storeTwoDamaged()
+    const { user, messages, held } = await start()
+    const texts = held()
+    await user.click(await button(EXPORT))
+    await waitFor(() => {
+      expect(messages()).toHaveLength(2)
+    })
+
+    expect(new Map(writes.mock.calls.map(([path, text]) => [path, text]))).toStrictEqual(
+      new Map([
+        [`out/${LAYOUT}-original.json`, DAMAGED_LAYOUT],
+        [`out/${KEY}-original.json`, DAMAGED_SETTINGS]
+      ])
+    )
+    expect(messages().toSorted((a, b) => a.length - b.length)).toStrictEqual([
+      `Layout data exported to out/${LAYOUT}-original.json`,
+      `Settings data exported to out/${KEY}-original.json`
+    ])
+    expect({ before: texts.length, after: held() }).toStrictEqual({ before: 2, after: [] })
+  })
+
+  it('offers a file name of its own for each of two damaged tabs', async () => {
+    expect.hasAssertions()
+
+    localStorage.setItem(`${PLUGIN_KEY}.backup`, 'earlier tabs')
+    storeDamagedTabs()
+    const { user, held } = await start()
+    await user.click(await button(EXPORT))
+    await waitFor(() => {
+      expect(held()).toStrictEqual([])
+    })
+
+    expect(writes.mock.calls).toStrictEqual([
+      [`out/${PLUGIN_KEY}-original-1.json`, ALPHA.text],
+      [`out/${PLUGIN_KEY}-original-2.json`, BETA.text]
+    ])
+  })
+
+  it('offers again what a cancelled dialog left unsaved, and closing the message drops it', async () => {
+    expect.hasAssertions()
+
+    storeTwoDamaged()
+    const { user, messages, held } = await start()
+    const [first] = held()
+    asked.mockResolvedValueOnce(null)
+    await user.click(await button(EXPORT))
+    await waitFor(() => {
+      expect(writes).toHaveBeenCalledTimes(1)
+    })
+    await button(EXPORT)
+
+    expect(held()).toStrictEqual([first])
+    expect(messages().at(-1)).toMatch(/^Not saved to a file yet: (?:Layout|Settings)\. /)
+
+    await user.click(lastCloseButton())
+
+    expect(held()).toStrictEqual([])
+  })
+
+  it('offers it again when it cannot be written, and writes it to no key and no log', async () => {
+    expect.hasAssertions()
+
+    seed({ [KEY]: DAMAGED_SETTINGS })
+    localStorage.setItem(`${KEY}.backup`, 'earlier settings')
+    writes.mockRejectedValueOnce(new Error('disk full'))
+    const { user, messages, held, logged } = await start()
+    await user.click(await button(EXPORT))
+    await button(EXPORT)
+
+    expect(messages()).toStrictEqual([
+      'Export failed: disk full',
+      expect.stringMatching(/^Not saved to a file yet: Settings\. /)
+    ])
+    expect(held()).toStrictEqual([DAMAGED_SETTINGS])
+    expect(
+      Object.keys(localStorage).filter(
+        (key) => key !== KEY && (localStorage.getItem(key) ?? '').includes('damaged settings')
+      )
+    ).toStrictEqual([])
+    expect(logged()).toContain('Failed to export')
+    expect(logged()).not.toContain('damaged settings')
+  })
+})
+
+describe('startup message: data whose copy was kept', APP_TIMEOUT, () => {
+  beforeEach(setUpApp)
+
+  afterEach(tearDownApp)
+
+  it('opens the list of copies in the settings', async () => {
+    expect.hasAssertions()
+
+    seed({ [KEY]: DAMAGED_SETTINGS })
+    const { user } = await start()
+
+    expect(screen.queryByRole('button', { name: EXPORT })).not.toBeInTheDocument()
+
+    await user.click(await button(OPEN))
+
+    await expect(screen.findByRole('tab', { name: 'Data' })).resolves.toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    await expect(button('Export the Settings backup')).resolves.toBeInTheDocument()
   })
 })

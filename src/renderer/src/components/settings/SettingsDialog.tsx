@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect, useId, type ReactNode } from 'react'
-import log from 'electron-log/renderer'
 import { Trash2, Sun, Moon, FolderOpen, Download } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs'
@@ -8,13 +7,16 @@ import { Input } from '../ui/input'
 import { Switch } from '../ui/switch'
 import { Button } from '../ui/button'
 import { useSettingsStore, useProjectStore, useTemplateStore, useToastStore } from '../../stores'
+import { exportText } from '../../lib/export-text'
 import { deleteBackup, listBackups, type SavedBackup } from '../../stores/persist'
 import { EDITOR_FONT_SIZE_RANGE } from '../../stores/settings-store'
-import { NOTICE_MS } from '../../stores/toast-store'
-import { userMessage } from '../../lib/utilities'
+
+export type SettingsTab = 'editor' | 'defaults' | 'data'
 
 interface SettingsDialogProps {
   open: boolean
+  // The tab it opens on
+  initialTab?: SettingsTab
   onOpenChange: (isOpen: boolean) => void
 }
 
@@ -37,22 +39,13 @@ function BackupsSection() {
   const addToast = useToastStore((s) => s.addToast)
 
   const handleExport = async (backup: SavedBackup) => {
-    const filePath = await globalThis.api.dialog.saveFile({
+    const filePath = await exportText({
+      text: backup.text,
       defaultPath: `${backup.key}.json`,
       filters: [{ name: 'JSON', extensions: ['json'] }]
     })
-    if (filePath === null || filePath === '') return
-    try {
-      await globalThis.api.plugin.saveToPath(filePath, backup.text)
+    if (filePath !== undefined)
       addToast({ type: 'success', message: `Backup exported to ${filePath}` })
-    } catch (error) {
-      log.error('Failed to export backup:', error)
-      addToast({
-        type: 'error',
-        message: `Export failed: ${userMessage(error)}`,
-        duration: NOTICE_MS
-      })
-    }
   }
 
   const handleDelete = async (backup: SavedBackup) => {
@@ -72,7 +65,8 @@ function BackupsSection() {
       <div>
         <p className="text-sm font-medium">Saved-state backups</p>
         <p className="text-xs text-muted-foreground">
-          Copies of saved data the app could not load. Only one copy per kind is kept, so delete one
+          Copies of saved data the app could not load. Only one copy per kind is kept; while it is
+          here, the startup message offers to save newer data of that kind to a file. Delete a copy
           once exported to make room for the next.
         </p>
       </div>
@@ -512,7 +506,11 @@ function DataTab({
   )
 }
 
-export function SettingsDialog({ open, onOpenChange }: Readonly<SettingsDialogProps>) {
+export function SettingsDialog({
+  open,
+  initialTab = 'editor',
+  onOpenChange
+}: Readonly<SettingsDialogProps>) {
   // Held here, not in the tabs, so a draft and a "Cleared!" survive a tab switch
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null)
   const clearedRecent = useFlash()
@@ -529,7 +527,7 @@ export function SettingsDialog({ open, onOpenChange }: Readonly<SettingsDialogPr
           <DialogDescription>Configure editor preferences and defaults.</DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="editor">
+        <Tabs key={initialTab} defaultValue={initialTab}>
           <TabsList className="w-full">
             <TabsTrigger value="editor" className="flex-1">
               Editor

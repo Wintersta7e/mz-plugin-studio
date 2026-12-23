@@ -3,11 +3,13 @@ import { create } from 'zustand'
 export type ToastType = 'success' | 'error' | 'info' | 'warning'
 
 /**
-A button on a toast; clicking it runs `run` and dismisses the toast.
+A button on a toast; clicking it closes the toast and runs `run`. `onDismiss` runs instead when the
+toast closes in any other way, so what the button would have used can be let go.
 */
 export interface ToastAction {
   label: string
   run: () => void
+  onDismiss?: () => void
 }
 
 /**
@@ -40,6 +42,10 @@ interface ToastState {
   addToast: (input: AddToastInput) => void
   dismiss: (id: string) => void
   dismissAll: () => void
+  /**
+  Closes a toast and runs its action.
+  */
+  runAction: (id: string) => void
   /**
   Stops a timed toast's countdown while the user reads or uses it.
   */
@@ -76,6 +82,14 @@ export const useToastStore = create<ToastState>((set, get) => {
     timerMap.set(id, { handle, endsAt: Date.now() + ms, left: ms })
   }
 
+  // Closes a toast and answers its action, if it is open and has one
+  const take = (id: string): ToastAction | undefined => {
+    const action = get().toasts.find((t) => t.id === id)?.action
+    stopCountdown(id)
+    set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }))
+    return action
+  }
+
   return {
     toasts: [],
 
@@ -110,13 +124,18 @@ export const useToastStore = create<ToastState>((set, get) => {
     },
 
     dismiss: (id) => {
-      stopCountdown(id)
-      set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }))
+      take(id)?.onDismiss?.()
     },
 
     dismissAll: () => {
+      const actions = get().toasts.map(({ action }) => action)
       for (const id of timerMap.keys()) stopCountdown(id)
       set({ toasts: [] })
+      for (const action of actions) action?.onDismiss?.()
+    },
+
+    runAction: (id) => {
+      take(id)?.run()
     },
 
     pause: (id) => {
