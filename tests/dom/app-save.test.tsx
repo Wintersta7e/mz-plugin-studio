@@ -73,6 +73,12 @@ const sha = (bytes: string | Buffer): string => createHash('sha256').update(byte
 const fileIn = (name: string, project = temporary.root): string =>
   path.join(project, 'js', 'plugins', name)
 
+// The tests read the disk through these two. While a test waits on the disk its app stays mounted,
+// and a timer or an exit animation can end meanwhile and update it: inside act that is part of the
+// wait, outside React reports it, on whichever machine is slow enough to see it happen.
+const readBytes = async (file: string): Promise<Buffer> => act(async () => readFile(file))
+const readText = async (file: string): Promise<string> => act(async () => readFile(file, 'utf8'))
+
 /**
 Returns the removal of the test's folders: a function `beforeEach` returns runs after every
 `afterEach`, the automatic unmount included, so no timer of the app can fire outside act while
@@ -420,7 +426,7 @@ describe('app save: ctrl+S into a project', APP_TIMEOUT, () => {
     activate(first)
     pressSave()
     await toastsShow(['success: Plugin saved'])
-    const written = await readFile(fileIn('NewPlugin.js'), 'utf8')
+    const written = await readText(fileIn('NewPlugin.js'))
     activate(second)
     pressSave()
     await messagesShown(1)
@@ -431,7 +437,7 @@ describe('app save: ctrl+S into a project', APP_TIMEOUT, () => {
       message: `"${fileIn('NewPlugin.js')}" is not the file this tab last opened or saved. Overwrite it?`,
       buttons: ['Cancel', 'Overwrite']
     })
-    await expect(readFile(fileIn('NewPlugin.js'), 'utf8')).resolves.toBe(written)
+    await expect(readText(fileIn('NewPlugin.js'))).resolves.toBe(written)
     expect({ isDirty: isDirty(second), base: baseOf(second) }).toStrictEqual({
       isDirty: true,
       base: undefined
@@ -464,7 +470,7 @@ describe('app save: ctrl+S into a project', APP_TIMEOUT, () => {
     })
     expect(screen.queryByText('(modified)')).not.toBeInTheDocument()
 
-    const first = await readFile(fileIn('Alpha.js'))
+    const first = await readBytes(fileIn('Alpha.js'))
     await user.type(screen.getByLabelText('Author'), 'Someone')
 
     expect(screen.getByText('(modified)')).toBeInTheDocument()
@@ -525,7 +531,7 @@ describe('app save: ctrl+S without a project', APP_TIMEOUT, () => {
       filters: SAVE_FILTERS
     })
 
-    const bytes = await readFile(target)
+    const bytes = await readBytes(target)
 
     expect(bytes.toString('utf8')).toBe(generatePlugin(plugin()))
     expect(isDirty(id)).toBe(false)
@@ -556,7 +562,7 @@ describe('app save: saving again without a project', APP_TIMEOUT, () => {
 
     expect(toasts()[1]).toBe('success: Plugin saved')
     expect(globalThis.api.dialog.saveFile).toHaveBeenCalledTimes(1)
-    await expect(readFile(target, 'utf8')).resolves.toBe(generatePlugin(plugin()))
+    await expect(readText(target)).resolves.toBe(generatePlugin(plugin()))
     expect(isDirty(id)).toBe(false)
   })
 
@@ -587,7 +593,7 @@ describe('app save: saving again without a project', APP_TIMEOUT, () => {
       defaultPath: target,
       filters: SAVE_FILTERS
     })
-    await expect(readFile(target, 'utf8')).resolves.toBe(generatePlugin(plugin()))
+    await expect(readText(target)).resolves.toBe(generatePlugin(plugin()))
   })
 })
 
@@ -615,7 +621,7 @@ describe(
       await settle()
 
       expect(globalThis.api.plugin.saveToPath).not.toHaveBeenCalled()
-      await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(readBytes(target)).rejects.toMatchObject({ code: 'ENOENT' })
       expect(isDirty(id)).toBe(true)
       expect(toasts()).toStrictEqual([])
     })
@@ -632,7 +638,7 @@ describe(
 
       expect(messages()).toStrictEqual([RENAMED])
       expect(globalThis.api.plugin.saveToPath).toHaveBeenCalledTimes(1)
-      await expect(readFile(target, 'utf8')).resolves.toBe(generatePlugin(plugin()))
+      await expect(readText(target)).resolves.toBe(generatePlugin(plugin()))
       expect(isDirty(id)).toBe(false)
     })
 
@@ -651,7 +657,7 @@ describe(
 
       expect(toasts()[1]).toBe('success: Plugin saved')
       expect(messages()).toStrictEqual([RENAMED])
-      await expect(readFile(target, 'utf8')).resolves.toBe(generatePlugin(plugin()))
+      await expect(readText(target)).resolves.toBe(generatePlugin(plugin()))
     })
 
     it('choose another file opens the save dialog at a file named after the plugin', async () => {
@@ -677,8 +683,8 @@ describe(
         asked: expected,
         checked: expected
       })
-      await expect(readFile(named, 'utf8')).resolves.toBe(generatePlugin(plugin()))
-      await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(readText(named)).resolves.toBe(generatePlugin(plugin()))
+      await expect(readBytes(target)).rejects.toMatchObject({ code: 'ENOENT' })
       expect(usePluginStore.getState().savedPathsByPluginId[id]).toBe(named)
     })
   }
@@ -704,7 +710,7 @@ describe('app save: ctrl+S without a project to a file the name check passes', A
     await toastsShow(['success: Plugin saved'])
 
     expect(messages()).toStrictEqual([])
-    await expect(readFile(target, 'utf8')).resolves.toBe(SELF_NAMED_SOURCE)
+    await expect(readText(target)).resolves.toBe(SELF_NAMED_SOURCE)
   })
 
   it('does not ask for a file named after the plugin', async () => {
@@ -814,7 +820,7 @@ describe('app save: an edit during a save', APP_TIMEOUT, () => {
     expect(plugin().meta.description).toBe('edited during save')
     expect(isDirty(id)).toBe(true)
 
-    const bytes = await readFile(fileIn('Alpha.js'))
+    const bytes = await readBytes(fileIn('Alpha.js'))
 
     expect(baseOf(id)).toStrictEqual({ path: fileIn('Alpha.js'), sha256: sha(bytes) })
   })
@@ -843,8 +849,8 @@ describe('app save: save all', APP_TIMEOUT, () => {
     await validationCountsStill()
 
     expect(useToastStore.getState().toasts.at(0)?.duration).toBeGreaterThanOrEqual(10_000)
-    await expect(readFile(fileIn('Beta.js'), 'utf8')).resolves.toBe('unrelated')
-    await expect(readFile(fileIn('Alpha.js'), 'utf8')).resolves.toContain('@target MZ')
+    await expect(readText(fileIn('Beta.js'))).resolves.toBe('unrelated')
+    await expect(readText(fileIn('Alpha.js'))).resolves.toContain('@target MZ')
     expect(tabs.map((id) => isDirty(id))).toStrictEqual([false, true, true, true])
     expect(globalThis.api.dialog.message).not.toHaveBeenCalled()
   })
@@ -863,7 +869,7 @@ describe('app save: save all', APP_TIMEOUT, () => {
       'warning: Saved 1. Not saved, the file there is not the one this tab last opened or saved: NewPlugin.'
     ])
 
-    await expect(readFile(fileIn('NewPlugin.js'), 'utf8')).resolves.toBe(firstCode)
+    await expect(readText(fileIn('NewPlugin.js'))).resolves.toBe(firstCode)
     expect([first, second].map((id) => isDirty(id))).toStrictEqual([false, true])
   })
 })
@@ -911,7 +917,7 @@ describe('app save: save all without a project', APP_TIMEOUT, () => {
       dirty: [false, true, true],
       prompts: []
     })
-    await expect(readFile(target, 'utf8')).resolves.toBe(generatePlugin(openTabOf(alpha)))
+    await expect(readText(target)).resolves.toBe(generatePlugin(openTabOf(alpha)))
   })
 })
 
@@ -940,7 +946,7 @@ describe('app save: tabs read from a file', APP_TIMEOUT, () => {
     const saved = plugin()
     pressSave()
     await toastsShow(['success: Plugin saved'])
-    const onDisk = await readFile(fileIn(FILE, project))
+    const onDisk = await readBytes(fileIn(FILE, project))
     const state = usePluginStore.getState()
 
     expect(onDisk.toString('utf8')).toContain('Edited and saved')
@@ -974,8 +980,8 @@ describe('app save: tabs read from a file', APP_TIMEOUT, () => {
     await validationCountsStill()
 
     expect(saveCalls().map((call) => call[1])).toStrictEqual([FILE])
-    await expect(readFile(fileIn(FILE, project), 'utf8')).resolves.toContain('Kept')
-    await expect(readFile(fileIn('Renamed.js', project))).rejects.toThrow(/ENOENT/)
+    await expect(readText(fileIn(FILE, project))).resolves.toContain('Kept')
+    await expect(readBytes(fileIn('Renamed.js', project))).rejects.toThrow(/ENOENT/)
     expect(isDirty(id)).toBe(false)
   })
 
@@ -1020,8 +1026,8 @@ describe('app save: a tab read from another project', APP_TIMEOUT, () => {
     const id = await openFromProject(first, FILE)
     editMeta({ description: 'Edited in the first' })
     await openProject(second)
-    const firstBytes = await readFile(fileIn(FILE, first))
-    const secondBytes = await readFile(fileIn(FILE, second))
+    const firstBytes = await readBytes(fileIn(FILE, first))
+    const secondBytes = await readBytes(fileIn(FILE, second))
     render(<App />)
     pressSave()
     await messagesShown(1)
@@ -1032,8 +1038,8 @@ describe('app save: a tab read from another project', APP_TIMEOUT, () => {
     expect(options.message).toBe(
       `"${fileIn(FILE, second)}" is not the file this tab last opened or saved. Overwrite it?`
     )
-    await expect(readFile(fileIn(FILE, second))).resolves.toStrictEqual(secondBytes)
-    await expect(readFile(fileIn(FILE, first))).resolves.toStrictEqual(firstBytes)
+    await expect(readBytes(fileIn(FILE, second))).resolves.toStrictEqual(secondBytes)
+    await expect(readBytes(fileIn(FILE, first))).resolves.toStrictEqual(firstBytes)
     expect(isDirty(id)).toBe(true)
     expect(baseOf(id)).toHaveProperty('path', fileIn(FILE, first))
   })
@@ -1065,7 +1071,7 @@ describe('app save: a tab read from another project', APP_TIMEOUT, () => {
 
     const first = await copyProject()
     const second = await copyProject()
-    const text = `${await readFile(fileIn(FILE, second), 'utf8')}// the second copy\n`
+    const text = `${await readText(fileIn(FILE, second))}// the second copy\n`
     await writeFile(fileIn(FILE, second), text)
     vi.stubGlobal('api', createMainApi({ answers: [1] }))
     const id = await openFromProject(first, FILE)
@@ -1094,7 +1100,7 @@ describe('app save: a file changed on disk', APP_TIMEOUT, () => {
 
     const project = await copyProject()
     const file = fileIn(FILE, project)
-    const text = await readFile(file, 'utf8')
+    const text = await readText(file)
     const changed = `${text}\n// changed elsewhere\n`
     const changedAgain = `${text}\n// changed elsewhere again\n`
     let asked = 0
@@ -1109,7 +1115,7 @@ describe('app save: a file changed on disk', APP_TIMEOUT, () => {
     const id = await openFromProject(project, FILE)
     render(<App />)
     await validationCountsStill()
-    await writeFile(file, changed)
+    await act(async () => writeFile(file, changed))
     editMeta({ description: 'Edited' })
     pressSave()
     await messagesShown(2)
@@ -1128,7 +1134,7 @@ describe('app save: a file changed on disk', APP_TIMEOUT, () => {
       { base: { path: file, sha256: sha(text) } },
       { base: { path: file, sha256: sha(changed) } }
     ])
-    await expect(readFile(file, 'utf8')).resolves.toBe(changedAgain)
+    await expect(readText(file)).resolves.toBe(changedAgain)
     expect({ isDirty: isDirty(id), saves: saveCalls().length }).toStrictEqual({
       isDirty: true,
       saves: 2
@@ -1167,7 +1173,7 @@ describe('app save: overwrite', APP_TIMEOUT, () => {
       { base: { path: fileIn('Alpha.js'), sha256: sha('// old file\n') } }
     ])
 
-    const bytes = await readFile(fileIn('Alpha.js'))
+    const bytes = await readBytes(fileIn('Alpha.js'))
 
     expect(bytes.toString('utf8')).toBe(generatePlugin(plugin()))
     expect(baseOf(id)).toStrictEqual({ path: fileIn('Alpha.js'), sha256: sha(bytes) })
@@ -1182,14 +1188,14 @@ describe('app save: overwrite', APP_TIMEOUT, () => {
     render(<App />)
     pressSave()
     await toastsShow(['success: Plugin saved'])
-    const compiling = await readFile(fileIn('Alpha.js'))
+    const compiling = await readBytes(fileIn('Alpha.js'))
     act(() => {
       usePluginStore.getState().setCustomCode('let broken = ;')
     })
     pressSave()
     await toastCount(3)
     const options = conflicts.dialog(0, 'would-break')
-    const written = await readFile(fileIn('Alpha.js'), 'utf8')
+    const written = await readText(fileIn('Alpha.js'))
     // The prompt and the warning both name the line of the file that does not compile
     const brokenLine = written.split('\n').findIndex((line) => line.includes('let broken = ;')) + 1
     const shownFile = escaped(fileIn('Alpha.js'))
@@ -1325,7 +1331,7 @@ describe('app save: undo and redo', APP_TIMEOUT, () => {
     const options = (): HTMLElement => screen.getByPlaceholderText(/^option1\|Option 1/)
     await user.type(options(), 'a|')
     // Outlasts the app's delay before it records an edit, so undo returns to this state
-    await new Promise((resolve) => setTimeout(resolve, 600))
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 600)))
     await user.type(options(), 'b')
 
     expect(options()).toHaveValue('a|b')
