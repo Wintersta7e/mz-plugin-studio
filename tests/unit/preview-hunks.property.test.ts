@@ -165,3 +165,12 @@ describe('preview hunks', () => {
     ).toBeUndefined()
   })
 })
+
+// Two generated texts are equal in some runs only, so equal texts get a case of their own
+describe('preview hunks of equal texts', () => {
+  it('finds none', () => {
+    const texts = ['', 'a\n', 'a\r\nb\nend']
+
+    expect(texts.map((text) => previewHunks(text, text))).toStrictEqual([[], [], []])
+  })
+})
