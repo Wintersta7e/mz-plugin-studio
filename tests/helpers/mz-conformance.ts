@@ -525,6 +525,19 @@ function registeredCommand(node: AnyNode): { name: string; body: AnyNode[]; end:
     : null
 }
 
+const lastParsed: { code?: string; program?: AnyNode } = {}
+
+/**
+The tree of `code`, which nobody changes. The last one is kept: a raw mode case is observed,
+then asked for the name its own code reads.
+*/
+function programOf(code: string): AnyNode {
+  if (lastParsed.program !== undefined && lastParsed.code === code) return lastParsed.program
+  const program = parse(code, { ecmaVersion: 'latest', sourceType: 'script' })
+  Object.assign(lastParsed, { code, program })
+  return program
+}
+
 /**
 Inserts statements that record what the plugin computed: after its parameter constants, and
 at the end of each command it registers. Raw mode output is observed only where the app
@@ -572,7 +585,7 @@ export function observe(code: string, kind: ConformanceCase['kind']): Observatio
   }
   let program: AnyNode
   try {
-    program = parse(code, { ecmaVersion: 'latest', sourceType: 'script' })
+    program = programOf(code)
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error
     return { ...observation, parseError: `${error.name}: ${error.message}` }
@@ -645,7 +658,7 @@ The plugin name a file's code passes to its first `PluginManager.parameters(…)
 or a constant holding one; null when it is neither.
 */
 function ownParametersName(code: string): string | null {
-  const program = parse(code, { ecmaVersion: 'latest', sourceType: 'script' })
+  const program = programOf(code)
   const literals = new Map<string, string>()
   let argument: AnyNode | null = null
   const visit = (node: AnyNode): void => {
@@ -1168,6 +1181,28 @@ Commands the observed raw-mode code registers that its header does not declare.
 const addedCommandNames = (observation: Observation, header: PluginDefinition): string[] =>
   observation.commandNames.filter((name) => header.commands.every((h) => h.name !== name))
 
+interface CaseReading {
+  observation: Observation
+  header: PluginDefinition
+}
+
+const readings = new WeakMap<ConformanceCase, CaseReading>()
+
+/**
+A case's observed code and the header read from it, parsed on first use: the plan of a case and
+the judging of each of its loads read the same code.
+*/
+function readingOf(c: ConformanceCase): CaseReading {
+  const known = readings.get(c)
+  if (known !== undefined) return known
+  const reading = {
+    observation: observe(c.code, c.kind),
+    header: PluginParser.parsePlugin(c.code, c.fileName)
+  }
+  readings.set(c, reading)
+  return reading
+}
+
 /**
 The loads `runConformance` gives a case, for another runtime to run: each value set under the
 file's stem (raw mode: under the name its own code reads its parameters with), with each
@@ -1177,7 +1212,7 @@ command which ran before an edit still runs, compare loads under other names or 
 cases, so they stay with `runConformance`.
 */
 export function caseExpectations(c: ConformanceCase): CaseExpectation {
-  const observation = observe(c.code, c.kind)
+  const { observation, header } = readingOf(c)
   const stem = stemOf(c.fileName)
   if (observation.parseError !== undefined) {
     return {
@@ -1188,7 +1223,6 @@ export function caseExpectations(c: ConformanceCase): CaseExpectation {
       parseError: observation.parseError
     }
   }
-  const header = PluginParser.parsePlugin(c.code, c.fileName)
   const ownName = c.kind === 'raw-mode' ? ownParametersName(c.code) : null
   const undeclared =
     c.kind === 'generated' ? [UNDECLARED_COMMAND] : addedCommandNames(observation, header)
@@ -1299,7 +1333,7 @@ export function judgeLoad(
     run_.addFinding('load-error', expectation.parseError)
     return report.findings
   }
-  const header = PluginParser.parsePlugin(c.code, c.fileName)
+  const { observation, header } = readingOf(c)
   const loaded: LoadedCase = {
     runtime: replayOf(record),
     errors: record.errors,
@@ -1315,7 +1349,6 @@ export function judgeLoad(
     set: load.set,
     structs: header.structs
   }
-  const observation = observe(c.code, c.kind)
   if (c.kind === 'generated') judgeGeneratedLoad(judged, header, observation, load.stored)
   else judgeRawModeLoad(judged, header, observation, load.stored)
   return report.findings
