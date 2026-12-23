@@ -1,6 +1,15 @@
 // The editor setup runs before the wrapper below can mount an editor
 import '../../lib/monaco-setup'
-import { use, useMemo, useCallback, useState, useRef, useEffect, useDeferredValue } from 'react'
+import {
+  use,
+  useMemo,
+  useCallback,
+  useState,
+  useRef,
+  useEffect,
+  useDeferredValue,
+  type RefObject
+} from 'react'
 import { Editor } from '@monaco-editor/react'
 import type { editor } from 'monaco-editor'
 import { editorTheme } from '../../lib/editor-theme'
@@ -43,6 +52,8 @@ const keptCopyLabel = (reason: string): string =>
 const DIFF_FILE_REFUSED = keptCopyLabel("the saved file can't be opened automatically")
 const DIFF_FILE_UNKNOWN = keptCopyLabel("it doesn't know where the saved file is")
 const DIFF_CHOOSE_FILE = "The saved file can't be opened automatically. Choose it to compare."
+const DIFF_WITHOUT_ROOM =
+  'The compare view is open, but this window has no room for the code preview. Close a side panel or make the window wider to see it.'
 const JS_FILTERS = [{ name: 'JavaScript', extensions: ['js'] }]
 const REMEDY =
   'Open its project and click Reload from project to restore it. Until then, raw mode cannot save it.'
@@ -226,14 +237,17 @@ type ShowDiffWith = (pluginId: string, original: string | null, label: string | 
 
 // "Show Diff" in a question a save asks opens the diff of the plugin it asked about, against the
 // text the question was about when it brings one. A preview that is fading out for another tab's
-// leaves the request to the one that follows it
+// leaves the request to the one that follows it. A preview the window has no room for says so, as
+// the diff would otherwise open unseen
 function useDiffRequest(
+  previewRef: RefObject<HTMLElement | null>,
   pluginId: string,
   openDiff: () => Promise<void>,
   showDiffWith: ShowDiffWith
 ): void {
   const isDiffRequested = useUIStore((s) => s.diffRequestPluginId === pluginId)
   const isStaying = use(ViewPresenceContext)
+  const addToast = useToastStore((s) => s.addToast)
   useEffect(() => {
     if (!isDiffRequested || !isStaying) return
     const { diffRequestLeft: left, clearDiffRequest } = useUIStore.getState()
@@ -242,12 +256,19 @@ function useDiffRequest(
     queueMicrotask(() => {
       if (left === null) void openDiff()
       else showDiffWith(pluginId, left.text, left.label)
+      if (previewRef.current?.checkVisibility() === false) {
+        addToast({ type: 'info', message: DIFF_WITHOUT_ROOM, duration: NOTICE_MS })
+      }
     })
-  }, [isDiffRequested, isStaying, openDiff, showDiffWith, pluginId])
+  }, [isDiffRequested, isStaying, openDiff, showDiffWith, pluginId, previewRef, addToast])
 }
 
 // The diff of the active plugin against its saved file, or the copy kept of it
-function usePreviewDiff(plugin: PluginDefinition, savedPath: string | null) {
+function usePreviewDiff(
+  previewRef: RefObject<HTMLElement | null>,
+  plugin: PluginDefinition,
+  savedPath: string | null
+) {
   const addToast = useToastStore((s) => s.addToast)
   const [openedDiff, setOpenedDiff] = useState<OpenedDiff | null>(null)
   const diff = openedDiff?.pluginId === plugin.id ? openedDiff : null
@@ -320,7 +341,7 @@ function usePreviewDiff(plugin: PluginDefinition, savedPath: string | null) {
     await openDiff()
   }, [isShowingDiff, openDiff])
 
-  useDiffRequest(plugin.id, openDiff, showDiffWith)
+  useDiffRequest(previewRef, plugin.id, openDiff, showDiffWith)
 
   return { diff, toggleDiff, chooseDiffFile }
 }
@@ -674,7 +695,8 @@ export function CodePreview() {
   const plugin = usePluginStore((s) => s.plugin)
   const savedPath = usePluginStore((s) => s.savedPath)
   const [isShowingValidation, setIsShowingValidation] = useState(false)
-  const { diff, toggleDiff, chooseDiffFile } = usePreviewDiff(plugin, savedPath)
+  const previewRef = useRef<HTMLDivElement>(null)
+  const { diff, toggleDiff, chooseDiffFile } = usePreviewDiff(previewRef, plugin, savedPath)
 
   // Defer expensive computations so keystrokes aren't blocked by code gen + validation
   const deferredPlugin = useDeferredValue(useQuietPlugin(plugin))
@@ -688,7 +710,7 @@ export function CodePreview() {
   const banner = bannerText(output, deferredPlugin)
 
   return (
-    <div className="flex h-full flex-col" data-testid="code-preview">
+    <div ref={previewRef} className="flex h-full flex-col" data-testid="code-preview">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border p-4">
         <div className="shrink-0">
           <h2 className="whitespace-nowrap text-lg font-semibold">Generated Code</h2>

@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { beforeEach, vi } from 'vitest'
 import { createFakeApi } from '../helpers/fake-api'
+import { InertResizeObserver } from '../helpers/inert-resize-observer'
 import { resetMonacoStub } from './monaco-stub'
 
 // The stub's components take the props the editor hosts pass, not the library's prop types, so
@@ -16,14 +17,8 @@ vi.mock<Record<'default' | 'Editor' | 'DiffEditor', unknown>>(
 vi.mock(import('../../src/renderer/src/lib/monaco-setup'), () => ({}))
 vi.mock(import('../../src/renderer/src/lib/monaco-typescript'), () => ({}))
 
-// jsdom has no ResizeObserver and lays nothing out, so these never fire; Radix ScrollArea
-// observes its viewport on mount.
-class InertResizeObserver {
-  observe = vi.fn<() => void>()
-  unobserve = vi.fn<() => void>()
-  disconnect = vi.fn<() => void>()
-}
-
+// jsdom has no ResizeObserver; Radix ScrollArea observes its viewport on mount, and the divider
+// beside the code preview the row it sits in.
 // Stubbed again before each test, since a test may restore every stubbed global after itself.
 // The preload's api is always there in the app; a test replaces it to drive members of its own.
 beforeEach(() => {
@@ -41,3 +36,5 @@ Element.prototype.releasePointerCapture = () => {
 Element.prototype.scrollIntoView = () => {
   // nothing to scroll: jsdom lays nothing out
 }
+// Nor can it say whether an element is drawn; a test of a hidden one answers for itself
+Element.prototype.checkVisibility = () => true

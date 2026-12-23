@@ -54,7 +54,12 @@ import type { MZProject } from './types/mz'
 import { hasUnsavedTab, saveAllPlugins, savePlugin } from './lib/save-plugin'
 import { ViewPresenceContext } from './lib/view-presence'
 import { NOTICE_MS } from './stores/toast-store'
-import { PREVIEW_WIDTH_DEFAULT, PREVIEW_WIDTH_MAX, PREVIEW_WIDTH_MIN } from './stores/ui-store'
+import {
+  EDITOR_WIDTH_MIN,
+  PREVIEW_WIDTH_DEFAULT,
+  PREVIEW_WIDTH_MAX,
+  PREVIEW_WIDTH_MIN
+} from './stores/ui-store'
 import { offerReloadFromProject } from './lib/raw-mode'
 import { FolderOpen, FilePlus } from 'lucide-react'
 import { motion, AnimatePresence, MotionConfig, stagger, useIsPresent } from 'framer-motion'
@@ -186,9 +191,16 @@ function useSettingsWindow(): SettingsWindow {
 
 interface PreviewResize {
   previewWidth: number
-  startResize: (event: React.MouseEvent) => void
-  resizeByKey: (event: React.KeyboardEvent) => void
+  startResize: (event: React.MouseEvent, shownWidth: number) => void
+  resizeByKey: (event: React.KeyboardEvent, shownWidth: number) => void
   resetWidth: () => void
+}
+
+// The width to keep for the preview once the divider moves it by `delta`. A narrow window shows the
+// preview narrower than the user chose: it shrinks from what is shown, and as it has no room to
+// grow, asking for more keeps the choice.
+function resizedWidth(chosen: number, shown: number, delta: number): number {
+  return shown < chosen && delta >= 0 ? chosen : shown + delta
 }
 
 // Resizes the code preview by dragging the divider or by the arrow keys, Home and End on it; a
@@ -197,14 +209,13 @@ function usePreviewResize(): PreviewResize {
   const previewWidth = useUIStore((s) => s.previewWidth)
   const setPreviewWidth = useUIStore((s) => s.setPreviewWidth)
   const [isResizing, setIsResizing] = useState(false)
-  const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null)
+  const resizeRef = useRef<{ startX: number; chosen: number; shown: number } | null>(null)
 
   useEffect(() => {
     const handleMouseMove = (event: MouseEvent) => {
       if (!isResizing || !resizeRef.current) return
-      const delta = resizeRef.current.startX - event.clientX
-      const newWidth = resizeRef.current.startWidth + delta
-      setPreviewWidth(newWidth)
+      const { startX, chosen, shown } = resizeRef.current
+      setPreviewWidth(resizedWidth(chosen, shown, startX - event.clientX))
     }
 
     const handleMouseUp = () => {
@@ -227,21 +238,21 @@ function usePreviewResize(): PreviewResize {
     }
   }, [isResizing, setPreviewWidth])
 
-  const startResize = (event: React.MouseEvent) => {
+  const startResize = (event: React.MouseEvent, shownWidth: number) => {
     event.preventDefault()
     setIsResizing(true)
-    resizeRef.current = { startX: event.clientX, startWidth: previewWidth }
+    resizeRef.current = { startX: event.clientX, chosen: previewWidth, shown: shownWidth }
   }
 
   // The preview sits right of the divider, so moving the divider left widens it
-  const resizeByKey = (event: React.KeyboardEvent) => {
+  const resizeByKey = (event: React.KeyboardEvent, shownWidth: number) => {
     switch (event.key) {
       case 'ArrowLeft': {
-        setPreviewWidth(previewWidth + PREVIEW_RESIZE_STEP)
+        setPreviewWidth(resizedWidth(previewWidth, shownWidth, PREVIEW_RESIZE_STEP))
         break
       }
       case 'ArrowRight': {
-        setPreviewWidth(previewWidth - PREVIEW_RESIZE_STEP)
+        setPreviewWidth(resizedWidth(previewWidth, shownWidth, -PREVIEW_RESIZE_STEP))
         break
       }
       case 'Home': {
@@ -725,6 +736,15 @@ function MainContent({
   return <PluginWorkspace resize={resize} />
 }
 
+// Puts the focus on the chosen editor tab in `view`, or on its first button where it shows no tabs
+function focusChosenTab(view: Element): void {
+  const target =
+    view.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
+    view.querySelector('button')
+  // With its ring even after a mouse click: the app moved the focus, so it shows where to
+  target?.focus({ focusVisible: true })
+}
+
 // Moves the focus between plugin views. A view that starts to fade out lets go of the focus it
 // holds, as nothing in it takes input any more; `isFocusOwedRef` keeps that for the view shown
 // next, which puts the focus on its chosen editor tab, or on its first button when it shows the
@@ -750,11 +770,7 @@ function useFocusHandover(isFocusOwedRef: RefObject<boolean>): {
     if (!isFocusOwedRef.current) return
     isFocusOwedRef.current = false
     if (focused !== document.body) return
-    const target =
-      view.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
-      view.querySelector('button')
-    // With its ring even after a mouse click: the app moved the focus, so it shows where to
-    target?.focus({ focusVisible: true })
+    focusChosenTab(view)
   }, [isPresent, isFocusOwedRef])
 
   return { viewRef, isPresent }
@@ -820,7 +836,7 @@ function PluginWorkspace({ resize }: { readonly resize: PreviewResize }): ReactE
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={viewFade}
-              className="flex flex-1 overflow-hidden"
+              className="@container flex flex-1 overflow-hidden"
             >
               <EditorTabs />
               {!isPreviewCollapsed && <PreviewPanel resize={resize} />}
@@ -878,7 +894,10 @@ function EditorTabs(): ReactElement {
   const setActiveTab = useUIStore((s) => s.setActiveTab)
 
   return (
-    <div className="flex-1 overflow-hidden border-r border-border transition-shadow duration-300 focus-within:shadow-[inset_0_0_20px_hsl(var(--primary)/0.04)]">
+    <div
+      className="flex-1 overflow-hidden border-r border-border transition-shadow duration-300 focus-within:shadow-[inset_0_0_20px_hsl(var(--primary)/0.04)]"
+      style={{ minWidth: `min(100%, ${String(EDITOR_WIDTH_MIN)}px)` }}
+    >
       <Tabs
         value={activeTab}
         onValueChange={(value) => {
@@ -887,7 +906,8 @@ function EditorTabs(): ReactElement {
         }}
         className="flex h-full flex-col"
       >
-        <TabsList className="mx-4 mt-4 w-fit">
+        {/* Scrolls where the editor is narrower than the tabs, its scrollbar below them */}
+        <TabsList className="mx-4 mt-4 h-auto min-h-10 w-fit max-w-[calc(100%-2rem)] shrink-0 justify-start overflow-x-auto">
           <TabsTrigger value="meta" data-testid="editor-tab-meta">
             Metadata
           </TabsTrigger>
@@ -930,33 +950,80 @@ function EditorTabs(): ReactElement {
   )
 }
 
+const DIVIDER_WIDTH = 6
+// Hides the divider and the preview where the editor's least width, the divider and the preview's
+// least width do not fit side by side; the stylesheet needs their sum written out
+const HIDDEN_WITHOUT_ROOM = '@max-[626px]:hidden'
+
+// How wide the preview can be beside the editor, for what the divider says and does; the layout
+// itself is the stylesheet's. A divider that goes with the preview for want of room hands the focus
+// either of them holds to the chosen editor tab.
+function usePreviewRoom(dividerRef: RefObject<HTMLDivElement | null>): number {
+  const [room, setRoom] = useState(PREVIEW_WIDTH_MAX)
+
+  useEffect(() => {
+    const divider = dividerRef.current
+    const row = divider?.parentElement
+    if (!divider || !row) return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry === undefined) return
+      const next = Math.floor(entry.contentRect.width) - EDITOR_WIDTH_MIN - DIVIDER_WIDTH
+      setRoom(Math.max(PREVIEW_WIDTH_MIN, next))
+      const focused = document.activeElement
+      const isHeldByPreview =
+        focused === divider || divider.nextElementSibling?.contains(focused) === true
+      if (isHeldByPreview && next < PREVIEW_WIDTH_MIN) focusChosenTab(row)
+    })
+    observer.observe(row)
+    return () => {
+      observer.disconnect()
+    }
+  }, [dividerRef])
+
+  return room
+}
+
 // The resize handle and the code preview
 function PreviewPanel({ resize }: { readonly resize: PreviewResize }): ReactElement {
   const { previewWidth, startResize, resizeByKey, resetWidth } = resize
+  const dividerRef = useRef<HTMLDivElement>(null)
+  const shownWidth = Math.min(previewWidth, usePreviewRoom(dividerRef))
 
   return (
     <>
       {/* Resize handle: its value is how far the divider sits right of its
           leftmost position, so the arrow keys move it the way they point */}
       <div
+        ref={dividerRef}
         role="slider"
         tabIndex={0}
         aria-label="Divider between editor and code preview"
         aria-orientation="horizontal"
-        aria-valuenow={PREVIEW_WIDTH_MAX - previewWidth}
+        aria-valuenow={PREVIEW_WIDTH_MAX - shownWidth}
         aria-valuemin={0}
         aria-valuemax={PREVIEW_WIDTH_MAX - PREVIEW_WIDTH_MIN}
-        aria-valuetext={`Code preview ${String(previewWidth)} pixels wide`}
-        className="w-1.5 cursor-col-resize bg-border hover:bg-primary/50 focus-visible:bg-primary focus-visible:outline-none active:bg-primary"
-        onMouseDown={startResize}
-        onKeyDown={resizeByKey}
+        aria-valuetext={`Code preview ${String(shownWidth)} pixels wide`}
+        className={cn(
+          'shrink-0 cursor-col-resize bg-border hover:bg-primary/50 focus-visible:bg-primary focus-visible:outline-none active:bg-primary',
+          HIDDEN_WITHOUT_ROOM
+        )}
+        style={{ width: DIVIDER_WIDTH }}
+        onMouseDown={(event) => {
+          startResize(event, shownWidth)
+        }}
+        onKeyDown={(event) => {
+          resizeByKey(event, shownWidth)
+        }}
         onDoubleClick={resetWidth}
       />
 
-      {/* Code preview */}
+      {/* Code preview: gives up its chosen width before the editor falls under its least one */}
       <div
-        className="overflow-hidden transition-shadow duration-300 focus-within:shadow-[inset_0_0_20px_hsl(var(--primary)/0.04)]"
-        style={{ width: previewWidth }}
+        className={cn(
+          'overflow-hidden transition-shadow duration-300 focus-within:shadow-[inset_0_0_20px_hsl(var(--primary)/0.04)]',
+          HIDDEN_WITHOUT_ROOM
+        )}
+        style={{ width: previewWidth, minWidth: PREVIEW_WIDTH_MIN }}
       >
         <Suspense fallback={<HostSkeleton />}>
           <CodePreview />

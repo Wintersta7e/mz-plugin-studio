@@ -114,6 +114,9 @@ const UI_PERSIST = definePersist<UIState, Pick<UIState, PersistedField>>({
 // The narrowest and widest the code preview can be made, by drag or keyboard
 export const PREVIEW_WIDTH_MIN = 300
 export const PREVIEW_WIDTH_MAX = 1200
+// The editor keeps this width; where the preview's narrowest does not fit beside it, only the
+// editor shows
+export const EDITOR_WIDTH_MIN = 320
 // The width a fresh install shows, and a double-click on the divider brings back
 export const PREVIEW_WIDTH_DEFAULT = 500
 

@@ -9,6 +9,7 @@ import App from '../../../src/renderer/src/App'
 import { usePluginStore } from '../../../src/renderer/src/stores'
 import { createEmptyPlugin } from '../../../src/renderer/src/types/plugin'
 import { createFakeApi } from '../../helpers/fake-api'
+import { InertResizeObserver } from '../../helpers/inert-resize-observer'
 import { previewShown } from './preview'
 import { resetStores } from './reset-stores'
 
@@ -18,6 +19,7 @@ export const LOAD_PREVIEW_TIMEOUT_MS = 30_000
 export async function loadPreview(): Promise<void> {
   vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
   vi.stubGlobal('api', createFakeApi())
+  vi.stubGlobal('ResizeObserver', InertResizeObserver)
   // A group that ran before this one can leave the analysis or a hidden preview on show
   resetStores()
   usePluginStore.getState().openPlugin(createEmptyPlugin())
