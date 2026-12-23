@@ -479,6 +479,8 @@ describe('the stored images placed in the copy', () => {
 })
 
 describe('the copy served to the browser', () => {
+  afterEach(removeFolders)
+
   it('serves every file with unload listeners disallowed', async () => {
     expect.hasAssertions()
 
