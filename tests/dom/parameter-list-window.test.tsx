@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { CommandBuilder } from '../../src/renderer/src/components/plugin/CommandBuilder'
 import { ParameterBuilder } from '../../src/renderer/src/components/plugin/ParameterBuilder'
 import { StructBuilder } from '../../src/renderer/src/components/plugin/StructBuilder'
+import { LIST_OVERSCAN } from '../../src/renderer/src/lib/list-window'
 import { usePluginStore } from '../../src/renderer/src/stores'
 import {
   createEmptyCommand,
@@ -24,6 +25,10 @@ import { resetStores } from './support/reset-stores'
 
 // The longest list that mounts every row
 const VIRTUALIZE_ABOVE = 50
+
+// A row a few places past the ones a long list mounts first, so only its pin keeps it mounted.
+// Every row before it mounts too while the list is short, and a field row mounts slowly
+const PINNED = LIST_OVERSCAN + 4
 
 // `count` parameters from position `first`, the one at position n labelled `param n`
 const parametersFrom = (first: number, count: number): PluginParameter[] =>
@@ -249,7 +254,7 @@ describe('command and struct field list window', () => {
     expect.hasAssertions()
 
     const user = userEvent.setup()
-    const expanded = 41
+    const expanded = PINNED
     const toggle = `Details of field${String(expanded)}`
     const struct = await openFields(expanded)
     await user.click(screen.getByRole('button', { name: toggle }))
@@ -265,6 +270,7 @@ describe('command and struct field list window', () => {
     const positions = mountedItems('Fields').map((item) => item.getAttribute('aria-posinset'))
 
     expect(positions, 'positions of the mounted rows').toContain(String(expanded))
+    expect(positions, 'positions of the mounted rows').not.toContain(String(expanded - 1))
     expect(screen.getByRole('button', { name: toggle })).toHaveAttribute('aria-expanded', 'true')
     expect(positions.length, 'rows mounted').toBeLessThan(expanded + added.length)
   })
@@ -396,7 +402,7 @@ describe('windowed list layout', () => {
 })
 
 // The row that holds focus while its list grows past the threshold
-const FOCUSED = 41
+const FOCUSED = PINNED
 
 // Opens a list of `FOCUSED` rows; the returned call grows it to one row past the threshold
 const growingLists = [
@@ -460,6 +466,7 @@ describe('focus in a growing list', () => {
       const positions = mountedItems(list).map((item) => item.getAttribute('aria-posinset'))
 
       expect(positions, 'positions of the mounted rows').toContain(String(FOCUSED))
+      expect(positions, 'positions of the mounted rows').not.toContain(String(FOCUSED - 1))
       expect(screen.getByRole('button', { name: control })).toHaveFocus()
     }
   )
