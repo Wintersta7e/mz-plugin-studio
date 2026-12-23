@@ -570,7 +570,6 @@ describe('package.json scripts: mutation testing', () => {
     })
   })
 
-  // A test of its own: each run of the script loads the whole mutation tester
   it('mutation testing without a range prints its usage', () => {
     const bare = spawnSync(process.execPath, ['scripts/mutation.mjs'], {
       cwd: ROOT,

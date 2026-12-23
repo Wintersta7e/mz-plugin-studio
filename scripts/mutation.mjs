@@ -9,7 +9,6 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Stryker } from '@stryker-mutator/core'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const SOURCE = /^src\/.+(?<!\.d)\.tsx?$/v
@@ -62,6 +61,8 @@ async function main(args) {
   process.env['MUTATION_TESTING'] = '1'
   const sandboxDirectory = mkdtempSync(path.join(tmpdir(), 'mutation-'))
   try {
+    // Loaded only for a run: it takes most of a second, which the answers above do not need
+    const { Stryker } = await import('@stryker-mutator/core')
     const results = await new Stryker({
       configFile: path.join(ROOT, 'stryker.config.json'),
       mutate: files,
