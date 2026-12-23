@@ -12,7 +12,14 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const read = (file: string): string => readFileSync(path.join(ROOT, file), 'utf8')
 
 // Published files whose numbers and names drift; CHANGELOG.md is a dated record and is not checked
-const DOCS = ['README.md', 'docs/USER_GUIDE.md', 'docs/CONTRIBUTING_TEMPLATES.md', 'SECURITY.md']
+const DOCS = [
+  'README.md',
+  'docs/USER_GUIDE.md',
+  'docs/UPGRADING.md',
+  'docs/DEVELOPMENT.md',
+  'docs/CONTRIBUTING_TEMPLATES.md',
+  'SECURITY.md'
+]
 const ISSUE_TEMPLATES = '.github/ISSUE_TEMPLATE'
 // A count before a noun, in three patterns that together match the nouns one pattern listed
 const DENYLIST = [

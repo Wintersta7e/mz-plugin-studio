@@ -1,333 +1,295 @@
 # MZ Plugin Studio
 
-A desktop editor for RPG Maker MZ plugins.
-
-You define parameters, commands and structs in forms; it writes the annotation block and the code that
-parses them, and you add the plugin's behaviour in its code editor or from templates. It also loads your
-MZ project, so game-data parameters pick from your actual actors, items and switches.
+A Windows desktop app for making and editing RPG Maker MZ plugins. You fill in forms for the plugin's
+settings and commands, and the app writes the plugin file. What the plugin does in the game, you still
+write yourself in JavaScript, with ready-made code templates to start from.
 
 [![CI](https://github.com/Wintersta7e/mz-plugin-studio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Wintersta7e/mz-plugin-studio/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Wintersta7e/mz-plugin-studio?sort=semver&label=release)](https://github.com/Wintersta7e/mz-plugin-studio/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Wintersta7e/mz-plugin-studio/latest/total?label=downloads%40latest)](https://github.com/Wintersta7e/mz-plugin-studio/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
-![Electron](https://img.shields.io/github/package-json/dependency-version/Wintersta7e/mz-plugin-studio/dev/electron?label=Electron&logo=electron&logoColor=white&color=47848F)
-![React](https://img.shields.io/github/package-json/dependency-version/Wintersta7e/mz-plugin-studio/dev/react?label=React&logo=react&logoColor=black&color=61DAFB)
-![TypeScript](https://img.shields.io/github/package-json/dependency-version/Wintersta7e/mz-plugin-studio/dev/typescript?label=TypeScript&logo=typescript&logoColor=white&color=3178C6)
-[![code style: prettier](https://img.shields.io/badge/code_style-prettier-ff69b4.svg)](https://prettier.io/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
-![Status](https://img.shields.io/badge/status-personal%20tool%20%C2%B7%20maintained-brightgreen)
+[![Latest release](https://img.shields.io/github/v/release/Wintersta7e/mz-plugin-studio?sort=semver&label=release)](https://github.com/Wintersta7e/mz-plugin-studio/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Wintersta7e/mz-plugin-studio/total?label=downloads)](https://github.com/Wintersta7e/mz-plugin-studio/releases)
+[![Last commit](https://img.shields.io/github/last-commit/Wintersta7e/mz-plugin-studio/main?label=last%20commit)](https://github.com/Wintersta7e/mz-plugin-studio/commits/main)
+[![License](https://img.shields.io/github/license/Wintersta7e/mz-plugin-studio?label=license)](./LICENSE)
 
-<img src="screenshots/overview.png" alt="The editor with a project open: the plugin browser, a plugin's parameters and its generated code" width="900">
+<img src="screenshots/overview.png" alt="The app with a sample project open: the project's plugins on the left, the parameters of one plugin in the middle, its generated code on the right" width="900">
 
----
+## What it is for
 
-## Why
+An MZ plugin starts with a comment block that lists its settings. RPG Maker's Plugin Manager reads that
+block to build the settings window. In the game, the plugin gets every setting back as text, so it also
+needs code that turns the text into numbers, lists and so on.
 
-An MZ plugin describes its settings in a comment block at the top of the file — `@param`, `@type`,
-`@default`, `@parent`, `@option` and the rest — and RPG Maker's Plugin Manager builds its settings
-screen from that block. What reaches the plugin at runtime is all strings: numbers arrive as text, a
-struct arrives as JSON, and an array of structs arrives as JSON whose elements are JSON again. Every
-plugin repeats the same two chores: writing the annotation block by hand, and writing the code that
-turns those strings back into values.
+Both parts are repetitive, and they have to match. The app writes them together from one form. For
+example, this is what it generates for a plugin with a single number parameter:
 
-MZ Plugin Studio does both from one definition. The annotation block and the parsing code are
-generated together, so a parameter's declared type and the code that reads it stay in step.
+<!-- prettier-ignore -->
+```js
+/*:
+ * @target MZ
+ * @plugindesc Keeps a journal of quests.
+ * @author You
+ * @version 1.0.0
+ *
+ * @param MaxActive
+ * @text Max Active Quests
+ * @desc How many quests can be in progress at the same time.
+ * @type number
+ * @min 1
+ * @max 20
+ * @default 5
+ *
+ */
+
+(() => {
+    'use strict';
+
+    const PLUGIN_NAME = 'QuestJournal';
+
+    // Parse plugin parameters
+    const params = PluginManager.parameters(PLUGIN_NAME);
+
+    const maxActive = Number(params['MaxActive'] || 5);
+
+    // Custom plugin code goes here
+
+})();
+```
+
+## How it works
 
 ```mermaid
 flowchart LR
-  project[("MZ project<br/>data/*.json")] -->|actors, items, switches| forms
-  existing["Existing plugin .js"] -->|import| forms
-  forms["Forms<br/>metadata · parameters · commands · structs"] --> generator["Generator"]
-  code["Code editor<br/>and templates"] --> generator
-  generator --> plugin["Plugin .js<br/>annotation block · parameter parsing · your code"]
-  plugin -->|save| folder["js/plugins/"]
-  folder --> analysis["Conflict and<br/>dependency analysis"]
+  new["New plugin"] --> forms
+  existing["Plugin from<br/>your project"] --> forms
+  project[("Your MZ project<br/>actors, items, switches")] -. names to pick from .-> forms
+  forms["Forms<br/>info, parameters,<br/>commands, structs"] --> file
+  code["Your code<br/>and templates"] --> file
+  file["Plugin file (.js)"] --> folder["js/plugins folder<br/>of your project"]
 ```
-
-## Status
-
-A personal tool, maintained. It runs on Windows as a portable executable. The current work is
-upkeep — tests, CI, dependency updates and security fixes — rather than new features.
-
-**Known limits:**
-
-- **Raw mode** keeps an imported plugin's own file text when it saves; the
-  [User Guide](./docs/USER_GUIDE.md#raw-mode) says what a save changes. Its limits:
-  - Files are read as UTF-8 only: a plugin or `.mzparams` file in another encoding is refused
-    when you open it or import parameters from it.
-  - Header edits are refused for a file without a `/*:` or `/*:en` annotation block.
-  - Added parameters, commands or structs are refused for a file that is not valid JavaScript,
-    and any save whose result would not be valid JavaScript is refused.
-  - Language blocks (`/*:ja` and others) are never updated, so a parameter or command added in
-    raw mode is missing from them and the editor in that language does not show it.
-  - **Save All** skips an imported plugin with raw mode off until a **Ctrl+S** save of it is
-    confirmed.
-- **Upgrading from 1.9.0 or earlier:** close the earlier version first. The first start carries your
-  saved state (open plugins, settings, layout) over once to the app's new storage location. An older
-  version opened afterwards shows the saved state from before the upgrade; later changes are not
-  carried back.
-- **Upgrading from 1.7.x** ([details](./docs/USER_GUIDE.md#loading-a-project)): the app now keeps
-  its own record of the project folders it trusts: the RPG Maker MZ project folder that holds a
-  folder you picked with **Open Project**, the pick itself or up to two folders above it. A picked
-  folder that is not in a project is never trusted. The first time you open each project from the
-  recent projects list, the app asks whether to open that folder. Choose **Open** if it is your
-  project; after that it opens straight away.
-- **Upgrading from 1.6.x** ([details](./docs/USER_GUIDE.md#upgrading-from-16x)):
-  - Imported plugin tabs opened in 1.6.x have no file text, and raw mode refuses to save them
-    until you open the project and click **Reload** in the notice that names them, or
-    **Reload from project** in each such tab.
-  - Plugin tabs saved in 1.6.x cannot confirm their file is unchanged: **Save All** leaves them
-    unsaved until one **Ctrl+S** of each, whose prompt asks before replacing the file.
-- The app does not update itself: new versions are on the
-  [Releases](https://github.com/Wintersta7e/mz-plugin-studio/releases) page.
-
-## Features
-
-### Plugin building
-
-- **Metadata editor** — name, version, author, description, help text, URL
-- **Parameter builder** — every supported parameter type, with a grouped type dropdown, progressive
-  disclosure, drag-and-drop reordering, inline validation, bulk operations and presets
-- **Command builder** — plugin commands with typed arguments
-- **Struct definitions** — nested data structures, with a visual editor for struct defaults
-- **Multi-language** — Japanese (ja) and Chinese (zh) localization tabs
-
-<img src="screenshots/command-builder.png" alt="The command builder with a command's arguments open beside the generated code" width="800">
-
-### Parameter Types
-
-| Category      | Types                                                                                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **Basic**     | string, number, boolean, select, combo, note, text, hidden                                                                             |
-| **Game Data** | variable, switch, actor, class, skill, item, weapon, armor, enemy, troop, state, animation, tileset, common_event, map, location, icon |
-| **Advanced**  | file, struct, array, color                                                                                                             |
-
-Attributes: `@text`, `@desc`, `@default`, `@min` / `@max`, `@decimals`, `@dir`, `@parent`, `@on` /
-`@off`, `@option` / `@value`.
-
-### Code Template Library
-
-Templates insert working code for common plugin patterns, grouped by category:
-
-| Category            | Covers                               |
-| ------------------- | ------------------------------------ |
-| **Method Aliasing** | Extend existing MZ classes safely    |
-| **Custom Windows**  | Windows, HUDs, popups, gauges        |
-| **Scene Hooks**     | Hook into scene lifecycle            |
-| **Notetags**        | Add note tag parsing                 |
-| **Plugin Commands** | Basic, async, and validated commands |
-| **Save/Load**       | Persistent data storage              |
-| **Input Handler**   | Keyboard and gamepad input           |
-| **Battle System**   | Actions, damage, turn hooks          |
-| **Sprites**         | Custom sprites and animations        |
-| **Map & Events**    | Event spawning, movement, transfers  |
-| **Menu System**     | Custom scenes, title mods, options   |
-| **Audio**           | BGM control, SFX, crossfades         |
-| **Messages**        | Text codes, window mods, choices     |
-| **Actor & Party**   | Custom properties, party management  |
-
-<img src="screenshots/template-inserter.png" alt="The template dialog filling in a plugin command template, with its code preview" width="800">
-
-### Code editor
-
-- **Monaco editor** with JavaScript highlighting and MZ class completions
-- **Works offline** — the editor ships inside the app; nothing is downloaded at startup
-- **Live preview** — the generated plugin updates as you edit
-- **Diff view** — generated output side by side with the saved file
-- **Validation** — unused structs, orphaned parent references, unimplemented commands, invalid struct
-  default JSON
-- **Export** — `.js`, README.md, `.d.ts` type declarations, or a `plugins.json` entry
-
-### Project integration
-
-- **Load an MZ project** — database entries (actors, classes, skills, items, weapons, armors, enemies,
-  troops, states, animations, tilesets, common events, switches, variables) fill the game-data dropdowns
-- **Import existing plugins** — parse and edit `.js` plugins already in `js/plugins/`
-- **Save into the project** — write straight to `js/plugins/`
-- **Plugin browser** (Ctrl+Shift+E) — a searchable side panel of every plugin in `js/plugins/`, with
-  Open / Dirty / Errors filters and per-row status, built for projects with many plugins
-- **Conflict detection** — flags methods that two or more plugins override, ranked by how widely the
-  class is used
-- **Dependency analysis** — reads `@base`, `@orderAfter` and `@orderBefore` across the project and
-  reports missing and circular dependencies and load-order violations
-
-<img src="screenshots/analysis.png" alt="The analysis view listing a method three plugins override and a plugin that loads before the one it depends on" width="800">
-
-### Also
-
-- Auto-generated help text from plugin metadata
-- `@noteParam` groups for RPG Maker's deployment packager
-- Dark and light themes, synced to the editor
-- Keyboard shortcuts (F1 lists them)
-- ARIA labels and live regions across the sidebar, status bar and toasts
-- Structured logging to file, with a debug toggle in Settings
 
 ## Quick start
 
-**Use it:** download `mz-plugin-studio-<version>-portable.exe` from the
-[latest release](https://github.com/Wintersta7e/mz-plugin-studio/releases/latest) and run it — there is
-no installer.
+1. Download `mz-plugin-studio-<version>-portable.exe` from the
+   [latest release](https://github.com/Wintersta7e/mz-plugin-studio/releases/latest) and run it. There is
+   nothing to install.
+2. Click **Open Project** in the sidebar and choose the folder of your RPG Maker MZ project. This step is
+   optional, but it lets you save straight into the project.
+3. Press **Ctrl+N** to create a plugin, and give it a name in the **Metadata** tab.
+4. Add the settings users can change in the **Parameters** tab, and the commands events can call in the
+   **Commands** tab.
+5. Write the plugin's code in the **Code** tab. **Insert Template** gives you a starting point.
+6. Press **Ctrl+S**. The plugin is saved in the project's `js/plugins` folder. Without an open project, the
+   app asks where to save it.
+7. Turn the plugin on in RPG Maker's Plugin Manager, as you would with any other plugin.
 
-**Verify a download:** each release also carries `SHA256SUMS` and `sbom.cdx.json`, the list of
-third-party packages inside the app (CycloneDX). With the three files in one folder,
-`sha256sum -c SHA256SUMS` checks that none changed, and
-`gh attestation verify mz-plugin-studio-<version>-portable.exe --repo Wintersta7e/mz-plugin-studio`
-checks that the release workflow of this repository built the exe.
+The [User Guide](./docs/USER_GUIDE.md) explains every screen. If you used an older version before, read
+the [upgrade notes](./docs/UPGRADING.md) first.
 
-**Build it:**
+<details>
+<summary>Check your download (optional)</summary>
+
+Each release also has a `SHA256SUMS` file and `sbom.cdx.json`, the list of third-party packages in the
+app. Put all three files in one folder, then:
 
 ```bash
-git clone https://github.com/Wintersta7e/mz-plugin-studio.git && cd mz-plugin-studio
-npm install            # on a WSL /mnt/ path: npm install --no-bin-links
-npm run dev            # start with hot reload
+sha256sum -c SHA256SUMS    # the files arrived unchanged
+gh attestation verify mz-plugin-studio-<version>-portable.exe --repo Wintersta7e/mz-plugin-studio    # this repository built the exe
 ```
 
-Node.js — the version in `package.json` `engines`.
+</details>
 
-Then: **+** in the sidebar creates a plugin; fill in the Meta tab, add parameters and commands, insert
-templates from the code editor, and save into your project's `js/plugins/` folder. The
-[User Guide](./docs/USER_GUIDE.md) walks through every screen.
+## What you can do with it
+
+### Pick game data by name
+
+With a project open, parameters for switches, variables, actors, items and other game data show the names
+from your project, so you don't have to look up IDs.
+
+<img src="screenshots/project-data.png" alt="A switch parameter whose default value is picked from the switches of the sample project" width="800">
+
+### Add plugin commands
+
+Describe a command and its arguments in a form. The app adds the comment block and a code skeleton for you
+to fill in.
+
+<img src="screenshots/command-builder.png" alt="The Commands tab with the arguments of one command open" width="800">
+
+### Start from a code template
+
+Choose a template, fill in a few fields, check the preview and insert the code.
+
+<img src="screenshots/template-inserter.png" alt="The template window with a plugin command template filled in and its code shown below" width="800">
+
+### Edit plugins you already have
+
+Open any plugin from your project's `js/plugins` folder. The app keeps the original code. It
+rewrites only the parts of the comment block you changed, and adds code only for parameters and commands
+you add. This is called [raw mode](./docs/USER_GUIDE.md#raw-mode) and is on by default for opened plugins.
+
+### Find conflicts between plugins
+
+The **Analysis** view lists methods that more than one plugin replaces, plugins that depend on a missing
+plugin, and plugins that load in the wrong order.
+
+<img src="screenshots/analysis.png" alt="The Analysis view of the sample project, showing a method that several plugins replace and a plugin in the wrong order" width="800">
+
+### And also
+
+- Compare your changes with the saved file before you save.
+- See errors and warnings while you edit, such as two parameters with the same name.
+- Add Japanese and Chinese translations of the plugin's texts.
+- Save sets of parameters as presets and reuse them in other plugins.
+- Export a README, TypeScript types (`.d.ts`) or a `plugins.json` entry.
+- Work offline: the code editor is part of the app.
+
+## Supported parameters and templates
+
+### Parameter Types
+
+| Group     | Types                                                                                                                                  |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Basic     | string, number, boolean, select, combo, note, text, hidden                                                                             |
+| Game data | variable, switch, actor, class, skill, item, weapon, armor, enemy, troop, state, animation, tileset, common_event, map, location, icon |
+| Advanced  | file, struct, array, color                                                                                                             |
+
+### Code Template Library
+
+| Category        | What the templates do                                    |
+| --------------- | -------------------------------------------------------- |
+| Method Aliasing | Extend a built-in MZ method without replacing it         |
+| Custom Windows  | Windows, HUDs, popups and gauges                         |
+| Scene Hooks     | Run code when a scene starts, updates or ends            |
+| Notetags        | Read tags from note fields in the database               |
+| Plugin Commands | Simple commands, commands that wait, checked input       |
+| Save/Load       | Keep your plugin's data in save files                    |
+| Input Handler   | React to keyboard and gamepad buttons                    |
+| Battle System   | Actions, damage and turns                                |
+| Sprites         | Custom sprites and animations                            |
+| Map & Events    | Spawn events, movement routes, map transfers             |
+| Menu System     | Custom menu scenes, title screen, menu commands, options |
+| Audio           | Background music, sound effects, crossfades              |
+| Messages        | Text codes, message window changes, choices              |
+| Actor & Party   | Extra actor properties, party members, equipment         |
+
+You can [add your own templates](./docs/CONTRIBUTING_TEMPLATES.md) to the source code.
+
+## Good to know
+
+- The app runs on Windows (64-bit).
+- It does not update itself. New versions are on the
+  [Releases](https://github.com/Wintersta7e/mz-plugin-studio/releases) page.
+- Plugin files must be saved as UTF-8. The app refuses to open other encodings, because it could not save
+  them back unchanged.
+- In raw mode the app does not change translated comment blocks (`/*:ja` and others). A parameter you add
+  is missing in RPG Maker for that language until you add it to the block yourself.
+- If raw mode cannot save a file safely, it refuses and tells you why. The
+  [User Guide](./docs/USER_GUIDE.md#when-raw-mode-refuses-to-save) lists the cases.
+- This is a personal project, maintained in spare time.
 
 ## Development
 
-```bash
-npm run check          # every gate of the tree, listed below; not the e2e suite
-npm run check:commits  # the commits since origin/main: golden-output and commit-message rules, as CI runs them
-npm run typecheck      # tsc for main, renderer, tests, tools, scripts and e2e
-npm run lint           # ESLint
-npm run format         # Prettier
-npm test               # Vitest
-npm run test:golden    # generated-plugin output against the golden corpus
-npm run build:win      # portable Windows build into dist/
-```
-
-`npm run check` runs, in order: `ci:runtime-deps`, `lint`, `typecheck`, `typecov`, `deps`, `knip`,
-`knip:production`, `ratchets`, `format:check`, `licenses`, `test:coverage` and
-`test:golden:coverage`. Every TypeScript program is held at 100 % type coverage, and knip at no
-finding, in the whole tree and in the shipped code alone (an export only tests use is tagged
-`@internal`). Lint allows no warning and suppresses no finding. Duplicated code holds an exact
-ceiling that fails when the count rises or falls, so a change that lowers the count lowers the
-ceiling in the same commit; `ratchets` prints each clone when duplicated code rises, and fails a
-change that raises a ceiling or lowers a floor since the commit it started from. The ceiling
-lives in `ratchets.json`. The test coverage floors, also in `ratchets.json`, are the measured
-values rounded down, and fail when coverage falls below one or rises a whole point above it.
-
-The end-to-end suite drives the packaged app, and CI requires it:
+You need Git and Node.js (the version under `engines` in `package.json`).
 
 ```bash
-npm run e2e:prepare        # rebuild the unpacked release in dist/ that the suite drives
-npm run e2e                # Playwright flows and release smoke on that build
-npm run e2e:visual:update  # remake the visual baselines in the pinned image (Docker, Linux host)
-npm run e2e:mz             # generated plugins in RPG Maker MZ's own engine; local only, needs MZ_PROJECT_DIR
+git clone https://github.com/Wintersta7e/mz-plugin-studio.git
+cd mz-plugin-studio
+npm install
+npm run dev
 ```
 
-- `npm run e2e:prepare` always rebuilds. `npm run e2e:prepare -- --reuse` keeps an unpacked release built earlier in the same job, as the Windows CI jobs do, and builds one if none is there.
-- On Linux, `npm run e2e` needs a display: `xvfb-run -a -s "-screen 0 1920x1080x24" npm run e2e`.
-- The baselines are pixel-exact only in the pinned image, so the visual project exists only where `E2E_VISUAL_IMAGE=1`, which the update script and CI set inside it. On any other host `npm run e2e:visual` stops and names the command to use instead: `npm run e2e:visual:update -- --check` compares the screenshots with the baselines and writes nothing. That script is the only place baselines are made.
+The commands you need most:
 
-A test run fails when any test is skipped, left as a todo or marked to pass by failing. The one allowed skip is the check that the suite's plugin loader stand-in behaves like RPG Maker MZ's own core scripts: it needs a local RPG Maker MZ install, so it runs only when `MZ_CORESCRIPT_DIR` names the install's folder that holds `rmmz_managers.js` and the other core scripts. Run it after changing `tests/helpers/mz-runtime.ts`, `tests/helpers/mz-conformance.ts` or generated output:
+```bash
+npm run dev                # start the app and reload it on changes
+npm test                   # run the tests
+npm run check              # run every check, not the e2e suite
+npm run check:commits      # check the messages and golden files of your commits
+npm run typecheck          # check the types of the app, tests, tools, scripts and e2e
+npm run build:win          # build the Windows exe into dist/
+npm run e2e:prepare        # build the app the end-to-end tests use
+npm run e2e                # run the end-to-end tests
+npm run e2e:visual:update  # retake the reference screenshots (needs Docker)
+npm run e2e:mz             # try generated plugins in a real RPG Maker MZ project
+```
+
+`npm run check` runs `ci:runtime-deps`, `lint`, `typecheck`, `typecov`, `deps`, `knip`,
+`knip:production`, `ratchets`, `format:check`, `licenses`, `test:coverage` and `test:golden:coverage`.
+
+If you change the generated code, also compare the test setup with RPG Maker MZ's own scripts:
 
 ```bash
 MZ_CORESCRIPT_DIR=<core-scripts-folder> npm run test:parity
 ```
 
-Without the variable, `npm run test:parity` reports both tests skipped. It was last compared against core scripts v1.10.0 (the `rmmz_managers.js` header line), with no plugin behaving differently.
+[docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md) explains the checks and the end-to-end tests in detail.
 
-`npm run e2e:mz` boots a local RPG Maker MZ project in a headless browser with test plugins installed and checks that each loads and that the game reaches its map. It copies the project into a temporary folder and never writes the project itself: before the copy and after the run it lists every file with its size and modification time, and fails if any differs. `MZ_PROJECT_DIR` names the project folder (the one holding `index.html`, `js/main.js`, `data/System.json` and `package.json`); without it the command stops and names the variable. It needs the pinned Playwright browser, installed once by hand (never in CI), and `npm run e2e:prepare` first:
+### How the app is built
 
-```bash
-node node_modules/@playwright/test/cli.js install chromium-headless-shell
-npm run e2e:prepare
-MZ_PROJECT_DIR=<project-path> xvfb-run -a npm run e2e:mz
-```
-
-On Windows, `MZ_NWJS_EXE` also runs every case in MZ's own engine: it names the NW.js executable MZ playtests with. That level opens a game window per case, so run it while you can leave the machine alone. It also records which JavaScript syntax the engine compiles. Without the variable that level is left out of the run:
-
-```bash
-MZ_PROJECT_DIR=<project-path> MZ_NWJS_EXE=<project-path> npm run e2e:mz
-```
-
-## Architecture
-
-The renderer is sandboxed and reaches files only through the preload bridge; every main-process
-handler checks the paths it is given.
+The window you see cannot read or write files itself. It asks the main process, which checks every path
+first.
 
 ```mermaid
 flowchart LR
-  subgraph renderer["Renderer · sandboxed"]
-    ui["React UI<br/>Zustand stores"]
-    gen["Plugin generator"]
-    monaco["Monaco editor"]
-  end
-  subgraph preload["Preload"]
-    api["window.api<br/>typed IPC channels"]
+  subgraph window["App window (sandboxed)"]
+    ui["Forms and editor"] --> generator["Plugin generator"]
   end
   subgraph main["Main process"]
-    handlers["IPC handlers<br/>path checks"]
-    parsers["Plugin and<br/>project parsers"]
+    checks["Path checks"] --> files["Read and write files,<br/>read the MZ project"]
   end
-  disk[("Project folder<br/>and dialogs")]
-  ui --> gen
-  ui --> monaco
-  ui <--> api
-  api <--> handlers
-  handlers --> parsers
-  handlers <--> disk
+  ui <-->|preload bridge| checks
+  files <--> disk[("Your project folder")]
 ```
 
-`src/shared/` holds the types, IPC channel names and path checks both sides use.
-
-```
-mz-plugin-studio/
-├── src/
-│   ├── main/       # Electron main process: windows, file access, MZ project parsing
-│   ├── preload/    # the typed bridge between main and renderer
-│   ├── renderer/   # React app: editors, preview, analysis, plugin generator
-│   └── shared/     # types and checks used on both sides
-├── tests/          # Vitest suites and their fixtures
-├── e2e/            # Playwright flows, release smoke and visual tests on the packaged app
-├── scripts/        # repository checks, run by CI and through npm scripts
-├── tools/          # scripts that enrich the MZ class dictionary used by autocomplete
-├── docs/           # user guide and template contribution guide
-└── resources/      # app icons
-```
+| Folder          | Contents                                                   |
+| --------------- | ---------------------------------------------------------- |
+| `src/main/`     | Main process: windows, files, reading MZ projects          |
+| `src/preload/`  | The bridge between the window and the main process         |
+| `src/renderer/` | The window: forms, editor, preview, analysis and generator |
+| `src/shared/`   | Types and checks both sides use                            |
+| `tests/`        | Unit, integration, interface and golden-file tests         |
+| `e2e/`          | End-to-end tests of the packaged app                       |
+| `scripts/`      | Checks used by CI and the npm scripts                      |
+| `tools/`        | Scripts that update the MZ class list for code completion  |
+| `docs/`         | Guides                                                     |
 
 ## Stack
 
-| Layer  | Choice                          | Notes                                                                                                                                                                                |
-| ------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Shell  | Electron                        | Sandboxed, context-isolated renderer; IPC handlers validate file paths                                                                                                               |
-| UI     | React, Tailwind CSS, Radix UI   | shadcn/ui-style components                                                                                                                                                           |
-| State  | Zustand                         | Persisted stores                                                                                                                                                                     |
-| Editor | Monaco                          | MZ class completions from a bundled dictionary                                                                                                                                       |
-| Build  | electron-vite, electron-builder | Portable Windows target                                                                                                                                                              |
-| Tests  | Vitest, Playwright              | Unit (`tests/unit/`), integration (`tests/integration/`), DOM and component (`tests/dom/`) and golden-output (`tests/golden/`) suites; end-to-end flows on the packaged app (`e2e/`) |
+| Part      | Built with                                                                                          |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| App       | Electron                                                                                            |
+| Interface | React, Tailwind CSS, Radix UI, Zustand                                                              |
+| Editor    | Monaco                                                                                              |
+| Build     | electron-vite, electron-builder                                                                     |
+| Tests     | Vitest (`tests/unit/`, `tests/integration/`, `tests/dom/`, `tests/golden/`) and Playwright (`e2e/`) |
 
 ## Documentation
 
-- [User Guide](./docs/USER_GUIDE.md) — every screen, parameter type and template
-- [Contributing templates](./docs/CONTRIBUTING_TEMPLATES.md) — how to add a code template
+- [User Guide](./docs/USER_GUIDE.md)
+- [Upgrade notes](./docs/UPGRADING.md)
 - [Changelog](./CHANGELOG.md)
-
-## Security
-
-Report security problems privately — see [SECURITY.md](./SECURITY.md). Versions before 1.6.1 could
-write field text into a generated plugin as code
-([advisory](https://github.com/Wintersta7e/mz-plugin-studio/security/advisories/GHSA-436j-76q4-whg2));
-use the latest release.
+- [Development](./docs/DEVELOPMENT.md)
+- [Adding code templates](./docs/CONTRIBUTING_TEMPLATES.md)
 
 ## Contributing
 
-Issues are welcome. For anything larger than a small fix, open an issue before a pull request. Before submitting, run `npm run check` and `npm run check:commits`. Each commit's subject is at most 72 characters, and its message carries no trailer (`Signed-off-by:`, `Co-authored-by:` and the like) but `Co-Authored-By: Rooty` or `Co-Authored-By: Leafy`.
+Bug reports and ideas are welcome as [issues](https://github.com/Wintersta7e/mz-plugin-studio/issues). For
+anything bigger than a small fix, please open an issue before you start on a pull request.
+
+Run `npm run check` and `npm run check:commits` before you submit. The rules for commit messages are in
+[docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md#commit-messages).
+
+## Security
+
+Please report security problems privately, as described in [SECURITY.md](./SECURITY.md). Always use the
+latest release: versions before 1.6.1 have a
+[known security problem](https://github.com/Wintersta7e/mz-plugin-studio/security/advisories/GHSA-436j-76q4-whg2).
 
 ## License
 
-[MIT](./LICENSE). Third-party dependency licenses are listed in
+[MIT](./LICENSE). The licenses of the packages the app uses are in
 [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md).
 
-'RPG Maker' and 'RPG Maker MZ' are trademarks of their respective owners. MZ Plugin Studio is an
-independent tool, not affiliated with or endorsed by them.
+RPG Maker and RPG Maker MZ are trademarks of their respective owners. This project is not affiliated with
+or endorsed by them.
 
----
-
-Related: `mz-interaction-builder` (dialogue trees) · `mz-scene-builder` (cutscene timelines).
+Related projects: [mz-interaction-builder](https://github.com/Wintersta7e/mz-interaction-builder) for
+dialogue and [mz-scene-builder](https://github.com/Wintersta7e/mz-scene-builder) for cutscenes.
