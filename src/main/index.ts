@@ -5,6 +5,10 @@ import log from 'electron-log/main'
 // the page's log lines instead.
 log.initialize({ preload: false })
 
+// One running app per profile: two would write the same saved state over each other. Asked for
+// before anything else, and per --user-data-dir, so apps on their own folders run side by side.
+const hasLock = app.requestSingleInstanceLock()
+
 import { app, shell, BrowserWindow, dialog, session } from 'electron'
 import path from 'node:path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -156,11 +160,27 @@ async function start(): Promise<void> {
   })
 }
 
-void start()
+/**
+Answers a start that was refused the lock: the window the user already has comes to the front
+*/
+function showMainWindow(): void {
+  const { main } = windows
+  if (main === undefined || main.isDestroyed()) return
+  if (main.isMinimized()) main.restore()
+  main.focus()
+  log.info('Second start on this profile: focused the main window')
+}
 
-app.on('window-all-closed', () => {
-  log.info('All windows closed, quitting')
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
-})
+if (hasLock) {
+  app.on('second-instance', showMainWindow)
+  void start()
+
+  app.on('window-all-closed', () => {
+    log.info('All windows closed, quitting')
+    if (process.platform !== 'darwin') {
+      app.quit()
+    }
+  })
+} else {
+  app.quit()
+}

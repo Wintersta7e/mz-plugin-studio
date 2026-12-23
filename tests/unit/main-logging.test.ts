@@ -7,6 +7,7 @@ import log from 'electron-log/main'
 vi.mock<Record<'app' | 'ipcMain', unknown>>(import('electron'), () => ({
   // The app never becomes ready, so only what the entry runs on import is exercised
   app: {
+    requestSingleInstanceLock: () => true,
     whenReady: vi
       .fn<() => Promise<undefined>>()
       .mockReturnValue(Promise.withResolvers<undefined>().promise),

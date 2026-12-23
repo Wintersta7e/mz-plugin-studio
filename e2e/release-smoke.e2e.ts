@@ -2,7 +2,7 @@
 // session through the main views with nothing that policy refuses. Each leg is its own test on
 // its own launch, built from the helpers below so a later leg replaces one without the rest.
 import { spawnSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Page } from '@playwright/test'
@@ -15,14 +15,19 @@ import {
   isList,
   isRecord,
   languageWorkers,
+  launchRelease,
   newPlugin,
   previewShows,
   projectTitle,
   readArtifacts,
+  startReleaseAgain,
   test,
   typeInCodeTab,
   type Cdp
 } from './fixtures/app'
+
+// A second start hands over to the running app at once; the rest is a slow machine's share
+const SECOND_START_MS = 20_000
 
 interface TargetTree {
   page: string
@@ -238,12 +243,19 @@ function readReleaseFuses(executable: string): { status: number | null; output: 
 }
 
 /**
+The windows the app shows its DevTools connection
+*/
+async function pageTargets(cdp: Cdp): Promise<unknown[]> {
+  const { targetInfos } = await cdp.send('Target.getTargets')
+  const targets = isList(targetInfos) ? targetInfos : []
+  return targets.filter((target) => field(target, 'type') === 'page')
+}
+
+/**
 Attaches to the app window's target; workers below it attach on their own once watched
 */
 async function attachPage(cdp: Cdp): Promise<TargetTree> {
-  const { targetInfos } = await cdp.send('Target.getTargets')
-  const targets = isList(targetInfos) ? targetInfos : []
-  const pages = targets.filter((target) => field(target, 'type') === 'page')
+  const pages = await pageTargets(cdp)
   expect(pages).toHaveLength(1)
   const { sessionId: page } = await cdp.send('Target.attachToTarget', {
     targetId: field(pages.at(0), 'targetId'),
@@ -618,4 +630,33 @@ test('release build blocks every probe of its content policy', async ({ release 
   expect(blocked).toBe(POLICY_PROBES.length)
   expect(violations.length).toBeGreaterThan(0)
   for (const { policy: original } of violations) expect(original).toBe(PRODUCTION_CSP)
+})
+
+test('a second start on the same profile focuses the first', async ({ release, playwright }) => {
+  const logLines = (part: string): string[] =>
+    readFileSync(path.join(release.userDataDir, 'logs', 'main.log'), 'utf8')
+      .split('\n')
+      .filter((line) => line.includes(part))
+  const { code, stderr } = await startReleaseAgain(release.userDataDir, SECOND_START_MS)
+  const hasExited = code !== undefined
+  process.stdout.write(
+    `second start: exited within ${String(SECOND_START_MS)} ms: ${String(hasExited)}\n` +
+      `instances alive ${String(1 + Number(!hasExited))}\n`
+  )
+  expect(hasExited, `exited within ${String(SECOND_START_MS)} ms`).toBe(true)
+  expect(code, stderr).toBe(0)
+
+  // Both starts write this one log: the second got no further than the lock, and opened no window
+  await expect.poll(() => logLines('focused the main window')).toHaveLength(1)
+  expect(logLines('Main window created')).toHaveLength(1)
+  expect(await pageTargets(release.cdp)).toHaveLength(1)
+
+  // The lock belongs to the profile: a start on another one runs beside the first
+  const other = await launchRelease(playwright.chromium)
+  try {
+    await expect(other.page.getByTestId('settings-open')).toBeVisible()
+    await expect(release.page.getByTestId('settings-open')).toBeVisible()
+  } finally {
+    await other.close()
+  }
 })

@@ -3,6 +3,7 @@
 // answered from per-method queues (twin), and a bounded teardown that kills the process tree
 // before deleting files.
 import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
 import {
@@ -242,6 +243,17 @@ export function appDirectories(): string[] {
 // What a refused folder removal names as its holders
 const teardownOptions = (): TeardownOptions => ({ appDirectories: appDirectories() })
 
+/**
+The environment every app is started with. On Linux the app's single-instance lock keeps its
+socket in a folder under TMPDIR, which a killed app leaves behind: the run's root takes it along
+*/
+function appEnvironment(): Record<string, string> {
+  const inherited = Object.entries(process.env).filter(
+    (entry): entry is [string, string] => entry[1] !== undefined
+  )
+  return { ...Object.fromEntries(inherited), TMPDIR: runRoot() }
+}
+
 export async function launchTwin(
   options: { userDataDir?: string; args?: string[] } = {}
 ): Promise<LaunchedApp> {
@@ -257,6 +269,7 @@ export async function launchTwin(
     app = await _electron.launch({
       executablePath: twin,
       args: [`--user-data-dir=${userDataDirectory}`, ...TWIN_ARGS, ...(options.args ?? [])],
+      env: appEnvironment(),
       chromiumSandbox: true
     })
   } catch (error) {
@@ -813,6 +826,55 @@ async function printedEndpoint(child: ChildProcess): Promise<string> {
 }
 
 /**
+The one place the release executable is started
+*/
+function spawnRelease(args: string[]): ChildProcess {
+  return spawn(readArtifacts().release, args, {
+    // Leads its own process group on Linux, so the teardown reaches every process it starts
+    detached: process.platform !== 'win32',
+    env: appEnvironment(),
+    stdio: ['ignore', 'ignore', 'pipe']
+  })
+}
+
+export interface SecondStart {
+  /**
+  The exit code; undefined when it still ran at the bound, and was then killed
+  */
+  code: number | null | undefined
+  stderr: string
+}
+
+/**
+Starts the release executable again on a profile an app already runs on, and waits up to
+`boundMs` for it to exit
+*/
+export async function startReleaseAgain(
+  userDataDirectory: string,
+  boundMs: number
+): Promise<SecondStart> {
+  const child = spawnRelease([`--user-data-dir=${userDataDirectory}`, ...OFFLINE_ARGS])
+  let stderr = ''
+  child.stderr?.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString('utf8')
+  })
+  const bound = new AbortController()
+  const timer = setTimeout(() => {
+    bound.abort()
+  }, boundMs)
+  try {
+    await once(child, 'exit', { signal: bound.signal })
+    return { code: child.exitCode, stderr }
+  } catch (error) {
+    if (!bound.signal.aborted) throw error
+    return { code: undefined, stderr }
+  } finally {
+    clearTimeout(timer)
+    await killTree(child)
+  }
+}
+
+/**
 Spawns the release executable itself, with the DevTools port production keeps allowed, and
 attaches over it with `browsers`: no inspector fuse, no launch helper, the bytes that ship.
 */
@@ -820,23 +882,17 @@ export async function launchRelease(
   browsers: BrowserType,
   options: { userDataDir?: string } = {}
 ): Promise<LaunchedRelease> {
-  const { release } = readArtifacts()
   const directories: string[] = []
   let userDataDirectory = options.userDataDir
   if (userDataDirectory === undefined) {
     userDataDirectory = mkdtempSync(path.join(runRoot(), 'release-profile-'))
     directories.push(userDataDirectory)
   }
-  const args = [
+  const child = spawnRelease([
     '--remote-debugging-port=0',
     `--user-data-dir=${userDataDirectory}`,
     ...OFFLINE_ARGS
-  ]
-  const child = spawn(release, args, {
-    // Leads its own process group on Linux, so the teardown reaches every process it starts
-    detached: process.platform !== 'win32',
-    stdio: ['ignore', 'ignore', 'pipe']
-  })
+  ])
   let browser: Browser | undefined
   let cdp: Cdp | undefined
   let isClosed = false

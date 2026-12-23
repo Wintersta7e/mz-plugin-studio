@@ -39,6 +39,7 @@
 - **Open Project** finds the project when you pick a folder inside it, such as `js/plugins`: the picked folder or one up to two folders above it. A picked folder with no project there opens nothing and says so, without checking the folder as a project.
 - The analysis view and the status bar name every plugin file the scan could not read and why, and a scan that fails says so, instead of reporting no conflicts for files that were never read.
 - The Plugin Browser says when the project's plugins folder cannot be read, instead of showing an empty list.
+- Starting the app while it is already open brings the open window to the front. Before, a second copy started beside the first, and each could overwrite the app state the other had saved.
 
 ## [1.9.0] - 2026-11-19
 

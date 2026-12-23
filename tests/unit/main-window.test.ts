@@ -30,6 +30,7 @@ vi.mock<Record<'app' | 'BrowserWindow' | 'dialog' | 'ipcMain' | 'session' | 'she
   import('electron'),
   () => ({
     app: {
+      requestSingleInstanceLock: () => true,
       whenReady: vi.fn<() => Promise<void>>().mockResolvedValue(),
       on: vi.fn<() => void>(),
       getVersion: () => '0.0.0',
