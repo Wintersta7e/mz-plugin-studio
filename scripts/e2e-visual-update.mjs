@@ -2,7 +2,7 @@
 // baselines are pixel-exact, from the repository root:
 //   1. copies the files git tracks or would add (so no node_modules, dist, out) to a temp dir;
 //   2. runs the image on that copy: install, Electron download, e2e:prepare, the visual project
-//      with --update-snapshots=changed (with --check: compare only);
+//      with --update-snapshots=all (with --check: compare only);
 //   3. copies back the changed Linux baselines (not with --check) and the HTML report, prints
 //      their names and the report path, and exits with the container's status.
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -55,11 +55,13 @@ export function isCopyBack(relativePath) {
 @returns {string} the command the image runs in the copy
 */
 export function imageCommand(isCheck) {
+  // `all`, not `changed`: the comparison forgives a pixel it takes for the edge of a glyph, so
+  // `changed` would keep a reference that differs there and let the references drift apart
   const visual = [
     `${VISUAL_IMAGE_ENV}=1`,
     XVFB,
     'node node_modules/@playwright/test/cli.js test -c e2e/playwright.config.ts --project=visual',
-    ...(isCheck ? [] : ['--update-snapshots=changed'])
+    ...(isCheck ? [] : ['--update-snapshots=all'])
   ].join(' ')
   return [
     'npm ci --ignore-scripts',

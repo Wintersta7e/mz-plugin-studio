@@ -394,6 +394,13 @@ describe('e2e harness', () => {
   })
 })
 
+describe('e2e harness: reference pictures', () => {
+  it('retakes every reference whose pixels changed, edge pixels included', () => {
+    expect(imageCommand(false)).toMatch(/ --update-snapshots=all$/)
+    expect(imageCommand(true)).not.toContain('--update-snapshots')
+  })
+})
+
 describe('e2e harness: Linux image', () => {
   it('runs flows and the visual comparison in the pinned image on Linux', () => {
     const job = jobIn('ci.yml', 'e2e-linux')
