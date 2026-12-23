@@ -12,6 +12,7 @@ import {
   expect,
   type Browser,
   type BrowserType,
+  type CDPSession,
   type ElectronApplication,
   type JSHandle,
   type Locator,
@@ -621,6 +622,28 @@ export async function animationsSettled(page: Page): Promise<void> {
           animation.effect?.getComputedTiming().iterations === Infinity
       )
   )
+}
+
+/**
+Lays the page out at `size`, whatever the window's own size. The size holds until the returned
+session detaches. A window smaller than `size` shows only part of the page.
+*/
+export async function layOutAt(
+  page: Page,
+  size: Readonly<{ width: number; height: number }>
+): Promise<CDPSession> {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    ...size,
+    deviceScaleFactor: 1,
+    mobile: false
+  })
+  await expect
+    .poll(async () =>
+      page.evaluate(() => ({ width: globalThis.innerWidth, height: globalThis.innerHeight }))
+    )
+    .toEqual(size)
+  return cdp
 }
 
 /**

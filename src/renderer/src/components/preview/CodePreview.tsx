@@ -307,7 +307,7 @@ function ValidationBadges({
   return (
     <button
       type="button"
-      className="mt-1 flex items-center gap-2 text-sm"
+      className="mt-1 flex flex-wrap items-center gap-2 text-sm"
       onClick={() => {
         setIsShowingValidation(!isShowingValidation)
       }}
@@ -315,7 +315,7 @@ function ValidationBadges({
       {!validation.valid && (
         <span
           className={cn(
-            'text-destructive-text',
+            'whitespace-nowrap text-destructive-text',
             isBouncing && errorCount > 0 && 'animate-badge-bounce'
           )}
         >
@@ -323,7 +323,12 @@ function ValidationBadges({
         </span>
       )}
       {warningCount > 0 && (
-        <span className={cn('text-warning-text', isBouncing && 'animate-badge-bounce')}>
+        <span
+          className={cn(
+            'whitespace-nowrap text-warning-text',
+            isBouncing && 'animate-badge-bounce'
+          )}
+        >
           {warningCount} warning{plural(warningCount)}
         </span>
       )}
@@ -571,7 +576,7 @@ function PreviewToolbar({
   const hasSavedVersion = hasText(savedPath) || hasText(plugin.rawSource)
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2">
       <HintWrapper hint={isImportedPlugin ? undefined : RAW_UNAVAILABLE}>
         <Button
           variant={isPreviewRawMode ? 'default' : 'outline'}
@@ -640,9 +645,9 @@ export function CodePreview() {
 
   return (
     <div className="flex h-full flex-col" data-testid="code-preview">
-      <div className="flex items-center justify-between border-b border-border p-4">
-        <div>
-          <h2 className="text-lg font-semibold">Generated Code</h2>
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border p-4">
+        <div className="shrink-0">
+          <h2 className="whitespace-nowrap text-lg font-semibold">Generated Code</h2>
           <ValidationBadges
             validation={validation}
             isBouncing={isBouncing}

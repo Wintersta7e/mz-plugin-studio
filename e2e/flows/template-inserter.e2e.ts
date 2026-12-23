@@ -3,7 +3,7 @@
 import path from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { jsxElements } from '../../tests/helpers/jsx-elements'
-import { animationsSettled, expect, newPlugin, test } from '../fixtures/app'
+import { animationsSettled, expect, layOutAt, newPlugin, test } from '../fixtures/app'
 
 // Small enough for the category list to outgrow the dialog, and the same on every runner's screen
 const LAYOUT = { width: 1400, height: 900 }
@@ -96,18 +96,7 @@ test('every control of the template dialog can be reached', async ({ twin }) => 
     'one opener per mount'
   ).toHaveLength(INSERTER_MOUNTS.length)
 
-  // The size holds for as long as the session lives
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Emulation.setDeviceMetricsOverride', {
-    ...LAYOUT,
-    deviceScaleFactor: 1,
-    mobile: false
-  })
-  await expect
-    .poll(async () =>
-      page.evaluate(() => ({ width: globalThis.innerWidth, height: globalThis.innerHeight }))
-    )
-    .toEqual(LAYOUT)
+  const cdp = await layOutAt(page, LAYOUT)
 
   let focused = 0
   for (const { name, open } of INSERTER_MOUNTS) {
