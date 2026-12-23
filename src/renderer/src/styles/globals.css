@@ -31,34 +31,15 @@
   --color-popover-foreground: hsl(var(--popover-foreground));
 
   --color-card: hsl(var(--card));
-  --color-card-foreground: hsl(var(--card-foreground));
 
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
 
-  --animate-accordion-down: accordion-down 0.2s ease-out;
-  --animate-accordion-up: accordion-up 0.2s ease-out;
   --animate-dot-pulse: dot-pulse 2s ease-in-out infinite;
   --animate-save-flash: save-flash 1.5s ease-out forwards;
   --animate-badge-bounce: badge-bounce 0.3s ease-out;
 
-  @keyframes accordion-down {
-    from {
-      height: 0;
-    }
-    to {
-      height: var(--radix-accordion-content-height);
-    }
-  }
-  @keyframes accordion-up {
-    from {
-      height: var(--radix-accordion-content-height);
-    }
-    to {
-      height: 0;
-    }
-  }
   @keyframes dot-pulse {
     0%,
     100% {
@@ -96,7 +77,6 @@
     --foreground: 210 40% 98%;
 
     --card: 222 47% 13%;
-    --card-foreground: 210 40% 98%;
 
     --popover: 222 47% 13%;
     --popover-foreground: 210 40% 98%;
@@ -134,7 +114,6 @@
     --foreground: 222 47% 11%;
 
     --card: 0 0% 97%;
-    --card-foreground: 222 47% 11%;
 
     --popover: 0 0% 100%;
     --popover-foreground: 222 47% 11%;
@@ -213,11 +192,6 @@
   -webkit-app-region: no-drag;
 }
 
-/* Prevent text selection in UI elements */
-.no-select {
-  user-select: none;
-}
-
 /* Prevent issues during drag operations */
 [draggable='true'] {
   cursor: grab;
@@ -227,12 +201,6 @@
 
 [draggable='true']:active {
   cursor: grabbing;
-}
-
-/* Monaco editor container */
-.monaco-container {
-  height: 100%;
-  width: 100%;
 }
 
 /* === Animation Keyframes === */
