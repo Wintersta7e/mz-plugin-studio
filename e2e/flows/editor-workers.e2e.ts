@@ -1,5 +1,6 @@
 // The code preview and the compare view highlight code without a language worker; the JavaScript
 // and TypeScript worker starts only once the Code tab opens, and then checks the code typed there.
+// None of it leaves an error in the page.
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import {
@@ -16,7 +17,7 @@ import {
 } from '../fixtures/app'
 
 test('TypeScript worker starts with the Code tab', async ({ twin }) => {
-  const { app, page } = twin
+  const { app, page, pageErrors } = twin
   const project = await loadFixtureProject(app, page)
   await newPlugin(page)
   await previewShows(page, 'PLUGIN_NAME')
@@ -38,5 +39,6 @@ test('TypeScript worker starts with the Code tab', async ({ twin }) => {
   await expect(editor.locator('.squiggly-error').first()).toBeVisible()
   const coded = await languageWorkers(page, 'with the Code tab open')
   expect(coded.names, coded.message).toHaveLength(1)
+  expect(pageErrors).toEqual([])
   await assertDialogsDrained(app)
 })
