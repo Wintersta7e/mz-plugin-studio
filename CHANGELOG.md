@@ -55,6 +55,8 @@
 - While one plugin fades out for another, its fields and buttons take no clicks and no typing. If you were in one of them when you switched, for example with Ctrl+N, the focus moves to the selected tab of the plugin that follows, or to the first button when the analysis is shown. Before, text typed during the fade could end up in the next plugin, and the focus was then lost.
 - **Diff** on a plugin you opened from a file and have not saved since compares with that file. Before, it compared with the copy the app read when it opened the file, so a change another program made to the file did not show.
 - A project opens without waiting until the app has saved the list of project folders you opened. Before, both **Open Project** and the load that follows it waited for that save, so a disk that was slow to take the file kept the project from opening.
+- Ctrl+W closes the plugin on screen, asking first when it has unsaved changes, and closes nothing while a dialog is open. Before, it closed the whole window. Ctrl+M no longer minimizes the window, F11 no longer fills the screen and, on Linux, Ctrl+Q no longer quits the app: these keys came from a menu the app never showed.
+- Closing a plugin with a key, on its Close button or with Ctrl+W, moves the focus to a neighbouring tab, or to the welcome view when no plugin is left. Before, the focus was lost and the next Tab started again from the top of the window. The question about unsaved changes now names the plugin in the sidebar too, as it did in the Plugin Browser.
 
 ### Security
 

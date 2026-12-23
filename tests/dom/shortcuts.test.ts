@@ -146,6 +146,12 @@ describe(matchShortcut, () => {
     expectShortcut(event, 'ctrl+s')
   })
 
+  it('matches ctrl+w (close plugin)', () => {
+    const event = makeKeyboardEvent({ code: 'KeyW', ctrlKey: true })
+
+    expect(matchShortcut(event)).toMatchObject({ id: 'close-plugin', key: 'ctrl+w' })
+  })
+
   it('matches f1 (show shortcuts help)', () => {
     expect.hasAssertions()
 
@@ -163,6 +169,7 @@ describe(shouldOverrideMonaco, () => {
       'ctrl+n',
       'ctrl+o',
       'ctrl+shift+s',
+      'ctrl+w',
       'ctrl+b',
       'ctrl+shift+e',
       'f1'

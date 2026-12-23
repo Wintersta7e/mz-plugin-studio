@@ -603,6 +603,139 @@ describe('app shell: keyboard shortcuts', APP_TIMEOUT, () => {
   })
 })
 
+// Opens saved plugins of these names, the last one shown
+function openSaved(...names: string[]): void {
+  act(() => {
+    for (const name of names) {
+      const plugin = createEmptyPlugin()
+      usePluginStore.getState().openPlugin({ ...plugin, meta: { ...plugin.meta, name } })
+    }
+  })
+}
+
+const openNames = (): string[] => usePluginStore.getState().openPlugins.map(({ meta }) => meta.name)
+
+const pluginTab = (name: string): HTMLElement => screen.getByRole('button', { name })
+
+describe('app shell: closing a plugin from the keyboard', APP_TIMEOUT, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(shellSetUp)
+
+  afterEach(tearDown)
+
+  it('ctrl+W closes the shown plugin and focuses the tab of the one shown next', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    openSaved('Alpha', 'Beta', 'Gamma')
+    render(<App />)
+    await user.click(pluginTab('Alpha'))
+    act(() => {
+      screen.getByTestId('meta-name').focus()
+    })
+    await user.keyboard('{Control>}w{/Control}')
+
+    expect(openNames()).toStrictEqual(['Beta', 'Gamma'])
+    expect(globalThis.api.dialog.message).not.toHaveBeenCalled()
+
+    // Once the closed plugin's view is gone, the next one leaves the focus where it went
+    await waitFor(() => {
+      expect(screen.getByTestId('meta-name')).toHaveValue('Gamma')
+    })
+
+    expect(shownView()).not.toHaveAttribute('inert')
+    expect(pluginTab('Gamma')).toHaveFocus()
+  })
+
+  it('a held Ctrl+W closes one plugin, not one after another', () => {
+    openSaved('Alpha', 'Beta', 'Gamma')
+    render(<App />)
+    const press = { key: 'w', code: 'KeyW', ctrlKey: true }
+    fireEvent.keyDown(document.body, press)
+    fireEvent.keyDown(document.body, { ...press, repeat: true })
+
+    expect(openNames()).toStrictEqual(['Alpha', 'Beta'])
+  })
+
+  it('ctrl+W on an unsaved plugin asks, and Cancel keeps it and the focus', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    openSaved('Alpha')
+    render(<App />)
+    act(() => {
+      usePluginStore.getState().updateMeta({ description: 'Edited' })
+      screen.getByTestId('meta-name').focus()
+    })
+    await user.keyboard('{Control>}w{/Control}')
+
+    // The fake answers 0, Cancel
+    expect(globalThis.api.dialog.message).toHaveBeenCalledTimes(1)
+    expect(openNames()).toStrictEqual(['Alpha'])
+    expect(screen.getByTestId('meta-name')).toHaveFocus()
+  })
+
+  it('closing the last plugin focuses the view shown then, and Ctrl+W closes nothing more', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    openSaved('Alpha')
+    render(<App />)
+    act(() => {
+      screen.getByRole('button', { name: 'Close Alpha' }).focus()
+    })
+    await user.keyboard('{Enter}')
+    const view = screen.getByRole('main')
+
+    expect(openNames()).toStrictEqual([])
+    expect(
+      within(view).getByRole('button', { name: /Start with a blank plugin/ })
+    ).toBeInTheDocument()
+    expect(view).toHaveFocus()
+
+    await user.keyboard('{Control>}w{/Control}')
+
+    expect(view).toHaveFocus()
+    expect(globalThis.api.dialog.message).not.toHaveBeenCalled()
+  })
+})
+
+describe('app shell: Ctrl+W behind an open dialog', APP_TIMEOUT, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(shellSetUp)
+
+  afterEach(tearDown)
+
+  it.each([
+    ['Keyboard Shortcuts', '[F1]'],
+    ['Settings', '{Control>}[Comma]{/Control}']
+  ])('closes nothing while %s is open, and the focus stays in the dialog', async (name, keys) => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    openSaved('Alpha', 'Beta')
+    render(<App />)
+    await user.keyboard(keys)
+    const dialog = await screen.findByRole('dialog', { name })
+    // The key is still the app's own, though it closes nothing
+    const isLeftToOthers = fireEvent.keyDown(dialog, { key: 'w', code: 'KeyW', ctrlKey: true })
+
+    expect(isLeftToOthers).toBe(false)
+    expect(openNames()).toStrictEqual(['Alpha', 'Beta'])
+    expect(dialog.matches(':focus-within')).toBe(true)
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument()
+    })
+    await user.keyboard('{Control>}w{/Control}')
+
+    expect(openNames()).toStrictEqual(['Alpha'])
+  })
+})
+
 // One view is shown at a time: the next one waits until the last has faded out
 const shownView = (): HTMLElement => screen.getByTestId('plugin-view')
 

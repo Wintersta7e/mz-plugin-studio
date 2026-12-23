@@ -37,6 +37,7 @@ import { startHistoryRecording } from './stores/history-store'
 import { SettingsDialog } from './components/settings/SettingsDialog'
 import { ShortcutsDialog } from './components/settings/ShortcutsDialog'
 import { ToastContainer } from './components/ui/toast'
+import { closeTabAsking } from './lib/close-tab'
 import { shortcutToHandle, type CommandId } from './lib/shortcuts'
 import { createEmptyPlugin, type PluginDefinition } from './types/plugin'
 import type { MZProject } from './types/mz'
@@ -357,7 +358,7 @@ interface ShortcutHandlers {
 
 type CommandActions = Readonly<Record<CommandId, () => void>>
 
-type FileCommand = 'save' | 'save-all' | 'new-plugin' | 'open-project'
+type FileCommand = 'save' | 'save-all' | 'new-plugin' | 'open-project' | 'close-plugin'
 
 function fileActions({
   isSavingRef,
@@ -378,6 +379,10 @@ function fileActions({
     },
     'open-project': () => {
       void openProject()
+    },
+    'close-plugin': () => {
+      const { activePluginId } = usePluginStore.getState()
+      if (activePluginId !== null) void closeTabAsking(activePluginId, { isByKeyboard: true })
     }
   }
 }
@@ -422,6 +427,11 @@ function shortcutActions(handlers: ShortcutHandlers): CommandActions {
   }
 }
 
+// Whether a dialog of the app is open; every one is a Radix dialog, which marks itself so
+function isDialogOpen(): boolean {
+  return document.querySelector('[role="dialog"][data-state="open"]') !== null
+}
+
 // Keyboard shortcuts
 function useShortcuts(handlers: ShortcutHandlers): void {
   const { isSavingRef, openProject, setPluginBrowserOpen, setSettingsOpen, setShortcutsOpen } =
@@ -439,6 +449,8 @@ function useShortcuts(handlers: ShortcutHandlers): void {
       if (!shortcut) return
 
       event.preventDefault()
+      // A key held down closes one plugin, not one after another, and none behind an open dialog
+      if (shortcut.id === 'close-plugin' && (event.repeat || isDialogOpen())) return
       actions[shortcut.id]()
     }
 
@@ -510,7 +522,7 @@ function App(): ReactElement {
             />
           )}
 
-          <main className="flex flex-1 flex-col overflow-hidden">
+          <MainArea>
             <MainContent
               onOpenProject={openProjectFromUi}
               onOpenRecentProject={(path) => {
@@ -518,7 +530,7 @@ function App(): ReactElement {
               }}
               resize={resize}
             />
-          </main>
+          </MainArea>
 
           {/* Project Data Browser */}
           {projectBrowserOpen && project && (
@@ -536,6 +548,18 @@ function App(): ReactElement {
         <ToastContainer />
       </div>
     </MotionConfig>
+  )
+}
+
+// The main view; it takes the focus when the last plugin closes from the keyboard
+function MainArea({ children }: { readonly children: ReactNode }): ReactElement {
+  return (
+    <main
+      tabIndex={-1}
+      className="flex flex-1 flex-col overflow-hidden outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2"
+    >
+      {children}
+    </main>
   )
 }
 

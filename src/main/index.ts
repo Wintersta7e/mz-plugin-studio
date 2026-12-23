@@ -9,7 +9,7 @@ log.initialize({ preload: false })
 // before anything else, and per --user-data-dir, so apps on their own folders run side by side.
 const hasLock = app.requestSingleInstanceLock()
 
-import { app, shell, BrowserWindow, dialog, net, protocol, session } from 'electron'
+import { app, shell, BrowserWindow, dialog, Menu, net, protocol, session } from 'electron'
 import path from 'node:path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { createInvokeHandlers, createSendListeners, type MainDependencies } from './ipc/handlers'
@@ -104,6 +104,8 @@ function createWindow(): void {
 
 async function start(): Promise<void> {
   await app.whenReady()
+  // Electron's own menu, though the window shows none, has keys that close, minimize and fill it
+  Menu.setApplicationMenu(null)
   electronApp.setAppUserModelId('com.mzpluginstudio')
 
   // Configure log levels based on environment

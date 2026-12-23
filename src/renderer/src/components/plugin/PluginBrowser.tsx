@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { useProjectStore, usePluginStore, useToastStore } from '../../stores'
 import { NOTICE_MS } from '../../stores/toast-store'
 import type { DependencyIssue } from '../../lib/dependency-analyzer'
+import { closeTabAsking } from '../../lib/close-tab'
 import { tabOfFile } from '../../lib/raw-mode'
 import { cn, userMessage } from '../../lib/utilities'
 import log from 'electron-log/renderer'
@@ -259,20 +260,6 @@ async function openRow(row: PluginRow, projectPath: string | undefined): Promise
   }
 }
 
-// Closes an open plugin, asking first when it has unsaved changes
-async function closeRow(openId: string, pluginName: string): Promise<void> {
-  if (isDirtyPlugin(usePluginStore.getState().dirtyByPluginId, openId)) {
-    const result = await globalThis.api.dialog.message({
-      type: 'question',
-      title: 'Unsaved Changes',
-      message: `"${pluginName}" has unsaved changes. Close anyway?`,
-      buttons: ['Cancel', 'Close Without Saving']
-    })
-    if (result === 0) return
-  }
-  usePluginStore.getState().closePlugin(openId)
-}
-
 type BrowserHeaderProps = Readonly<{
   counts: RowCounts
   isLoading: boolean
@@ -445,7 +432,8 @@ function CloseRowButton({ openId, name }: Readonly<{ openId: string; name: strin
       type="button"
       onClick={(event) => {
         event.stopPropagation()
-        void closeRow(openId, name)
+        // A click made with a key counts no clicks
+        void closeTabAsking(openId, { isByKeyboard: event.detail === 0 })
       }}
       className="absolute right-0 mr-3 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive hover:text-destructive-foreground opacity-0 group-hover:static group-hover:opacity-100 focus-visible:static focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       aria-label={`Close ${name}`}

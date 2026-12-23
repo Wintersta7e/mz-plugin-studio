@@ -101,6 +101,11 @@ const fake = vi.hoisted(() => {
     app,
     BrowserWindow,
     dialog: {},
+    Menu: {
+      setApplicationMenu: (menu: unknown) => {
+        calls.push(`menu ${String(menu)}`)
+      }
+    },
     ipcMain,
     net: { fetch: called('net.fetch', undefined) },
     protocol: {
@@ -323,6 +328,15 @@ describe('main start: page load', () => {
     expect(fake.calls.filter((call) => call.startsWith('protocol.'))).toStrictEqual([REGISTERED])
     expect(fake.calls).toContain('log origin handover: copy copied')
     expect(fake.calls).not.toContain('window.create')
+  })
+
+  it('takes the default menu away once the app is ready, before it creates the window', async () => {
+    expect.hasAssertions()
+
+    await startMain()
+    const steps = ['app.whenReady', 'menu null', 'window.create']
+
+    expect(fake.calls.filter((call) => steps.includes(call))).toStrictEqual(steps)
   })
 
   it('serves the origin and loads the handover page in the turn the app becomes ready', async () => {

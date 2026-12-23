@@ -15,6 +15,7 @@ import { ScrollArea } from '../ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '../ui/tooltip'
 import { usePluginStore, useProjectStore, useSettingsStore } from '../../stores'
 import { createEmptyPlugin, type PluginDefinition } from '../../types/plugin'
+import { closeTabAsking } from '../../lib/close-tab'
 import { cn } from '../../lib/utilities'
 
 interface SidebarProps {
@@ -126,6 +127,7 @@ function PluginTab({
             size="icon"
             aria-label={`${plugin.meta.name || 'Untitled'}${isDirty ? ' (unsaved changes)' : ''}`}
             data-testid="plugin-tab"
+            data-plugin-id={plugin.id}
             onClick={onSelect}
             className={cn(
               'relative h-9 w-9 transition-all duration-200 hover:scale-110',
@@ -166,23 +168,7 @@ function PluginTabs() {
   const openPlugins = usePluginStore((s) => s.openPlugins)
   const activePluginId = usePluginStore((s) => s.activePluginId)
   const dirtyByPluginId = usePluginStore((s) => s.dirtyByPluginId)
-  const closePlugin = usePluginStore((s) => s.closePlugin)
   const setActivePlugin = usePluginStore((s) => s.setActivePlugin)
-
-  const handleClosePlugin = async (id: string, event: React.MouseEvent) => {
-    event.stopPropagation() // Prevent triggering setActivePlugin
-
-    if (isDirtyPlugin(dirtyByPluginId, id)) {
-      const result = await globalThis.api.dialog.message({
-        type: 'question',
-        title: 'Unsaved Changes',
-        message: 'You have unsaved changes. Close anyway?',
-        buttons: ['Cancel', 'Close Without Saving']
-      })
-      if (result === 0) return // Cancel
-    }
-    closePlugin(id)
-  }
 
   return (
     <div className="flex flex-col items-center gap-1 p-2">
@@ -196,7 +182,9 @@ function PluginTabs() {
             setActivePlugin(plugin.id)
           }}
           onClose={(event) => {
-            void handleClosePlugin(plugin.id, event)
+            event.stopPropagation() // Prevent triggering setActivePlugin
+            // A click made with a key counts no clicks
+            void closeTabAsking(plugin.id, { isByKeyboard: event.detail === 0 })
           }}
         />
       ))}

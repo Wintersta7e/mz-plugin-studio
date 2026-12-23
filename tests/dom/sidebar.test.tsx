@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Sidebar } from '../../src/renderer/src/components/layout/Sidebar'
 import { StatusBar } from '../../src/renderer/src/components/layout/StatusBar'
+import { closeTabAsking } from '../../src/renderer/src/lib/close-tab'
 import { usePluginStore, useProjectStore } from '../../src/renderer/src/stores'
 import { createEmptyPlugin } from '../../src/renderer/src/types/plugin'
 import { createFakeApi, sampleProject } from '../helpers/fake-api'
@@ -36,7 +37,12 @@ describe('sidebar tab close', () => {
     })
 
     expect(vi.mocked(globalThis.api.dialog.message).mock.calls).toMatchObject([
-      [{ buttons: ['Cancel', 'Close Without Saving'] }]
+      [
+        {
+          message: '"Edited" has unsaved changes. Close anyway?',
+          buttons: ['Cancel', 'Close Without Saving']
+        }
+      ]
     ])
     // The fake answers 0, Cancel
     expect(usePluginStore.getState().openPlugins.map((p) => p.id)).toStrictEqual([plugin.id])
@@ -51,6 +57,13 @@ function openTab(name: string): void {
   act(() => {
     usePluginStore.getState().openPlugin({ ...plugin, meta: { ...plugin.meta, name } })
   })
+}
+
+// The first of `items`, which must hold one
+function first<T>(items: readonly T[]): T {
+  const [item] = items
+  if (item === undefined) throw new Error('no item')
+  return item
 }
 
 /**
@@ -212,5 +225,80 @@ describe('sidebar tabs by keyboard', () => {
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Close Beta' })).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('sidebar: what closing a tab does', () => {
+  beforeEach(() => {
+    resetStores()
+    vi.stubGlobal('api', createFakeApi())
+    vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
+  })
+
+  afterEach(() => {
+    unstubGlobals()
+  })
+
+  it('closing a tab from the keyboard moves the focus to the tab after it, or before the last', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    for (const name of ['Alpha', 'Beta', 'Gamma', 'Delta']) openTab(name)
+    act(() => {
+      usePluginStore.getState().setActivePlugin(first(usePluginStore.getState().openPlugins).id)
+    })
+    showSidebar()
+    const closes: [closed: string, focused: string][] = [
+      ['Beta', 'Gamma'],
+      ['Delta', 'Gamma']
+    ]
+    for (const [closed, focused] of closes) {
+      act(() => {
+        screen.getByRole('button', { name: `Close ${closed}` }).focus()
+      })
+      await user.keyboard('{Enter}')
+
+      expect(screen.queryByRole('button', { name: closed })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: focused })).toHaveFocus()
+    }
+  })
+
+  it('closing a tab with the mouse moves no focus to another tab', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    openTab('Alpha')
+    openTab('Beta')
+    showSidebar()
+    await user.click(screen.getByRole('button', { name: 'Close Beta' }))
+
+    expect(screen.queryByRole('button', { name: 'Beta' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Alpha' })).not.toHaveFocus()
+  })
+
+  it('the question calls a plugin with no name Untitled', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    openTab('')
+    act(() => {
+      usePluginStore.getState().updateMeta({ description: 'Edited' })
+    })
+    showSidebar()
+    await user.click(screen.getByRole('button', { name: 'Close Untitled' }))
+
+    expect(vi.mocked(globalThis.api.dialog.message).mock.calls).toMatchObject([
+      [{ message: '"Untitled" has unsaved changes. Close anyway?' }]
+    ])
+  })
+
+  it('closing a plugin that is no longer open closes nothing', async () => {
+    expect.hasAssertions()
+
+    openTab('Alpha')
+    const { openPlugins } = usePluginStore.getState()
+    await closeTabAsking('closed-before', { isByKeyboard: true })
+
+    expect(usePluginStore.getState().openPlugins).toBe(openPlugins)
   })
 })

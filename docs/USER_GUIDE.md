@@ -924,7 +924,7 @@ If the original plugin has text before the `/*:` annotation block (license heade
 
 **Save All** — with a project loaded, **Ctrl+Shift+S** saves every open plugin that has unsaved changes to `js/plugins/`, one at a time. It never asks: a plugin whose save would need one of the questions above is not saved. One report gives the number saved and names the plugins not saved, grouped by reason, and each save that failed with its error. Tabs with unsaved changes and no Plugin Name are not saved; the report counts them.
 
-Closing the window — the title-bar close button, Alt+F4 or the taskbar — asks first when any open plugin has unsaved changes, not only the one on screen. Closing a tab with unsaved changes asks the same way. **Cancel** is the default in every such prompt.
+Closing the window — the title-bar close button, Alt+F4 or the taskbar — asks first when any open plugin has unsaved changes, not only the one on screen. Closing a tab with unsaved changes, with its Close button or with **Ctrl+W** for the plugin on screen, asks the same way and names the plugin. **Ctrl+W** never closes the window. While a dialog of the app is open, such as Settings, it closes nothing. **Cancel** is the default in every such prompt.
 
 **Export in Other Formats**
 Click the **chevron dropdown** next to the Export button:
@@ -1189,6 +1189,7 @@ Press **F1** at any time to see this list in the app.
 | **Ctrl+N**       | New plugin               |
 | **Ctrl+O**       | Open project             |
 | **Ctrl+Shift+S** | Save all open plugins    |
+| **Ctrl+W**       | Close plugin             |
 | **Ctrl+Z**       | Undo                     |
 | **Ctrl+Shift+Z** | Redo                     |
 | **F5**           | Regenerate preview       |

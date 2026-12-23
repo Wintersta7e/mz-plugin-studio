@@ -8,6 +8,7 @@ export type CommandId =
   | 'new-plugin'
   | 'open-project'
   | 'save-all'
+  | 'close-plugin'
   | 'undo'
   | 'redo'
   | 'regenerate-preview'
@@ -67,6 +68,13 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     id: 'save-all',
     key: 'ctrl+shift+s',
     description: 'Save all open plugins',
+    category: 'File',
+    overridesEditor: true
+  },
+  {
+    id: 'close-plugin',
+    key: 'ctrl+w',
+    description: 'Close plugin',
     category: 'File',
     overridesEditor: true
   },

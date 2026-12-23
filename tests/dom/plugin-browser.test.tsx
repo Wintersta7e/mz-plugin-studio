@@ -6,6 +6,7 @@ import path from 'node:path'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Sidebar } from '../../src/renderer/src/components/layout/Sidebar'
 import { PluginBrowser } from '../../src/renderer/src/components/plugin/PluginBrowser'
 import { usePluginStore, useProjectStore, useToastStore } from '../../src/renderer/src/stores'
 import { flushPersistedState } from '../../src/renderer/src/stores/persist'
@@ -503,5 +504,37 @@ describe('plugin browser: rows of tabs from other files', () => {
       tabs: usePluginStore.getState().openPlugins.length,
       loads: vi.mocked(globalThis.api.plugin.load).mock.calls.length
     }).toStrictEqual({ tabs, loads: 1 })
+  })
+})
+
+describe('plugin browser beside the sidebar', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it("closing a row's plugin from the keyboard focuses the tab of a plugin still open", async () => {
+    expect.hasAssertions()
+
+    await listAlphaAndBeta()
+    const user = userEvent.setup()
+    const ignored = vi.fn<() => void>()
+    render(
+      <>
+        <Sidebar onOpenProject={ignored} onOpenSettings={ignored} onOpenShortcuts={ignored} />
+        <PluginBrowser onClose={ignored} />
+      </>
+    )
+    const browser = within(screen.getByTestId('plugin-browser-panel'))
+    await user.click(await browser.findByRole('button', { name: 'Alpha' }))
+    await browser.findByRole('button', { name: 'Close Alpha' })
+    await user.click(browser.getByRole('button', { name: 'Beta' }))
+    const close = await browser.findByRole('button', { name: 'Close Beta' })
+    act(() => {
+      close.focus()
+    })
+    await user.keyboard('{Enter}')
+
+    expect(close).not.toBeInTheDocument()
+    expect(screen.getByTestId('plugin-tab')).toHaveFocus()
   })
 })

@@ -29,7 +29,7 @@ const { created, FakeWindow, profile } = vi.hoisted(() => {
 })
 
 type ElectronPart =
-  'app' | 'BrowserWindow' | 'dialog' | 'ipcMain' | 'net' | 'protocol' | 'session' | 'shell'
+  'app' | 'BrowserWindow' | 'dialog' | 'ipcMain' | 'Menu' | 'net' | 'protocol' | 'session' | 'shell'
 
 vi.mock<Record<ElectronPart, unknown>>(import('electron'), () => ({
   app: {
@@ -49,6 +49,7 @@ vi.mock<Record<ElectronPart, unknown>>(import('electron'), () => ({
     removeAllListeners: vi.fn<() => void>(),
     removeHandler: vi.fn<() => void>()
   },
+  Menu: { setApplicationMenu: vi.fn<() => void>() },
   net: { fetch: vi.fn<() => void>() },
   protocol: {
     registerSchemesAsPrivileged: vi.fn<() => void>(),
