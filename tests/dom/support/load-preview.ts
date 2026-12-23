@@ -1,4 +1,4 @@
-// Loads the app's lazy code preview once for a test file, before its tests, and leaves a fresh
+// Loads the app's lazy code preview once for a group of tests, before them, and leaves a fresh
 // app. The first render that shows the preview suspends until its import resolves; when a short
 // test has ended by then, React reports the load outside act(...) in whatever test runs next.
 // Tests run in a shuffled order, so none can count on running after the one that loaded it.
@@ -18,6 +18,8 @@ export const LOAD_PREVIEW_TIMEOUT_MS = 30_000
 export async function loadPreview(): Promise<void> {
   vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
   vi.stubGlobal('api', createFakeApi())
+  // A group that ran before this one can leave the analysis or a hidden preview on show
+  resetStores()
   usePluginStore.getState().openPlugin(createEmptyPlugin())
   render(createElement(App))
   await previewShown()
