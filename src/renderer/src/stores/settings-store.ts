@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { checkSavedParameter, PARAMETER_LABELS } from '../lib/param-io'
+import { ZOOM_FACTORS, type ZoomFactor } from '../lib/zoom'
 import type { PluginParameter } from '../types/plugin'
 import {
   checkArrayOf,
@@ -17,6 +18,8 @@ import {
 interface SettingsState {
   // Appearance
   theme: 'dark' | 'light'
+  // The size the whole window is shown at
+  zoomFactor: ZoomFactor
   // Editor
   editorFontSize: number
   editorWordWrap: boolean
@@ -31,6 +34,7 @@ interface SettingsState {
   setDebugLogging: (isEnabled: boolean) => void
   // Setters
   setTheme: (theme: 'dark' | 'light') => void
+  setZoomFactor: (factor: ZoomFactor) => void
   setEditorFontSize: (size: number) => void
   setEditorWordWrap: (isWrapped: boolean) => void
   setEditorMinimap: (isShown: boolean) => void
@@ -45,6 +49,7 @@ interface SettingsState {
 type SettingsPersisted = Pick<
   SettingsState,
   | 'theme'
+  | 'zoomFactor'
   | 'editorFontSize'
   | 'editorWordWrap'
   | 'editorMinimap'
@@ -96,6 +101,7 @@ const SETTINGS_PERSIST = definePersist<SettingsState, SettingsPersisted>({
   migrations: SETTINGS_MIGRATIONS,
   fields: {
     theme: checkOneOf(['dark', 'light'] as const),
+    zoomFactor: checkOneOf(ZOOM_FACTORS),
     editorFontSize: checkFontSize,
     editorWordWrap: checkBoolean,
     editorMinimap: checkBoolean,
@@ -106,6 +112,7 @@ const SETTINGS_PERSIST = definePersist<SettingsState, SettingsPersisted>({
   },
   labels: {
     theme: 'theme',
+    zoomFactor: 'zoom',
     editorFontSize: 'editor font size',
     editorWordWrap: 'word wrap',
     editorMinimap: 'minimap',
@@ -117,6 +124,7 @@ const SETTINGS_PERSIST = definePersist<SettingsState, SettingsPersisted>({
   },
   partialize: (state) => ({
     theme: state.theme,
+    zoomFactor: state.zoomFactor,
     editorFontSize: state.editorFontSize,
     editorWordWrap: state.editorWordWrap,
     editorMinimap: state.editorMinimap,
@@ -131,6 +139,7 @@ export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
       theme: 'dark' as const,
+      zoomFactor: 1,
       editorFontSize: 13,
       editorWordWrap: true,
       editorMinimap: false,
@@ -140,6 +149,8 @@ export const useSettingsStore = create<SettingsState>()(
       debugLogging: false,
 
       setTheme: (theme) => set({ theme }),
+      setZoomFactor: (factor) =>
+        set((state) => (state.zoomFactor === factor ? state : { zoomFactor: factor })),
       setEditorFontSize: (size) => set({ editorFontSize: clampFontSize(size) }),
       setEditorWordWrap: (isWrapped) => set({ editorWordWrap: isWrapped }),
       setEditorMinimap: (isShown) => set({ editorMinimap: isShown }),

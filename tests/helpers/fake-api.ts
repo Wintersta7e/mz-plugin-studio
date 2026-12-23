@@ -94,7 +94,8 @@ export function createFakeApi(overrides: FakeApiOverrides = {}): Window['api'] {
       maximize: vi.fn<Api['window']['maximize']>(),
       close: vi.fn<Api['window']['close']>(),
       isMaximized: vi.fn<Api['window']['isMaximized']>().mockResolvedValue(false),
-      onMaximizeChange: vi.fn<Api['window']['onMaximizeChange']>(() => vi.fn<() => void>())
+      onMaximizeChange: vi.fn<Api['window']['onMaximizeChange']>(() => vi.fn<() => void>()),
+      setZoomFactor: vi.fn<Api['window']['setZoomFactor']>()
     },
     log: {
       openFolder: vi.fn<Api['log']['openFolder']>().mockResolvedValue(),

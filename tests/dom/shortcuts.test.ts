@@ -37,6 +37,8 @@ The physical key a US keyboard reports for the last part of `key`
 function physicalKey(key: string): string {
   const name = key.slice(key.lastIndexOf('+') + 1)
   if (name === ',') return 'Comma'
+  if (name === '=') return 'Equal'
+  if (name === '-') return 'Minus'
   if (/^[a-z]$/.test(name)) return `Key${name.toUpperCase()}`
   return /^\d$/.test(name) ? `Digit${name}` : name.toUpperCase()
 }
@@ -84,6 +86,7 @@ describe('the command list', () => {
     ['ctrl+shift+s', 'Ctrl+Shift+S'],
     ['ctrl+,', 'Ctrl+,'],
     ['ctrl+1', 'Ctrl+1'],
+    ['ctrl+-', 'Ctrl+-'],
     ['f5', 'F5']
   ])('%s is shown as %s', (key, label) => {
     expect(keyLabel(key)).toBe(label)
@@ -172,6 +175,9 @@ describe(shouldOverrideMonaco, () => {
       'ctrl+w',
       'ctrl+b',
       'ctrl+shift+e',
+      'ctrl+=',
+      'ctrl+-',
+      'ctrl+0',
       'f1'
     ])
   })

@@ -48,6 +48,7 @@ import { offerReloadFromProject } from './lib/raw-mode'
 import { FolderOpen, FilePlus } from 'lucide-react'
 import { motion, AnimatePresence, MotionConfig, stagger, useIsPresent } from 'framer-motion'
 import { cn, refusalReason, userMessage } from './lib/utilities'
+import { stepZoom } from './lib/zoom'
 import { PROJECT_OPEN_CANCELLED } from '../../shared/ipc-types'
 
 // The code editor loads with the first view that shows one, not at start
@@ -77,12 +78,19 @@ const EDITOR_TABS: readonly EditorTab[] = [
   'preview'
 ]
 
-// Applies the theme to the document root
-function useDocumentTheme(): void {
+// Applies the theme to the document root and the zoom level to the whole window. The level is set
+// at every start, also when it is the plain one, so none the browser engine kept can stay
+function useAppearance(): void {
   const theme = useSettingsStore((s) => s.theme)
   useEffect(() => {
     document.documentElement.dataset['theme'] = theme
   }, [theme])
+
+  const zoomFactor = useSettingsStore((s) => s.zoomFactor)
+  // Before the first paint, so the window does not show the plain size first
+  useLayoutEffect(() => {
+    globalThis.api.window.setZoomFactor(zoomFactor)
+  }, [zoomFactor])
 }
 
 // Reports saved state that could not be loaded as stored, once per startup
@@ -394,6 +402,14 @@ function showTab(tab: EditorTab): () => void {
   }
 }
 
+// Shows the whole window one size larger (1) or smaller (-1)
+function zoomBy(direction: 1 | -1): () => void {
+  return () => {
+    const { zoomFactor, setZoomFactor } = useSettingsStore.getState()
+    setZoomFactor(stepZoom(zoomFactor, direction))
+  }
+}
+
 // What each command does
 function shortcutActions(handlers: ShortcutHandlers): CommandActions {
   return {
@@ -415,6 +431,11 @@ function shortcutActions(handlers: ShortcutHandlers): CommandActions {
     },
     'toggle-plugin-browser': () => {
       handlers.setPluginBrowserOpen((isOpen) => !isOpen)
+    },
+    'zoom-in': zoomBy(1),
+    'zoom-out': zoomBy(-1),
+    'zoom-reset': () => {
+      useSettingsStore.getState().setZoomFactor(1)
     },
     'tab-meta': showTab('meta'),
     'tab-parameters': showTab('parameters'),
@@ -464,7 +485,7 @@ function useShortcuts(handlers: ShortcutHandlers): void {
 function App(): ReactElement {
   const project = useProjectStore((s) => s.project)
 
-  useDocumentTheme()
+  useAppearance()
   useRestoreReport()
 
   // Guard: prevent concurrent save operations (BUG-03)

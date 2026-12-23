@@ -15,10 +15,14 @@ const electron = vi.hoisted(() => ({
     on: vi.fn<(channel: string, listener: Listener) => void>(),
     removeListener: vi.fn<(channel: string, listener: Listener) => void>()
   },
-  contextBridge: { exposeInMainWorld: vi.fn<(key: string, value: unknown) => void>() }
+  contextBridge: { exposeInMainWorld: vi.fn<(key: string, value: unknown) => void>() },
+  webFrame: { setZoomFactor: vi.fn<(factor: number) => void>() }
 }))
 
-vi.mock<Record<'contextBridge' | 'ipcRenderer', unknown>>(import('electron'), () => electron)
+vi.mock<Record<'contextBridge' | 'ipcRenderer' | 'webFrame', unknown>>(
+  import('electron'),
+  () => electron
+)
 
 import { invoke, send, subscribe } from '../../src/preload/ipc'
 
@@ -218,5 +222,20 @@ describe('preload saved state', () => {
     callMember(storage, 'flush')
 
     expect(electron.ipcRenderer.send.mock.calls).toStrictEqual([['storage:flush']])
+  })
+})
+
+describe('preload zoom', () => {
+  it("passes the page's zoom level to Electron's frame and asks main nothing", async () => {
+    expect.assertions(2)
+
+    const exposed = await loadPreload()
+    const api = exposed.get('api')
+    const appWindow: unknown =
+      typeof api === 'object' && api !== null ? Reflect.get(api, 'window') : undefined
+    callMember(appWindow, 'setZoomFactor', 1.25)
+
+    expect(electron.webFrame.setZoomFactor.mock.calls).toStrictEqual([[1.25]])
+    expect(electron.ipcRenderer.send).not.toHaveBeenCalled()
   })
 })

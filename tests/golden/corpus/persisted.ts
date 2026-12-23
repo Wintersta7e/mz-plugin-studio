@@ -188,7 +188,8 @@ export const POPULATED: Record<string, Record<string, unknown>> = {
         }
       ]
     },
-    debugLogging: true
+    debugLogging: true,
+    zoomFactor: 1.25
   },
   'mz-plugin-studio-project': {
     recentProjects: [ROOT, '/fixture/other-project']

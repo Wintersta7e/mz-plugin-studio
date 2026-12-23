@@ -318,6 +318,10 @@ interface WindowAPI {
   close: Sender<typeof IPC_CHANNELS.WINDOW_CLOSE>
   isMaximized: Invoker<typeof IPC_CHANNELS.WINDOW_IS_MAXIMIZED>
   onMaximizeChange: Subscriber<typeof IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED>
+  /**
+  Shows the whole page at `factor` times its plain size; the preload does it without asking main
+  */
+  setZoomFactor: (factor: number) => void
 }
 
 interface LogAPI {

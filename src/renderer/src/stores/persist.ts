@@ -203,7 +203,7 @@ export const checkFiniteNumber: FieldCheck<number> = (value) =>
 export const checkStringOrNull: FieldCheck<string | null> = (value) =>
   value === null || typeof value === 'string' ? value : undefined
 
-export function checkOneOf<T extends string>(values: readonly T[]): FieldCheck<T> {
+export function checkOneOf<T extends string | number>(values: readonly T[]): FieldCheck<T> {
   return (value) => values.find((candidate) => candidate === value)
 }
 

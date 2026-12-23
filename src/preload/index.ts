@@ -1,4 +1,4 @@
-import { contextBridge } from 'electron'
+import { contextBridge, webFrame } from 'electron'
 import { IPC_CHANNELS, type API } from '../shared/ipc-types'
 import { invoke, onMainLogLine, send, sendLogLine, subscribe } from './ipc'
 
@@ -38,7 +38,10 @@ const api: API = {
       send(IPC_CHANNELS.WINDOW_CLOSE)
     },
     isMaximized: async () => invoke(IPC_CHANNELS.WINDOW_IS_MAXIMIZED),
-    onMaximizeChange: (callback) => subscribe(IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED, callback)
+    onMaximizeChange: (callback) => subscribe(IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED, callback),
+    setZoomFactor: (factor) => {
+      webFrame.setZoomFactor(factor)
+    }
   },
   log: {
     openFolder: async () => invoke(IPC_CHANNELS.LOG_OPEN_FOLDER),

@@ -1,5 +1,6 @@
 // Once the app is ready, main creates its one window, and that window gets the toolkit's
-// shortcut handling: developer tools on F12 in development, no reload shortcut in production
+// shortcut handling: developer tools on F12 in development, no reload shortcut in production, and
+// the zoom keys left to the page
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -94,6 +95,8 @@ describe('main window', () => {
 
     await expect.poll(() => created.length).toBe(1)
 
-    expect(vi.mocked(optimizer.watchWindowShortcuts).mock.calls).toStrictEqual([[created[0]]])
+    expect(vi.mocked(optimizer.watchWindowShortcuts).mock.calls).toStrictEqual([
+      [created[0], { zoom: true }]
+    ])
   })
 })

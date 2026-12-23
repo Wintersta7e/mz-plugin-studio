@@ -15,6 +15,9 @@ export type CommandId =
   | 'open-settings'
   | 'toggle-preview'
   | 'toggle-plugin-browser'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'zoom-reset'
   | 'tab-meta'
   | 'tab-parameters'
   | 'tab-commands'
@@ -28,6 +31,14 @@ export interface ShortcutDefinition {
   The keys that run the command, such as `ctrl+shift+s`; null for a command with no key
   */
   readonly key: string | null
+  /**
+  More keys that run it, named like `key` and shown nowhere
+  */
+  readonly aliases?: readonly string[]
+  /**
+  Characters that run it when typed with Ctrl, wherever the keyboard has them
+  */
+  readonly typed?: readonly string[]
   readonly description: string
   readonly category: CommandCategory
   /**
@@ -124,6 +135,31 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     category: 'View',
     overridesEditor: true
   },
+  {
+    id: 'zoom-in',
+    key: 'ctrl+=',
+    aliases: ['ctrl+shift+=', 'ctrl+numpadadd'],
+    typed: ['=', '+'],
+    description: 'Zoom in',
+    category: 'View',
+    overridesEditor: true
+  },
+  {
+    id: 'zoom-out',
+    key: 'ctrl+-',
+    aliases: ['ctrl+numpadsubtract'],
+    typed: ['-'],
+    description: 'Zoom out',
+    category: 'View',
+    overridesEditor: true
+  },
+  {
+    id: 'zoom-reset',
+    key: 'ctrl+0',
+    description: 'Reset zoom',
+    category: 'View',
+    overridesEditor: true
+  },
 
   // Navigation
   {
@@ -189,28 +225,36 @@ export function keyLabel(key: string): string {
     .join('+')
 }
 
+// Whether `event` presses `key`, named by its place on a US keyboard
+function isPressed(key: string, event: KeyboardEvent): boolean {
+  const parts = new Set(key.split('+'))
+  return (
+    parts.has('ctrl') === (event.ctrlKey || event.metaKey) &&
+    parts.has('shift') === event.shiftKey &&
+    event.code === keyToCode(key.slice(key.lastIndexOf('+') + 1))
+  )
+}
+
 /**
+The command `event` runs. A command that names characters goes by the character typed first, as
+other keyboards have it elsewhere, even where a US one has its opposite. Every other command goes by
+the place of its key, also where that key types one of those characters.
 @internal exported for tests
 */
 export function matchShortcut(event: KeyboardEvent): ShortcutDefinition | null {
   if (event.altKey) return null
 
-  const isCtrl = event.ctrlKey || event.metaKey
-  const isShift = event.shiftKey
-  const code = event.code
+  const commands = keyedCommands()
+  const byPlace = commands.find(({ key, aliases = [] }) =>
+    [key, ...aliases].some((pressed) => isPressed(pressed, event))
+  )
+  if (byPlace !== undefined && byPlace.typed === undefined) return byPlace
 
-  for (const shortcut of keyedCommands()) {
-    const parts = new Set(shortcut.key.split('+'))
-    const isNeedsCtrl = parts.has('ctrl')
-    const isNeedsShift = parts.has('shift')
-    const mainKey = shortcut.key.slice(shortcut.key.lastIndexOf('+') + 1)
-    const expectedCode = keyToCode(mainKey)
-
-    if (isNeedsCtrl === isCtrl && isNeedsShift === isShift && code === expectedCode) {
-      return shortcut
-    }
-  }
-  return null
+  const byCharacter =
+    event.ctrlKey || event.metaKey
+      ? commands.find(({ typed = [] }) => typed.includes(event.key))
+      : undefined
+  return byCharacter ?? byPlace ?? null
 }
 
 /**
@@ -235,11 +279,19 @@ export function shortcutToHandle(event: KeyboardEvent): ShortcutDefinition | nul
   return shortcut
 }
 
+// The keys whose code is not made from their name
+const KEY_CODES: ReadonlyMap<string, string> = new Map([
+  [',', 'Comma'],
+  ['.', 'Period'],
+  ['=', 'Equal'],
+  ['-', 'Minus'],
+  ['numpadadd', 'NumpadAdd'],
+  ['numpadsubtract', 'NumpadSubtract']
+])
+
 function keyToCode(key: string): string {
   if (/^[a-z]$/.test(key)) return `Key${key.toUpperCase()}`
   if (/^\d$/.test(key)) return `Digit${key}`
   if (/^f\d+$/i.test(key)) return key.toUpperCase()
-  if (key === ',') return 'Comma'
-  if (key === '.') return 'Period'
-  return key
+  return KEY_CODES.get(key) ?? key
 }

@@ -5,6 +5,7 @@
 ### Added
 
 - A double-click on the divider between the editor and the code preview brings back the preview's default width. With the divider focused, Home makes the preview as wide as it can be and End as narrow.
+- Ctrl+= makes everything in the window larger, Ctrl+- smaller and Ctrl+0 brings back the normal size, in steps from 67% to 150%. Plus and minus work wherever your keyboard has them, also on the number pad, and the app keeps the size when you start it again.
 
 ### Changed
 

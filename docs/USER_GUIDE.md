@@ -1196,12 +1196,17 @@ Press **F1** at any time to see this list in the app.
 | **Ctrl+,**       | Open settings            |
 | **Ctrl+B**       | Toggle code preview      |
 | **Ctrl+Shift+E** | Toggle plugin browser    |
+| **Ctrl+=**       | Zoom in                  |
+| **Ctrl+-**       | Zoom out                 |
+| **Ctrl+0**       | Reset zoom               |
 | **Ctrl+1**       | Switch to Meta tab       |
 | **Ctrl+2**       | Switch to Parameters tab |
 | **Ctrl+3**       | Switch to Commands tab   |
 | **Ctrl+4**       | Switch to Structs tab    |
 | **Ctrl+5**       | Switch to Code tab       |
 | **F1**           | Show keyboard shortcuts  |
+
+The zoom keys resize the whole window, from 67% to 150%, and the app keeps the size when you start it again. **Ctrl** with plus or minus works wherever your keyboard has those characters, also on the number pad.
 
 ---
 

@@ -66,8 +66,9 @@ function createWindow(): void {
     }
   })
   windows.main = mainWindow
-  // This is the app's only window, so it takes the shortcut handling here, at its construction
-  optimizer.watchWindowShortcuts(mainWindow)
+  // This is the app's only window, so it takes the shortcut handling here, at its construction.
+  // Without `zoom` the toolkit keeps Ctrl+Minus and Ctrl+Shift+Equal from the page, which zooms
+  optimizer.watchWindowShortcuts(mainWindow, { zoom: true })
 
   mainWindow.on('ready-to-show', () => {
     windows.main?.show()

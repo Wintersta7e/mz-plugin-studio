@@ -74,9 +74,10 @@ describe('ipc contract', () => {
       >(),
       expectTypeOf<API['window']['onMaximizeChange']>().toEqualTypeOf<
         (callback: (isMaximized: boolean) => void) => () => void
-      >()
+      >(),
+      expectTypeOf<API['window']['setZoomFactor']>().toEqualTypeOf<(factor: number) => void>()
     ]
 
-    expect(typeChecks).toStrictEqual([true, true, true, true, true, true, true])
+    expect(typeChecks).toStrictEqual([true, true, true, true, true, true, true, true])
   })
 })

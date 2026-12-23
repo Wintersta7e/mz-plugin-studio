@@ -12,6 +12,7 @@ import { savedStateOf, typedStores } from './support/persisted-state'
 
 const INDEX_KEY = 'mz-plugin-studio-plugin'
 const UI_KEY = 'mz-plugin-studio-ui'
+const SETTINGS_KEY = 'mz-plugin-studio-settings'
 const BACKUP_KEY = `${INDEX_KEY}.backup`
 
 // A captured set: every key storage held, with its text
@@ -76,21 +77,25 @@ describe('downgrade to v1.9.0', () => {
     const { openPlugins } = savedStateOf(after[INDEX_KEY], 'v1.9.0 plugin')
     const layoutBefore = savedStateOf(input[UI_KEY], 'layout written')
     const layoutAfter = savedStateOf(after[UI_KEY], 'v1.9.0 layout')
+    const settingsAfter = savedStateOf(after[SETTINGS_KEY], 'v1.9.0 settings')
 
     // v1.9.0 reads the index as a newer version's and keeps it as the backup; the tab keys are
-    // not its keys, and with no tab open it drops the raw-mode switches
+    // not its keys, and with no tab open it drops the raw-mode switches. Of the settings it drops only
+    // the zoom level, which it does not know
     expect({
       backup: after[BACKUP_KEY],
       openPlugins,
       tabKeys: tabKeysOf(after),
       changed: differingKeys(input, after),
-      rawMode: [layoutBefore['rawModeByPluginId'], layoutAfter['rawModeByPluginId']]
+      rawMode: [layoutBefore['rawModeByPluginId'], layoutAfter['rawModeByPluginId']],
+      settings: { ...settingsAfter, zoomFactor: 1 }
     }).toStrictEqual({
       backup: input[INDEX_KEY],
       openPlugins: [],
       tabKeys: tabKeysOf(input),
-      changed: [INDEX_KEY, BACKUP_KEY, UI_KEY],
-      rawMode: [{ '00000000-0000-4000-8000-000000000102': true }, {}]
+      changed: [INDEX_KEY, BACKUP_KEY, SETTINGS_KEY, UI_KEY],
+      rawMode: [{ '00000000-0000-4000-8000-000000000102': true }, {}],
+      settings: savedStateOf(input[SETTINGS_KEY], 'settings written')
     })
 
     printCount(new Set([...Object.keys(input), ...Object.keys(after)]).size)

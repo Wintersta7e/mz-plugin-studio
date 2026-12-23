@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { flushPersistedState } from '../../src/renderer/src/stores/persist'
+import {
+  flushPersistedState,
+  formatRestoreReport,
+  takeRestoreReport
+} from '../../src/renderer/src/stores/persist'
 import {
   EDITOR_FONT_SIZE_RANGE,
   useSettingsStore
@@ -201,6 +205,40 @@ describe('settingsStore: editor font size', () => {
       expect(first(preset('Isolated')).name).toBe('Original')
       expect(first(preset('Isolated')).default).toBe('before')
     })
+  })
+})
+
+// Loads a saved payload holding `zoomFactor`; the level loaded and what the user is told of the load
+async function loadSavedZoom(zoomFactor: unknown): Promise<{ level: number; told: string[] }> {
+  localStorage.setItem(
+    'mz-plugin-studio-settings',
+    JSON.stringify({ state: { zoomFactor, schemaVersion: 1 }, version: 0 })
+  )
+  takeRestoreReport()
+  await useSettingsStore.persist.rehydrate()
+  return {
+    level: useSettingsStore.getState().zoomFactor,
+    told: takeRestoreReport().map((entry) => formatRestoreReport([entry]))
+  }
+}
+
+describe('settingsStore: zoom', () => {
+  beforeEach(resetSettingsStore)
+
+  it('a saved level the app offers loads', async () => {
+    expect.assertions(1)
+
+    await expect(loadSavedZoom(1.25)).resolves.toStrictEqual({ level: 1.25, told: [] })
+  })
+
+  it.each([['big'], [3]])('a saved level of %j loads as 1, and the user is told', async (saved) => {
+    expect.assertions(3)
+
+    const { level, told } = await loadSavedZoom(saved)
+
+    expect(level).toBe(1)
+    expect(told).toHaveLength(1)
+    expect(told[0]).toContain('Settings: zoom had unexpected values and were reset')
   })
 })
 
