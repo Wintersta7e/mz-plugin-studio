@@ -1,7 +1,8 @@
 // Saving through the packaged app into a copy of the fixture project: a new plugin lands as one
 // compiling file, imported files come back byte for byte (also after a restart), and a save over
-// a file the tab does not know asks first and asks again when the file changed meanwhile.
-import { readdirSync, readFileSync } from 'node:fs'
+// a file the tab does not know asks first and asks again when the file changed meanwhile. Show Diff
+// in that question compares with the file on disk and writes nothing.
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { ElectronApplication } from '@playwright/test'
 import { compileCheck } from '../../src/main/services/syntax-check'
@@ -203,5 +204,41 @@ test('asks before overwriting a different file and re-checks after the prompt', 
   expect(replaced.equals(original)).toBe(false)
   expect(replaced.toString('utf8')).not.toBe(changed)
   expect(compileCheck(replaced.toString('utf8'), 'Fixture_Bom.js')).toBeNull()
+  await assertDialogsDrained(app)
+})
+
+test('compares with a file changed on disk from the overwrite question', async ({ twin }) => {
+  const { app, page, pageErrors } = twin
+  const file = 'Fixture_HandWritten.js'
+  const project = await loadFixtureProject(app, page)
+  const target = path.join(pluginsDirectory(project), file)
+  await openFromBrowser(page, file)
+  const changed = readFileSync(target, 'utf8').replace(
+    /@plugindesc .*/,
+    '@plugindesc ChangedOutside'
+  )
+  writeFileSync(target, changed)
+  const before = mtimeNs(target)
+
+  const buttons = ['Cancel', 'Overwrite', 'Reload from project', 'Show Diff']
+  await queueDialog(app, 'showMessageBox', buttons.indexOf('Show Diff'))
+  await save(page)
+  await expect.poll(async () => boxCount(app)).toBe(1)
+  const asked = only(await boxes(app))
+  expect(field(asked, 'buttons')).toEqual(buttons)
+
+  // Each text's own description line: the file on disk against the code the save would write. A
+  // narrow preview shows both in one panel, with the disk's text once more under it
+  const preview = page.getByTestId('code-preview')
+  await expect(preview).toContainText(
+    `Compared with ${file} on disk, as it was when the save stopped.`
+  )
+  const shown = preview.locator('.monaco-diff-editor .view-line').filter({ visible: true })
+  await expect(shown.filter({ hasText: 'ChangedOutside' }).first()).toBeVisible()
+  await expect(shown.filter({ hasText: 'Hand-written fixture plugin' }).first()).toBeVisible()
+  await settle(page)
+  expect(readFileSync(target, 'utf8')).toBe(changed)
+  expect(mtimeNs(target)).toBe(before)
+  expect(pageErrors).toEqual([])
   await assertDialogsDrained(app)
 })
