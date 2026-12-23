@@ -53,6 +53,7 @@
 - The Close button of an open plugin's tab, in the sidebar and in the Plugin Browser, the star that adds a template to the favorites and the Copy ID button of the project data browser can be reached and used with the keyboard, and show while they have the focus. Before, they showed only under the mouse, so Tab passed the Close and Copy ID buttons by and stopped on a star nobody could see.
 - Parameters can be imported, from a file, another plugin or a saved preset, into a plugin that has none yet: the toolbar shows with an empty list, with the buttons that act on parameters turned off. Before, the toolbar with the Import and Presets menus appeared only once the plugin had a parameter.
 - While one plugin fades out for another, its fields and buttons take no clicks and no typing. If you were in one of them when you switched, for example with Ctrl+N, the focus moves to the selected tab of the plugin that follows, or to the first button when the analysis is shown. Before, text typed during the fade could end up in the next plugin, and the focus was then lost.
+- **Diff** on a plugin you opened from a file and have not saved since compares with that file. Before, it compared with the copy the app read when it opened the file, so a change another program made to the file did not show.
 
 ### Security
 

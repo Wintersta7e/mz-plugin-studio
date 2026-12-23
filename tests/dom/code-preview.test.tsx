@@ -641,6 +641,28 @@ describe('code preview diff: reading the saved file', () => {
   })
 })
 
+describe('code preview diff: a plugin not saved since it was opened', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('compares a plugin opened from a file, and not saved since, with that file', async () => {
+    expect.hasAssertions()
+
+    const readByPath = vi.fn<ReadFile>().mockResolvedValue('// on disk')
+    vi.stubGlobal('api', createFakeApi({ plugin: { readByPath } }))
+    const opened = { ...createEmptyPlugin(), importedFrom: 'Alpha.js', rawSource: '// raw' }
+    usePluginStore.getState().openPlugin(opened, { path: SAVED, sha256: null })
+    render(<CodePreview />)
+    clickDiff()
+    const left = await screen.findByTestId('monaco-diff-original')
+
+    expect(left).toHaveValue('// on disk')
+    expect(readByPath.mock.calls).toStrictEqual([[SAVED]])
+    expect(screen.queryByRole('button', { name: 'Choose file' })).not.toBeInTheDocument()
+  })
+})
+
 // Opens the diff on the copy kept of the plugin and clicks its Choose file button
 async function chooseBesideKeptCopy(): Promise<void> {
   usePluginStore.setState((s) => ({ plugin: { ...s.plugin, rawSource: '// raw' } }))

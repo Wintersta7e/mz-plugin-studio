@@ -173,7 +173,7 @@ async function writeAsking(
 /**
 The file a save of the tab goes to without asking: the one it was read from or last saved to
 */
-function knownPathOf(pluginId: string): string | undefined {
+export function knownPathOf(pluginId: string): string | undefined {
   const { baseByPluginId, savedPathsByPluginId } = usePluginStore.getState()
   const base = Object.hasOwn(baseByPluginId, pluginId) ? baseByPluginId[pluginId] : undefined
   return base?.path ?? savedPathsByPluginId[pluginId]

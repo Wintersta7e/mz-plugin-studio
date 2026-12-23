@@ -26,7 +26,7 @@ import {
   type PluginOutput
 } from '../../lib/plugin-output'
 import { didReloadFromProject } from '../../lib/raw-mode'
-import { savePlugin } from '../../lib/save-plugin'
+import { knownPathOf, savePlugin } from '../../lib/save-plugin'
 import { NOTICE_MS } from '../../stores/toast-store'
 import { DiffView } from './DiffView'
 import { ExportMenu } from './ExportMenu'
@@ -230,10 +230,12 @@ function usePreviewDiff(plugin: PluginDefinition, savedPath: string | null) {
 
   const openDiff = useCallback(async () => {
     const pluginId = plugin.id
+    // The file it was saved to, or opened from and not saved since
+    const filePath = knownPathOf(pluginId) ?? savedPath
     // Compare with the saved file; when main may not read it on its own, with the kept copy
-    if (savedPath !== null && savedPath !== '') {
+    if (filePath !== null && filePath !== '') {
       try {
-        showDiffWith(pluginId, await globalThis.api.plugin.readByPath(savedPath), null)
+        showDiffWith(pluginId, await globalThis.api.plugin.readByPath(filePath), null)
         return
       } catch (error) {
         if (!isAccessDenied(error)) {
@@ -252,9 +254,9 @@ function usePreviewDiff(plugin: PluginDefinition, savedPath: string | null) {
       showDiffWith(
         pluginId,
         plugin.rawSource,
-        hasText(savedPath) ? DIFF_FILE_REFUSED : DIFF_FILE_UNKNOWN
+        hasText(filePath) ? DIFF_FILE_REFUSED : DIFF_FILE_UNKNOWN
       )
-    } else if (hasText(savedPath)) {
+    } else if (hasText(filePath)) {
       showDiffWith(pluginId, null, null)
     } else {
       setOpenedDiff({ pluginId, original: null, label: null, isFileNeeded: false })
