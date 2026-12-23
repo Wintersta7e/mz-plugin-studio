@@ -107,7 +107,8 @@
           {
             "allow": ["eslint-disable-next-line"]
           }
-        ]
+        ],
+        "unicorn/no-async-promise-finally": "error"
       }
     },
     {
