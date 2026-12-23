@@ -134,6 +134,23 @@ vi.mock<Record<keyof typeof fake.toolkit, unknown>>(
   () => fake.toolkit
 )
 
+/**
+The work on the profile that main started and does not wait for
+*/
+const started = vi.hoisted((): Promise<unknown>[] => [])
+vi.mock(import('../../src/main/storage-handover'), async (importOriginal) => {
+  const actual = await importOriginal()
+  const track = async <T>(work: Promise<T>): Promise<T> => {
+    started.push(work)
+    return work
+  }
+  return {
+    ...actual,
+    startHandoverRead: async (...params) => track(actual.startHandoverRead(...params)),
+    carryStorage: async (...params) => track(actual.carryStorage(...params))
+  }
+})
+
 async function startMain(): Promise<void> {
   await import('../../src/main/index')
 }
@@ -178,8 +195,13 @@ function prepare(): void {
   })
 }
 
-function finish(): void {
+/**
+Removes the profile once nothing writes to it any more: a file that lands in it during the removal
+fails the removal
+*/
+async function finish(): Promise<void> {
   vi.unstubAllEnvs()
+  await Promise.all(started.splice(0))
   rmSync(fake.state.userData, { recursive: true, force: true })
 }
 
