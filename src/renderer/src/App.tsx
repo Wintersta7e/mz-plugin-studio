@@ -42,6 +42,7 @@ import { shortcutToHandle, type CommandId } from './lib/shortcuts'
 import { createEmptyPlugin, type PluginDefinition } from './types/plugin'
 import type { MZProject } from './types/mz'
 import { hasUnsavedTab, saveAllPlugins, savePlugin } from './lib/save-plugin'
+import { ViewPresenceContext } from './lib/view-presence'
 import { NOTICE_MS } from './stores/toast-store'
 import { PREVIEW_WIDTH_DEFAULT, PREVIEW_WIDTH_MAX, PREVIEW_WIDTH_MIN } from './stores/ui-store'
 import { offerReloadFromProject } from './lib/raw-mode'
@@ -705,7 +706,7 @@ function PluginView({
       className="flex flex-1 flex-col overflow-hidden"
       data-testid="plugin-view"
     >
-      {children}
+      <ViewPresenceContext value={isPresent}>{children}</ViewPresenceContext>
     </motion.div>
   )
 }

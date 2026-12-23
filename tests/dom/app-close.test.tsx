@@ -10,6 +10,7 @@ import type { MessageDialogOptions, SaveResult } from '../../src/shared/ipc-type
 import { createFakeApi, type FakeApiOverrides, sampleProject } from '../helpers/fake-api'
 import { unstubGlobals } from './support/load-persisted'
 import { LOAD_PREVIEW_TIMEOUT_MS, loadPreview } from './support/load-preview'
+import { diffShown } from './support/preview'
 import { resetStores } from './support/reset-stores'
 
 // Opens a tab and makes it active; a `name` typed into it leaves it unsaved.
@@ -59,12 +60,12 @@ const written = (filename: string): SaveResult => ({
 })
 
 // Main's answer to a save of Beta.js whose file changed on disk since the tab last read it.
-const BETA_CHANGED_ON_DISK: SaveResult = {
+const BETA_CHANGED_ON_DISK = {
   success: false,
   conflict: 'changed-on-disk',
   path: '/project/js/plugins/Beta.js',
   diskSha256: 'd2'
-}
+} satisfies SaveResult
 
 // The app on the project with two unsaved tabs, Alpha then Beta; Save All writes them one after
 // another in tab order, and main answers the two saves with `alpha` and `beta`
@@ -302,5 +303,35 @@ describe('save all and close', { timeout: 30_000 }, () => {
 
     expect(globalThis.api.window.close).not.toHaveBeenCalled()
     expect(isUnloadHeldBack()).toBe(false)
+  })
+})
+
+describe('save all and close: show diff from the overwrite prompt', { timeout: 30_000 }, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+  beforeEach(setUp)
+  afterEach(tearDown)
+
+  it('keeps the window open for the diff the user asked for, and names every unsaved tab', async () => {
+    expect.assertions(3)
+
+    const saveToPath = vi
+      .fn<Window['api']['plugin']['saveToPath']>()
+      .mockResolvedValue({ ...BETA_CHANGED_ON_DISK, diskText: '// changed elsewhere' })
+    const saveFile = vi
+      .fn<Window['api']['dialog']['saveFile']>()
+      .mockResolvedValue('/elsewhere/Beta.js')
+    const message = vi.fn<Window['api']['dialog']['message']>().mockResolvedValue(2)
+    stubApi({ plugin: { saveToPath }, dialog: { saveFile, message } })
+    openTab('Beta')
+    openTab('Gamma')
+    render(<App />)
+    chooseSaveAllAndClose()
+    await screen.findByText(
+      'Saved 0. Not saved, you chose Show Diff: Beta. Save All stopped to show the diff and did not try: Gamma. The window stayed open, because these plugins are still unsaved: Beta, Gamma.'
+    )
+
+    await expect(diffShown()).resolves.toHaveValue('// changed elsewhere')
+    expect(saveToPath).toHaveBeenCalledTimes(1)
+    expect(globalThis.api.window.close).not.toHaveBeenCalled()
   })
 })

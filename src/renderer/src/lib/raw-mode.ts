@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { usePluginStore } from '../stores/plugin-store'
 import { useProjectStore } from '../stores/project-store'
 import { NOTICE_MS, useToastStore } from '../stores/toast-store'
-import { useUIStore } from '../stores/ui-store'
+import { type DiffLeft, useUIStore } from '../stores/ui-store'
 import type { PluginDefinition } from '../types/plugin'
 import { hasMainBlock } from './generator'
 import { generatePluginOutput, isRawMode, loadedSource, type OutputRefusal } from './plugin-output'
@@ -25,6 +25,18 @@ export type SavePreparation =
   | { status: 'ready'; code: string; plugin: PluginDefinition }
   | { status: 'refused'; refusal: SaveRefusal; reason: string }
   | { status: 'cancelled' }
+  | { status: 'comparing' }
+
+/**
+Opens the diff of an open tab, against `left` or else its saved file. The preview shows the
+active tab in the editor view only, so that tab and view are shown first.
+*/
+export function showDiff(pluginId: string, left?: DiffLeft): void {
+  usePluginStore.getState().setActivePlugin(pluginId)
+  const ui = useUIStore.getState()
+  ui.setMainView('editor')
+  ui.requestDiff(pluginId, left)
+}
 
 /**
 Whether the active tab is in raw mode.
@@ -51,7 +63,7 @@ export function useIsHeaderReadOnly(): boolean {
 /**
 The code a save of an open tab writes. Raw mode saves the file's own text or refuses; the
 first save of an imported plugin with raw mode off regenerates the whole file, so it asks
-first when `ask` is set and is refused otherwise.
+first when `ask` is set and is refused otherwise. 'comparing' when the user chose Show Diff.
 */
 export async function prepareSave(
   pluginId: string,
@@ -97,7 +109,10 @@ async function prepareOnce(
       message: `Saving ${file} with raw mode off regenerates the whole file: code outside the Code tab will be removed from it.${translatedBlocksNotice(plugin.rawSource)}`,
       buttons: ['Cancel', 'Show Diff', 'Save']
     })
-    if (answer === 1) useUIStore.getState().requestDiff(pluginId)
+    if (answer === 1) {
+      showDiff(pluginId)
+      return { status: 'comparing' }
+    }
     if (answer !== 2) return { status: 'cancelled' }
     useUIStore.getState().confirmStructuralSave(pluginId)
     return 'confirmed'

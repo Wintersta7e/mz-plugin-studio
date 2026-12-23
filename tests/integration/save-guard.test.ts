@@ -27,7 +27,12 @@ import {
   savePluginFile,
   savePluginToPath
 } from '../../src/main/ipc/plugin'
-import type { SaveConflict, SaveGuard, SaveResult } from '../../src/shared/ipc-types'
+import {
+  DISK_TEXT_MAX_BYTES,
+  type SaveConflict,
+  type SaveGuard,
+  type SaveResult
+} from '../../src/shared/ipc-types'
 import { afterAllTests } from '../helpers/after-all-tests'
 import { BOM } from '../helpers/characters'
 
@@ -148,7 +153,8 @@ function conflictOf(result: SaveResult): Extract<SaveResult, { success: false }>
 }
 
 /**
-The save wrote nothing and named `conflict` and the sha256 of the bytes left on disk (2 assertions)
+The save wrote nothing and named `conflict` and the sha256 of the bytes left on disk, with their
+text unless the new code would stop the file compiling (2 assertions)
 */
 async function expectConflict(
   result: SaveResult,
@@ -158,7 +164,13 @@ async function expectConflict(
 ): Promise<void> {
   counted.cases += 1
 
-  expect(result).toMatchObject({ success: false, path: target, conflict, diskSha256: sha(before) })
+  expect({ diskText: undefined, ...result }).toMatchObject({
+    success: false,
+    path: target,
+    conflict,
+    diskSha256: sha(before),
+    diskText: conflict === 'would-break' ? undefined : before
+  })
   await expect(readFile(target, 'utf8')).resolves.toBe(before)
 }
 
@@ -272,6 +284,75 @@ describe('the save guard: base and target', () => {
 
     const target = await chosenFile(await freshProject())
     await expectWritten(await savePluginToPath(target, 'B'), target, 'B')
+  })
+})
+
+const diskTextOf = (result: SaveResult): string | undefined =>
+  'diskText' in result ? result.diskText : undefined
+
+describe('the save guard: the text of the file it refused to replace', () => {
+  afterEach(removeMade)
+
+  afterAll(countCases())
+
+  it('keeps the byte order mark of the text', async () => {
+    expect.assertions(4)
+
+    const root = await freshProject()
+    const target = await projectFile(root, `${BOM}${COMPILES}`)
+    const changed = guard({ path: target, sha256: sha('other') })
+    await expectConflict(
+      await savePluginFile(root, 'Foo.js', 'B', changed),
+      'changed-on-disk',
+      target,
+      `${BOM}${COMPILES}`
+    )
+    await expectConflict(
+      await savePluginFile(root, 'Foo.js', 'B', guard(null)),
+      'exists-unrelated',
+      target,
+      `${BOM}${COMPILES}`
+    )
+  })
+
+  it('leaves out the text of a file one byte over the size limit', async () => {
+    expect.assertions(2)
+
+    const root = await freshProject()
+    const target = await projectFile(root, 'a'.repeat(DISK_TEXT_MAX_BYTES))
+    const atLimit = await savePluginFile(root, 'Foo.js', 'B', guard(null))
+
+    expect(diskTextOf(atLimit)).toHaveLength(DISK_TEXT_MAX_BYTES)
+
+    await writeFile(target, 'a'.repeat(DISK_TEXT_MAX_BYTES + 1))
+    const overLimit = conflictOf(await savePluginFile(root, 'Foo.js', 'B', guard(null)))
+
+    expect([overLimit.conflict, 'diskText' in overLimit]).toStrictEqual(['exists-unrelated', false])
+  })
+
+  it('leaves out the text of a file that is not UTF-8', async () => {
+    expect.assertions(2)
+
+    const root = await freshProject()
+    const target = await projectFile(root, 'A')
+    const bytes = Buffer.from([0x2f, 0x2f, 0x20, 0x83, 0x65])
+    await writeFile(target, bytes)
+    const result = conflictOf(await savePluginFile(root, 'Foo.js', 'B', guard(null)))
+
+    expect([result.conflict, 'diskText' in result]).toStrictEqual(['exists-unrelated', false])
+    await expect(readFile(target)).resolves.toStrictEqual(bytes)
+  })
+
+  it('leaves the text out of a save that wrote the file', async () => {
+    expect.assertions(3)
+
+    const root = await freshProject()
+    const target = await projectFile(root, 'A')
+    const base = { path: target, sha256: sha('A') }
+    const result = await savePluginFile(root, 'Foo.js', 'B', guard(base))
+    await expectWritten(result, target, 'B')
+
+    expect(result).not.toHaveProperty('diskText')
   })
 })
 

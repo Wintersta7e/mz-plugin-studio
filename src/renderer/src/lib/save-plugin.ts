@@ -5,7 +5,13 @@ import { NOTICE_MS, useToastStore } from '../stores/toast-store'
 import type { PluginDefinition } from '../types/plugin'
 import type { SaveConflict, SaveGuard, SaveResult } from '../../../shared/ipc-types'
 import { fileNameMismatch, fileNameOf, isImported, saveFileName } from './plugin-output'
-import { didReloadFromProject, isSameFile, prepareSave, type SaveRefusal } from './raw-mode'
+import {
+  didReloadFromProject,
+  isSameFile,
+  prepareSave,
+  type SaveRefusal,
+  showDiff
+} from './raw-mode'
 import { userMessage } from './utilities'
 
 /**
@@ -17,7 +23,7 @@ type Written = Extract<SaveResult, { success: true }>
 type Refused = Extract<SaveResult, { success: false }>
 
 // A refused save of a tab that cannot tell whether the file changed since it was read or saved
-type NotSavedKind = SaveRefusal | SaveConflict | 'unconfirmed' | 'cancelled'
+type NotSavedKind = SaveRefusal | SaveConflict | 'unconfirmed' | 'cancelled' | 'comparing'
 
 // Save All's reason for each kind of tab it did not save, shared by every tab of that kind
 const NOT_SAVED: Record<NotSavedKind, string> = {
@@ -31,7 +37,8 @@ const NOT_SAVED: Record<NotSavedKind, string> = {
   'changed-on-disk': 'changed on disk',
   'would-break': 'would stop the file compiling',
   unconfirmed: 'cannot confirm the file is unchanged (save it with Ctrl+S to confirm)',
-  cancelled: 'the save was cancelled'
+  cancelled: 'the save was cancelled',
+  comparing: 'you chose Show Diff'
 }
 
 // Paths the save dialog returned this session: main lets the app write them again until it quits
@@ -132,37 +139,66 @@ async function confirmFileName(
   return 'cancel'
 }
 
+const RELOAD = 'Reload from project'
+const SHOW_DIFF = 'Show Diff'
+
+/**
+Asks what to do about `result`, the answer to a save with `guard` that wrote nothing, and
+reloads the tab or opens the diff when the user chooses that.
+*/
+async function askConflict(
+  plugin: PluginDefinition,
+  guard: SaveGuard,
+  result: Refused
+): Promise<'overwrite' | 'cancelled' | 'comparing'> {
+  const isOfferReload =
+    result.conflict === 'changed-on-disk' &&
+    isImported(plugin) &&
+    useProjectStore.getState().project !== null
+  const diskText = result.conflict === 'would-break' ? undefined : result.diskText
+  const buttons = [
+    'Cancel',
+    'Overwrite',
+    ...(isOfferReload ? [RELOAD] : []),
+    ...(diskText === undefined ? [] : [SHOW_DIFF])
+  ]
+  const answer = await globalThis.api.dialog.message({
+    type: 'warning',
+    title: 'Overwrite file?',
+    message: conflictMessage(plugin, guard, result),
+    buttons
+  })
+  if (answer === 1) return 'overwrite'
+  if (buttons[answer] === RELOAD) {
+    await didReloadFromProject(plugin.id)
+    return 'cancelled'
+  }
+  if (diskText !== undefined && buttons[answer] === SHOW_DIFF) {
+    showDiff(plugin.id, {
+      text: diskText,
+      label: `Compared with ${fileNameOf(result.path)} on disk, as it was when the save stopped.`
+    })
+    return 'comparing'
+  }
+  log.warn('[save] refused', nameOf(plugin), result.conflict)
+  return 'cancelled'
+}
+
 /**
 Writes through `write`, asking before replacing a file the check refuses. Overwrite retries
 against the bytes the prompt was about, so a file changed again meanwhile is asked about
-again. Null when nothing was written.
+again. Nothing was written when it answers 'cancelled', or 'comparing' after Show Diff.
 */
 async function writeAsking(
   plugin: PluginDefinition,
   write: (guard: SaveGuard) => Promise<SaveResult>
-): Promise<Written | null> {
+): Promise<Written | 'cancelled' | 'comparing'> {
   let guard = guardFor(plugin.id)
   for (;;) {
     const result = await write(guard)
     if (result.success) return result
-    const isOfferReload =
-      result.conflict === 'changed-on-disk' &&
-      isImported(plugin) &&
-      useProjectStore.getState().project !== null
-    const answer = await globalThis.api.dialog.message({
-      type: 'warning',
-      title: 'Overwrite file?',
-      message: conflictMessage(plugin, guard, result),
-      buttons: ['Cancel', 'Overwrite', ...(isOfferReload ? ['Reload from project'] : [])]
-    })
-    if (isOfferReload && answer === 2) {
-      await didReloadFromProject(plugin.id)
-      return null
-    }
-    if (answer !== 1) {
-      log.warn('[save] refused', nameOf(plugin), result.conflict)
-      return null
-    }
+    const answer = await askConflict(plugin, guard, result)
+    if (answer !== 'overwrite') return answer
     guard =
       result.conflict === 'would-break'
         ? { ...guard, overwriteBroken: true }
@@ -253,11 +289,12 @@ function reportSave(
   log.info(`[save] Saved ${result.path}`)
 }
 
-// What one save of a tab did: wrote it, was refused before writing, or was cancelled in a prompt
+// What one save of a tab did: wrote it, was refused before writing, or was ended in a prompt, by
+// Cancel or by Show Diff
 type TabSave =
   | { status: 'saved'; plugin: PluginDefinition; result: Written; code: string }
   | { status: 'refused'; refusal: SaveRefusal; reason: string }
-  | { status: 'cancelled' }
+  | { status: 'cancelled' | 'comparing' }
 
 /**
 One save of an open plugin's `.js`, asking every question it needs. Ctrl+S writes into the open
@@ -278,7 +315,7 @@ async function saveAsking(pluginId: string, mode: SaveMode): Promise<TabSave> {
     write = async (guard) => globalThis.api.plugin.saveToPath(chosen, code, guard)
   }
   const result = await writeAsking(plugin, write)
-  return result === null ? { status: 'cancelled' } : { status: 'saved', plugin, result, code }
+  return typeof result === 'string' ? { status: result } : { status: 'saved', plugin, result, code }
 }
 
 /**
@@ -293,7 +330,7 @@ export async function savePlugin(pluginId: string, mode: SaveMode): Promise<void
       addToast({ type: 'error', message: saved.reason, duration: NOTICE_MS })
       return
     }
-    if (saved.status === 'cancelled') return
+    if (saved.status !== 'saved') return
     reportSave(saved.plugin, mode, useProjectStore.getState().project, saved)
   } catch (error: unknown) {
     log.error('[save]', error)
@@ -310,6 +347,8 @@ interface SaveAllOutcome {
   records: SaveRecord[]
   notSaved: Map<NotSavedKind, string[]>
   failed: string[]
+  // Tabs left untried because the user chose Show Diff for the one before them
+  notReached: string[]
 }
 
 function skip(
@@ -335,14 +374,14 @@ async function saveTab(
     skip(outcome, tab, prepared.refusal, tab.meta.name)
     return
   }
-  if (prepared.status === 'cancelled') return
+  if (prepared.status !== 'ready') return
   const { plugin, code } = prepared
   const guard = guardFor(plugin.id)
   const result = await globalThis.api.plugin.save(projectPath, saveFileName(plugin), code, guard)
   if (result.success) {
     outcome.records.push(recordOf(plugin, result, code))
   } else {
-    const line = result.syntaxError?.line
+    const line = result.conflict === 'would-break' ? result.syntaxError?.line : undefined
     skip(
       outcome,
       plugin,
@@ -360,7 +399,7 @@ async function saveTabAsking(tab: PluginDefinition, outcome: SaveAllOutcome): Pr
   if (saved.status === 'saved') {
     outcome.records.push(recordOf(saved.plugin, saved.result, saved.code))
   } else {
-    skip(outcome, tab, saved.status === 'refused' ? saved.refusal : 'cancelled', tab.meta.name)
+    skip(outcome, tab, saved.status === 'refused' ? saved.refusal : saved.status, tab.meta.name)
   }
 }
 
@@ -398,7 +437,7 @@ Save All's one toast: how many tabs it saved, by name when `isNamingSaved`, each
 did not save, and the tabs that keep a closing window open.
 */
 function reportSaveAll({ outcome, unnamed, isNamingSaved, keepingOpen }: SaveAllReport): void {
-  const { records, notSaved, failed } = outcome
+  const { records, notSaved, failed, notReached } = outcome
   const addToast = useToastStore.getState().addToast
   const saved = records.length
   const names =
@@ -409,6 +448,8 @@ function reportSaveAll({ outcome, unnamed, isNamingSaved, keepingOpen }: SaveAll
   if (unnamed > 0)
     reasons.push(` Not saved, no plugin name: ${String(unnamed)} tab${unnamed > 1 ? 's' : ''}.`)
   if (failed.length > 0) reasons.push(` Failed: ${failed.join(', ')}.`)
+  if (notReached.length > 0)
+    reasons.push(` Save All stopped to show the diff and did not try: ${notReached.join(', ')}.`)
   if (keepingOpen.length > 0) reasons.push(keptOpen(keepingOpen))
   if (reasons.length > 0) {
     const failures = failed.length > 0 ? `, failed ${String(failed.length)}` : ''
@@ -429,8 +470,8 @@ function reportSaveAll({ outcome, unnamed, isNamingSaved, keepingOpen }: SaveAll
 Saves every unsaved tab and reports them in one toast. Tabs are saved one at a time, so two tabs
 saving to one file meet the file check in turn. Into the open project, a tab whose save would
 need a prompt is not saved and is named in the report with the others of its kind; with no
-project, each tab is saved as Ctrl+S saves it, every prompt shown, and Cancel skips the tab. When
-the window `isClosing`, the report also names the tabs that keep it open.
+project, each tab is saved as Ctrl+S saves it, every prompt shown; Cancel skips the tab and Show
+Diff ends the run. When the window `isClosing`, the report also names the tabs that keep it open.
 */
 export async function saveAllPlugins({
   isClosing = false
@@ -438,13 +479,23 @@ export async function saveAllPlugins({
   const project = useProjectStore.getState().project
   const dirty = unsavedTabs()
   const dirtyPlugins = dirty.filter((p) => p.meta.name)
-  const outcome: SaveAllOutcome = { records: [], notSaved: new Map(), failed: [] }
-  for (const tab of dirtyPlugins) {
+  const outcome: SaveAllOutcome = {
+    records: [],
+    notSaved: new Map(),
+    failed: [],
+    notReached: []
+  }
+  for (const [index, tab] of dirtyPlugins.entries()) {
     try {
       await (project === null ? saveTabAsking(tab, outcome) : saveTab(tab, project.path, outcome))
     } catch (error: unknown) {
       log.error('[save-all]', tab.meta.name, error)
       outcome.failed.push(`${tab.meta.name} (${userMessage(error)})`)
+    }
+    // The diff the user asked for stays in view: another tab's question would come over it
+    if (outcome.notSaved.has('comparing')) {
+      outcome.notReached = dirtyPlugins.slice(index + 1).map((rest) => rest.meta.name)
+      break
     }
   }
   if (outcome.records.length > 0) usePluginStore.getState().recordSaves(outcome.records)

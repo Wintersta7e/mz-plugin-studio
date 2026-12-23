@@ -5,16 +5,15 @@ import log from 'electron-log/main'
 import { PluginParser } from '../services/plugin-parser'
 import { compileCheck } from '../services/syntax-check'
 import type { PluginDefinition } from '../../shared/types/plugin'
-import type {
-  LoadedPlugin,
-  PluginHeaderScan,
-  RawPluginFile,
-  SaveConflict,
-  SaveGuard,
-  SaveResult,
-  ScannedPluginHeader,
-  SkippedPluginFile,
-  SyntaxProblem
+import {
+  DISK_TEXT_MAX_BYTES,
+  type LoadedPlugin,
+  type PluginHeaderScan,
+  type RawPluginFile,
+  type SaveGuard,
+  type SaveResult,
+  type ScannedPluginHeader,
+  type SkippedPluginFile
 } from '../../shared/ipc-types'
 import { extractOverrides } from '../../shared/override-extractor'
 import {
@@ -60,11 +59,33 @@ async function readExisting(target: string): Promise<Buffer | null> {
   }
 }
 
+// Keeps a byte order mark in the text, so a save writes it back
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+/**
+The text of a file's bytes, a byte order mark included; null when they are not UTF-8
+*/
+function utf8TextOf(bytes: Uint8Array): string | null {
+  try {
+    return utf8.decode(bytes)
+  } catch {
+    return null
+  }
+}
+
+/**
+The text a refused save carries for the page to compare with, if the file is one it can show
+*/
+function diskTextOf(disk: Buffer): { diskText?: string } {
+  const text = disk.byteLength > DISK_TEXT_MAX_BYTES ? null : utf8TextOf(disk)
+  return text === null ? {} : { diskText: text }
+}
+
 /**
 Writes `content` to `target` unless `guard` finds a reason to ask first; then nothing is
-written and the result names the conflict and the sha256 of the bytes on disk. Without a
-guard the file is written unchecked. Another program writing between the read and the write
-is not detected.
+written and the result names the conflict and the sha256 of the bytes on disk, with their text
+when the file is not the one the tab knows. Without a guard the file is written unchecked.
+Another program writing between the read and the write is not detected.
 */
 async function writeGuarded(
   target: string,
@@ -77,19 +98,13 @@ async function writeGuarded(
   const problem = guard === undefined ? null : compileCheck(content, filename)
   if (disk !== null && guard !== undefined) {
     const diskSha256 = sha256Hex(disk)
-    const refuse = (conflict: SaveConflict, syntaxError?: SyntaxProblem): SaveResult => ({
-      success: false,
-      path: target,
-      conflict,
-      diskSha256,
-      ...(syntaxError !== undefined && { syntaxError })
-    })
+    const refused = { success: false, path: target, diskSha256 } as const
     const base = guard.base
     if (base !== null && isSamePath(base.path, target) && base.sha256 !== diskSha256) {
-      return refuse('changed-on-disk')
+      return { ...refused, conflict: 'changed-on-disk', ...diskTextOf(disk) }
     }
     if (kind === 'project' && (base === null || !isSamePath(base.path, target))) {
-      return refuse('exists-unrelated')
+      return { ...refused, conflict: 'exists-unrelated', ...diskTextOf(disk) }
     }
     if (
       problem !== null &&
@@ -97,7 +112,7 @@ async function writeGuarded(
       // Only whether the file on disk compiles matters here, so a lossy decode is enough
       compileCheck(disk.toString('utf8'), filename) === null
     ) {
-      return refuse('would-break', problem)
+      return { ...refused, conflict: 'would-break', syntaxError: problem }
     }
   }
   if (disk === null) await mkdir(path.dirname(target), { recursive: true })
@@ -134,21 +149,18 @@ A file whose bytes are not UTF-8, so its text could not be saved back unchanged
 */
 class NotUtf8Error extends Error {}
 
-// Keeps a byte order mark in the text, so a save writes it back
-const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
-
 /**
 The text of a file's bytes, which must be UTF-8; a byte order mark stays in the text.
 Throws `NotUtf8Error` naming the file for any other bytes.
 */
 function decodeUtf8Strict(bytes: Uint8Array, filePath: string): string {
-  try {
-    return utf8.decode(bytes)
-  } catch {
+  const text = utf8TextOf(bytes)
+  if (text === null) {
     throw new NotUtf8Error(
       `${path.basename(filePath)} is not UTF-8. The app reads only UTF-8 files, so it can save a plugin's text back unchanged; convert it to UTF-8 and try again`
     )
   }
+  return text
 }
 
 /**

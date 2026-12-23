@@ -2,7 +2,7 @@
 // (Ctrl+Shift+S) every unsaved tab. Behind `window.api` sit the main-process save and load
 // functions, writing to a fresh temporary project, so every conflict is the file check's own.
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -28,7 +28,8 @@ import {
   useHistoryStore,
   usePluginStore,
   useProjectStore,
-  useToastStore
+  useToastStore,
+  useUIStore
 } from '../../src/renderer/src/stores'
 import { flushPersistedState } from '../../src/renderer/src/stores/persist'
 import { TAB_KEY_PREFIX } from '../../src/renderer/src/stores/plugin-storage'
@@ -50,7 +51,7 @@ import { readBytes, readText } from './support/disk'
 import { unstubGlobals } from './support/load-persisted'
 import { LOAD_PREVIEW_TIMEOUT_MS, loadPreview } from './support/load-preview'
 import { createMainApi, viaIpc } from './support/main-api'
-import { validationCountsStill } from './support/preview'
+import { diffShown, validationCountsStill } from './support/preview'
 import { resetStores } from './support/reset-stores'
 
 type Api = Window['api']
@@ -430,7 +431,7 @@ describe('app save: ctrl+S into a project', APP_TIMEOUT, () => {
 
     expect(options).toMatchObject({
       message: `"${fileIn('NewPlugin.js')}" is not the file this tab last opened or saved. Overwrite it?`,
-      buttons: ['Cancel', 'Overwrite']
+      buttons: ['Cancel', 'Overwrite', 'Show Diff']
     })
     await expect(readText(fileIn('NewPlugin.js'))).resolves.toBe(written)
     expect({ isDirty: isDirty(second), base: baseOf(second) }).toStrictEqual({
@@ -1120,7 +1121,7 @@ describe('app save: a file changed on disk', APP_TIMEOUT, () => {
 
       expect(options).toMatchObject({
         message: `"${file}" has changed on disk since this tab last read or saved it. Overwrite it?`,
-        buttons: ['Cancel', 'Overwrite', 'Reload from project']
+        buttons: ['Cancel', 'Overwrite', 'Reload from project', 'Show Diff']
       })
     }
 
@@ -1215,6 +1216,197 @@ describe('app save: overwrite', APP_TIMEOUT, () => {
     expect(
       screen.getByText(new RegExp(String.raw`does not compile \(line ${brokenLine}\)`))
     ).toBeInTheDocument()
+  })
+})
+
+// What the open diff compares: its two texts and the line above them
+const shownDiff = async () => {
+  const left = await diffShown()
+  const right = screen.getByTestId('monaco-diff-modified')
+  return {
+    left: left instanceof HTMLTextAreaElement ? left.value : undefined,
+    right: right instanceof HTMLTextAreaElement ? right.value : undefined,
+    label: screen.queryByText(/^Compared with /)?.textContent
+  }
+}
+
+const onDiskLabel = (file: string): string =>
+  `Compared with ${file} on disk, as it was when the save stopped.`
+
+// A file in the test's folder, outside any project
+const inRoot = (name: string): string => path.join(temporary.root, name)
+
+// Everything the app has saved for its next start, as one text
+function savedForNextStart(): string {
+  flushPersistedState()
+  return Array.from({ length: localStorage.length }, (_, index) =>
+    localStorage.getItem(localStorage.key(index) ?? '')
+  ).join('\n')
+}
+
+describe('app save: show diff from the overwrite prompt', APP_TIMEOUT, () => {
+  const conflicts = conflictChecks(['exists-unrelated', 'changed-on-disk'])
+
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  afterAll(conflicts.afterAll)
+
+  it('show Diff writes nothing, compares with the file on disk, and the next save asks again', async () => {
+    expect.hasAssertions()
+
+    const project = await copyProject()
+    const file = fileIn(FILE, project)
+    const changed = `${await readText(file)}\n// changed elsewhere\n`
+    vi.stubGlobal('api', createMainApi({ answers: [3] }))
+    await openProject(project)
+    const id = await openFromProject(project, FILE)
+    act(() => {
+      useUIStore.getState().setMainView('analysis')
+      useUIStore.getState().setPreviewCollapsed(true)
+    })
+    render(<App />)
+    await writeFile(file, changed)
+    editMeta({ description: 'Edited' })
+    pressSave()
+    const diff = await shownDiff()
+    await settle()
+
+    expect(diff).toMatchObject({ left: changed, label: onDiskLabel(FILE) })
+    expect(diff.right).toContain('Edited')
+    expect({
+      isDirty: isDirty(id),
+      toasts: toasts(),
+      view: useUIStore.getState().mainView,
+      isSavedForNextStart: savedForNextStart().includes('changed elsewhere')
+    }).toStrictEqual({ isDirty: true, toasts: [], view: 'editor', isSavedForNextStart: false })
+
+    pressSave()
+    await messagesShown(2)
+    await settle()
+
+    // The second save meets the same conflict: same question, same check, nothing written
+    expect([
+      conflicts.dialog(0, 'changed-on-disk'),
+      guards().at(0),
+      await readText(file)
+    ]).toStrictEqual([conflicts.dialog(1, 'changed-on-disk'), guards().at(1), changed])
+  })
+
+  it('show Diff of a plugin with no file of its own can be closed again', async () => {
+    expect.hasAssertions()
+
+    await mkdir(path.join(temporary.root, 'js', 'plugins'), { recursive: true })
+    await writeFile(fileIn('Alpha.js'), '')
+    vi.stubGlobal('api', createMainApi({ answers: [2] }))
+    await openProject()
+    openTab('Alpha')
+    render(<App />)
+    pressSave()
+
+    await expect(shownDiff()).resolves.toMatchObject({ left: '', label: onDiskLabel('Alpha.js') })
+
+    conflicts.dialog(0, 'exists-unrelated')
+    fireEvent.click(screen.getByRole('button', { name: 'Diff' }))
+
+    expect(screen.queryByTestId('monaco-diff-original')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Diff' })).toBeDisabled()
+  })
+
+  it('a file whose text cannot be shown offers no Show Diff', async () => {
+    expect.hasAssertions()
+
+    await mkdir(path.join(temporary.root, 'js', 'plugins'), { recursive: true })
+    await writeFile(fileIn('Alpha.js'), Buffer.from([0x2f, 0x2f, 0x20, 0x83, 0x65]))
+    vi.stubGlobal('api', createMainApi())
+    await openProject()
+    openTab('Alpha')
+    render(<App />)
+    pressSave()
+    await messagesShown(1)
+    await settle()
+
+    expect(conflicts.dialog(0, 'exists-unrelated').buttons).toStrictEqual(['Cancel', 'Overwrite'])
+  })
+})
+
+describe('app save: show diff in save all without a project', APP_TIMEOUT, () => {
+  const conflicts = conflictChecks(['changed-on-disk'])
+
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  afterAll(conflicts.afterAll)
+
+  it('show Diff ends Save All, shows the tab it asked about and names the tabs not reached', async () => {
+    expect.hasAssertions()
+
+    // Beta is saved first by itself; Save All then asks where Alpha goes
+    const chosen = [inRoot('Beta.js'), inRoot('Alpha.js')]
+    vi.stubGlobal('api', createMainApi({ chosen: () => chosen.shift() ?? null, answers: [2] }))
+    const alpha = openTab('Alpha')
+    const beta = openTab('Beta')
+    render(<App />)
+    pressSave()
+    await toastsShow(['success: Plugin saved'])
+    editMeta({ description: 'Edited after the first save' })
+    await writeFile(inRoot('Beta.js'), '// changed elsewhere\n')
+    const gamma = openTab('Gamma')
+    const delta = openTab('Delta')
+    act(() => {
+      useToastStore.getState().dismissAll()
+    })
+    pressSaveAll()
+    await toastsShow([
+      'warning: Saved 1 (Alpha). Not saved, you chose Show Diff: Beta. Save All stopped to show the diff and did not try: Gamma, Delta.'
+    ])
+
+    await expect(shownDiff()).resolves.toMatchObject({
+      left: '// changed elsewhere\n',
+      label: onDiskLabel('Beta.js')
+    })
+    conflicts.dialog(0, 'changed-on-disk')
+    expect({
+      shown: plugin().id,
+      dirty: [alpha, beta, gamma, delta].map((id) => isDirty(id)),
+      saveDialogs: vi.mocked(globalThis.api.dialog.saveFile).mock.calls.length
+    }).toStrictEqual({ shown: beta, dirty: [false, true, true, true], saveDialogs: 2 })
+    await expect(readText(inRoot('Beta.js'))).resolves.toBe('// changed elsewhere\n')
+  })
+
+  it('show Diff in the question about raw mode ends Save All too and shows its tab', async () => {
+    expect.hasAssertions()
+
+    const project = await copyProject()
+    const readByPath = vi
+      .fn<Api['plugin']['readByPath']>()
+      .mockImplementation(async (file) => readFile(file, 'utf8'))
+    const overrides = { plugin: { readByPath } }
+    vi.stubGlobal('api', createMainApi({ answers: [1], overrides }))
+    const imported = await openFromProject(project, FILE)
+    editMeta({ description: 'Edited' })
+    act(() => {
+      useUIStore.getState().setRawModeForPlugin(imported, false)
+    })
+    openTab('Beta')
+    render(<App />)
+    pressSaveAll()
+    await toastsShow([
+      'warning: Saved 0. Not saved, you chose Show Diff: Fixture_HandWritten. Save All stopped to show the diff and did not try: Beta.'
+    ])
+
+    const diff = await shownDiff()
+    const saved = await readText(fileIn(FILE, project))
+
+    expect(diff).toMatchObject({ left: saved })
+    expect(plugin().id).toBe(imported)
+    expect(globalThis.api.dialog.saveFile).not.toHaveBeenCalled()
   })
 })
 

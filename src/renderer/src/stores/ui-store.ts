@@ -10,6 +10,14 @@ import {
   type MigrationStep
 } from './persist'
 
+/**
+What a requested diff compares the plugin's code with, and the line above it that says so
+*/
+export interface DiffLeft {
+  readonly text: string
+  readonly label: string
+}
+
 interface UIState {
   sidebarWidth: number
   previewWidth: number
@@ -23,6 +31,8 @@ interface UIState {
   structuralSaveConfirmedByPluginId: Record<string, true>
   // A plugin whose diff the preview opens next (not persisted)
   diffRequestPluginId: string | null
+  // What that diff compares with; null for the plugin's saved file (not persisted)
+  diffRequestLeft: DiffLeft | null
   previewCollapsed: boolean
   lastTemplateCategory: string
 
@@ -39,7 +49,7 @@ interface UIState {
   setRawModeForPlugin: (pluginId: string, isEnabled: boolean) => void
   clearRawModeForPlugin: (pluginId: string) => void
   confirmStructuralSave: (pluginId: string) => void
-  requestDiff: (pluginId: string) => void
+  requestDiff: (pluginId: string, left?: DiffLeft) => void
   clearDiffRequest: () => void
 }
 
@@ -120,6 +130,7 @@ export const useUIStore = create<UIState>()(
       rawModeByPluginId: {},
       structuralSaveConfirmedByPluginId: {},
       diffRequestPluginId: null,
+      diffRequestLeft: null,
       previewCollapsed: false,
       lastTemplateCategory: 'method-alias',
 
@@ -175,8 +186,13 @@ export const useUIStore = create<UIState>()(
           }
         })),
       // The preview shows the diff, so it opens when collapsed
-      requestDiff: (pluginId) => set({ diffRequestPluginId: pluginId, previewCollapsed: false }),
-      clearDiffRequest: () => set({ diffRequestPluginId: null })
+      requestDiff: (pluginId, left) =>
+        set({
+          diffRequestPluginId: pluginId,
+          diffRequestLeft: left ?? null,
+          previewCollapsed: false
+        }),
+      clearDiffRequest: () => set({ diffRequestPluginId: null, diffRequestLeft: null })
     }),
     UI_PERSIST
   )

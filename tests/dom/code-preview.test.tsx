@@ -273,7 +273,7 @@ describe('code preview export with no project: overwrites and refusals', () => {
           type: 'warning',
           title: 'Overwrite file?',
           message: `"${target}" has changed on disk since this tab last read or saved it. Overwrite it?`,
-          buttons: ['Cancel', 'Overwrite']
+          buttons: ['Cancel', 'Overwrite', 'Show Diff']
         }
       ]
     ])

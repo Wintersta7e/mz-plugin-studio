@@ -65,6 +65,23 @@ describe('uiStore raw mode state', () => {
     expect(storedText('mz-plugin-studio-ui')).not.toContain('diffRequest')
   })
 
+  it('holds the text a requested diff compares with, in memory only, until the request is cleared', () => {
+    const left = { text: '// text of the file on disk', label: 'Compared with Foo.js' }
+    ui().requestDiff('plugin-a', left)
+
+    expect(ui().diffRequestLeft).toStrictEqual(left)
+    expect(storedText('mz-plugin-studio-ui')).not.toContain('text of the file on disk')
+
+    ui().requestDiff('plugin-b')
+
+    expect(ui().diffRequestLeft).toBeNull()
+
+    ui().requestDiff('plugin-a', left)
+    ui().clearDiffRequest()
+
+    expect(ui().diffRequestLeft).toBeNull()
+  })
+
   it('clamps preview width and persists only the intended ui fields', () => {
     useUIStore.getState().setSidebarWidth(360)
     useUIStore.getState().setPreviewWidth(120)

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { expect } from 'vitest'
 
 /**
@@ -22,6 +22,22 @@ export async function validationCountsStill(): Promise<void> {
     () => {
       for (const count of screen.queryAllByText(/^\d+ (?:error|warning)s?$/))
         expect(count).not.toHaveClass('animate-badge-bounce')
+    },
+    { timeout: 10_000 }
+  )
+}
+
+/**
+Waits until the plugin view that stays shows a diff, and returns the diff's left side. After a
+switch of tabs the view of the tab before fades out first, already showing the next tab's data:
+a diff in there is gone a moment later.
+*/
+export async function diffShown(): Promise<HTMLElement> {
+  return waitFor(
+    () => {
+      const view = screen.getByTestId('plugin-view')
+      if (view.hasAttribute('inert')) throw new Error('the plugin view is fading out')
+      return within(view).getByTestId('monaco-diff-original')
     },
     { timeout: 10_000 }
   )

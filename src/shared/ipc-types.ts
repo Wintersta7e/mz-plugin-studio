@@ -122,12 +122,29 @@ export interface SyntaxProblem {
   line: number | null
 }
 
+/**
+The largest file, in bytes, whose text a refused save carries: far above any plugin seen, and
+small enough that the refusal still reaches the page within a frame
+*/
+export const DISK_TEXT_MAX_BYTES = 2_097_152
+
+/**
+What a save did. A refusal to replace a file the tab does not know carries the file's text in
+`diskText`, unless the file is larger than `DISK_TEXT_MAX_BYTES` or not UTF-8
+*/
 export type SaveResult =
   | { success: true; path: string; sha256: string; syntaxWarning?: SyntaxProblem }
   | {
       success: false
       path: string
-      conflict: SaveConflict
+      conflict: Exclude<SaveConflict, 'would-break'>
+      diskSha256: string
+      diskText?: string
+    }
+  | {
+      success: false
+      path: string
+      conflict: 'would-break'
       diskSha256: string
       syntaxError?: SyntaxProblem
     }

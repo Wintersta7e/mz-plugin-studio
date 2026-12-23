@@ -1,6 +1,6 @@
 // The editor setup runs before the wrapper below can mount an editor
 import '../../lib/monaco-setup'
-import { useMemo, useCallback, useState, useRef, useEffect, useDeferredValue } from 'react'
+import { use, useMemo, useCallback, useState, useRef, useEffect, useDeferredValue } from 'react'
 import { Editor } from '@monaco-editor/react'
 import type { editor } from 'monaco-editor'
 import { editorTheme } from '../../lib/editor-theme'
@@ -27,6 +27,7 @@ import {
 } from '../../lib/plugin-output'
 import { didReloadFromProject } from '../../lib/raw-mode'
 import { knownPathOf, savePlugin } from '../../lib/save-plugin'
+import { ViewPresenceContext } from '../../lib/view-presence'
 import { NOTICE_MS } from '../../stores/toast-store'
 import { DiffView } from './DiffView'
 import { ExportMenu } from './ExportMenu'
@@ -94,8 +95,9 @@ function useQuietPlugin(plugin: PluginDefinition): PluginDefinition {
 interface OpenedDiff {
   pluginId: string
   original: string | null
-  // What the code is compared with when that is not the saved file: the kept copy or a chosen
-  // file. A narrow preview shows both texts in one panel, so the label names no side.
+  // What the code is compared with when that is not the saved file as it is now: the kept copy, a
+  // chosen file or the text a save met on disk. A narrow preview shows both texts in one panel, so
+  // the label names no side.
   label: string | null
   // The saved file is out of reach and no copy was kept: the diff area only offers Choose file
   isFileNeeded: boolean
@@ -214,19 +216,39 @@ function useCopyCode(): { isCopied: boolean; copy: () => Promise<void> } {
   return { isCopied, copy }
 }
 
+type ShowDiffWith = (pluginId: string, original: string | null, label: string | null) => void
+
+// "Show Diff" in a question a save asks opens the diff of the plugin it asked about, against the
+// text the question was about when it brings one. A preview that is fading out for another tab's
+// leaves the request to the one that follows it
+function useDiffRequest(
+  pluginId: string,
+  openDiff: () => Promise<void>,
+  showDiffWith: ShowDiffWith
+): void {
+  const isDiffRequested = useUIStore((s) => s.diffRequestPluginId === pluginId)
+  const isStaying = use(ViewPresenceContext)
+  useEffect(() => {
+    if (!isDiffRequested || !isStaying) return
+    const { diffRequestLeft: left, clearDiffRequest } = useUIStore.getState()
+    clearDiffRequest()
+    // Opened from a task, as a click opens it: the effect only takes the request
+    queueMicrotask(() => {
+      if (left === null) void openDiff()
+      else showDiffWith(pluginId, left.text, left.label)
+    })
+  }, [isDiffRequested, isStaying, openDiff, showDiffWith, pluginId])
+}
+
 // The diff of the active plugin against its saved file, or the copy kept of it
 function usePreviewDiff(plugin: PluginDefinition, savedPath: string | null) {
   const addToast = useToastStore((s) => s.addToast)
-  const isDiffRequested = useUIStore((s) => s.diffRequestPluginId === plugin.id)
   const [openedDiff, setOpenedDiff] = useState<OpenedDiff | null>(null)
   const diff = openedDiff?.pluginId === plugin.id ? openedDiff : null
 
-  const showDiffWith = useCallback(
-    (pluginId: string, original: string | null, label: string | null) => {
-      setOpenedDiff({ pluginId, original, label, isFileNeeded: original === null })
-    },
-    []
-  )
+  const showDiffWith = useCallback<ShowDiffWith>((pluginId, original, label) => {
+    setOpenedDiff({ pluginId, original, label, isFileNeeded: original === null })
+  }, [])
 
   const openDiff = useCallback(async () => {
     const pluginId = plugin.id
@@ -292,15 +314,7 @@ function usePreviewDiff(plugin: PluginDefinition, savedPath: string | null) {
     await openDiff()
   }, [isShowingDiff, openDiff])
 
-  // "Show Diff" in the save confirmation opens the diff of the plugin it asked about
-  useEffect(() => {
-    if (!isDiffRequested) return
-    useUIStore.getState().clearDiffRequest()
-    // Opened from a task, as a click opens it: the effect only takes the request
-    queueMicrotask(() => {
-      void openDiff()
-    })
-  }, [isDiffRequested, openDiff])
+  useDiffRequest(plugin.id, openDiff, showDiffWith)
 
   return { diff, toggleDiff, chooseDiffFile }
 }
@@ -596,7 +610,8 @@ function PreviewToolbar({
   const setRawModeForPlugin = useUIStore((s) => s.setRawModeForPlugin)
 
   const isImportedPlugin = isImported(plugin)
-  const hasSavedVersion = hasText(savedPath) || hasText(plugin.rawSource)
+  // An open diff can always be closed: a save can open one for a plugin with no saved version
+  const isDiffAvailable = isShowingDiff || hasText(savedPath) || hasText(plugin.rawSource)
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
@@ -615,15 +630,15 @@ function PreviewToolbar({
         </Button>
       </HintWrapper>
 
-      <HintWrapper hint={hasSavedVersion ? undefined : DIFF_UNAVAILABLE}>
+      <HintWrapper hint={isDiffAvailable ? undefined : DIFF_UNAVAILABLE}>
         <Button
           variant={isShowingDiff ? 'default' : 'outline'}
           size="sm"
           onClick={() => {
             void toggleDiff()
           }}
-          disabled={!hasSavedVersion}
-          title={hasSavedVersion ? 'Compare generated output with saved file' : DIFF_UNAVAILABLE}
+          disabled={!isDiffAvailable}
+          title={isDiffAvailable ? 'Compare generated output with saved file' : DIFF_UNAVAILABLE}
         >
           <GitCompare className="mr-1 h-4 w-4" />
           Diff

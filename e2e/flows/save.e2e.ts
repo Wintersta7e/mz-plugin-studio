@@ -169,12 +169,13 @@ test('asks before overwriting a different file and re-checks after the prompt', 
   await page.getByTestId('editor-tab-meta').click()
   await page.getByTestId('meta-name').fill('Fixture_Bom')
 
-  // Buttons are [Cancel, Overwrite]: the tab is new, so no reload is offered
+  // The tab is new, so no reload is offered
+  const buttons = ['Cancel', 'Overwrite', 'Show Diff']
   await queueDialog(app, 'showMessageBox', 'cancel')
   await save(page)
   await expect.poll(async () => boxCount(app)).toBe(1)
   const [first] = await boxes(app)
-  expect(field(first, 'buttons')).toHaveLength(2)
+  expect(field(first, 'buttons')).toEqual(buttons)
   expect(field(first, 'defaultId')).toBe(field(first, 'cancelId'))
   await settle(page)
   expect(readFileSync(target).equals(original)).toBe(true)
@@ -187,7 +188,7 @@ test('asks before overwriting a different file and re-checks after the prompt', 
   await expect.poll(async () => boxCount(app)).toBe(3)
   const [, ...again] = await boxes(app)
   for (const box of again) {
-    expect(field(box, 'buttons')).toHaveLength(2)
+    expect(field(box, 'buttons')).toEqual(buttons)
     expect(field(box, 'defaultId')).toBe(field(box, 'cancelId'))
   }
   await settle(page)
