@@ -1,6 +1,7 @@
 // The harness's own guarantees: a native dialog nobody answered fails the test, queued answers
-// are given as the test asked, and an app holding unsaved work still shuts down in time.
-import { readFileSync } from 'node:fs'
+// are given as the test asked, an app holding unsaved work still shuts down in time, and the
+// app's log outlives the folder it was written in.
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { ElectronApplication } from '@playwright/test'
 import {
@@ -92,4 +93,27 @@ test('tears down an app with unsaved work within the bound', async ({ twin }) =>
   await teardown(app)
   expect(Date.now() - started).toBeLessThan(TEARDOWN_BOUND_MS)
   expect(isRunning(pid)).toBe(false)
+})
+
+const START_LINE = /MZ Plugin Studio v\S+ starting/
+
+test('keeps the log of an app after its profile is gone', async ({ twin }) => {
+  const kept = path.join(runRoot(), 'kept-main.log')
+  await teardown(twin.app, { logPath: kept })
+  expect(existsSync(twin.userDataDir)).toBe(false)
+  expect(readFileSync(kept, 'utf8')).toMatch(START_LINE)
+})
+
+test('tears down an app that wrote no log', async ({ twin }) => {
+  const kept = path.join(runRoot(), 'unwritten-main.log')
+  await twin.app.evaluate(({ app }) => {
+    const { rmSync } = process.getBuiltinModule('node:fs')
+    // The app logs that its windows closed, which would write the file anew; without a listener
+    // it quits all the same
+    app.removeAllListeners('window-all-closed')
+    rmSync(app.getPath('logs'), { recursive: true })
+  })
+  await teardown(twin.app, { logPath: kept })
+  expect(existsSync(kept)).toBe(false)
+  expect(existsSync(twin.userDataDir)).toBe(false)
 })

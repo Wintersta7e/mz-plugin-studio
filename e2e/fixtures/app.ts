@@ -4,7 +4,7 @@
 // before deleting files.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
 import {
   _electron,
@@ -16,7 +16,8 @@ import {
   type ElectronApplication,
   type JSHandle,
   type Locator,
-  type Page
+  type Page,
+  type TestInfo
 } from '@playwright/test'
 import type {
   BaseWindow,
@@ -160,6 +161,7 @@ export const TWIN_ARGS = [
 const DIALOG_STATE = 'e2eDialogs' satisfies keyof typeof globalThis
 
 interface Launch {
+  userDataDir: string
   // Removed at teardown, after the process tree is gone
   directories: string[]
   done: boolean
@@ -288,7 +290,12 @@ export async function launchTwin(
     for (const directory of directories) rmSync(directory, { recursive: true, force: true })
     throw error
   }
-  launches.set(app, { directories, done: false, child: app.process() })
+  launches.set(app, {
+    userDataDir: userDataDirectory,
+    directories,
+    done: false,
+    child: app.process()
+  })
 
   const pageErrors: string[] = []
   const failedRequests: string[] = []
@@ -745,13 +752,25 @@ export async function tabNames(page: Page): Promise<Element['ariaLabel'][]> {
 }
 
 /**
+Copies the log the app wrote in its profile to `logPath`
+*/
+function copyLog(userDataDirectory: string, logPath: string): void {
+  try {
+    copyFileSync(path.join(userDataDirectory, 'logs', 'main.log'), logPath)
+  } catch {
+    // No log was written, or it cannot be read: a teardown goes on without it
+  }
+}
+
+/**
 Asserts the dialogs drained, lets the app close with its unload prompts answered "leave",
 bounded, then kills the tree, waits for it and only then deletes the launch's directories.
-Stopping the trace with `tracePath` keeps it there.
+Stopping the trace with `tracePath` keeps it there; `logPath` keeps the app's log there, when it
+wrote one.
 */
 export async function teardown(
   app: ElectronApplication,
-  { tracePath }: { tracePath?: string } = {}
+  { tracePath, logPath }: { tracePath?: string; logPath?: string } = {}
 ): Promise<void> {
   const launch = launches.get(app)
   if (launch === undefined || launch.done) return
@@ -794,6 +813,8 @@ export async function teardown(
     failure ??= error
   } finally {
     await killTree(launch.child)
+    // The app writes to its log until it is gone, and the log goes with the profile
+    if (logPath !== undefined) copyLog(launch.userDataDir, logPath)
     for (const directory of launch.directories) await removeDirectory(directory, teardownOptions())
     launches.delete(app)
   }
@@ -1074,6 +1095,17 @@ export async function launchRelease(
   }
 }
 
+/**
+Copies each of `logs` that was written into the test's results
+*/
+async function attachLogs(testInfo: TestInfo, logs: readonly string[]): Promise<void> {
+  for (const logPath of logs) {
+    if (existsSync(logPath)) {
+      await testInfo.attach(path.basename(logPath), { path: logPath, contentType: 'text/plain' })
+    }
+  }
+}
+
 export const test = base.extend<{ twin: LaunchedApp; release: LaunchedRelease }>({
   // Depends on the trace option so the config decides which traces are kept
   twin: async ({ trace }, provide, testInfo) => {
@@ -1084,13 +1116,16 @@ export const test = base.extend<{ twin: LaunchedApp; release: LaunchedRelease }>
     const isFailed = testInfo.status !== testInfo.expectedStatus
     const isKeep = mode === 'on' || (isFailed && mode !== 'off')
     const errors: unknown[] = []
+    const logs: string[] = []
     let n = 0
     // Also every app the test launched itself
     for (const app of launches.keys()) {
       n += 1
       const tracePath = isKeep ? testInfo.outputPath(`trace-${String(n)}.zip`) : undefined
+      const logPath = path.join(runRoot(), `main-${String(n)}.log`)
+      logs.push(logPath)
       try {
-        await teardown(app, tracePath === undefined ? {} : { tracePath })
+        await teardown(app, { logPath, ...(tracePath !== undefined && { tracePath }) })
       } catch (error) {
         errors.push(error)
       }
@@ -1102,6 +1137,9 @@ export const test = base.extend<{ twin: LaunchedApp; release: LaunchedRelease }>
         })
       }
     }
+    // A teardown that fails is a failed test too, so what to keep is known only here
+    if (isFailed || errors.length > 0) await attachLogs(testInfo, logs)
+    for (const logPath of logs) rmSync(logPath, { force: true })
     if (errors.length > 0) throw errors[0]
   },
   // Attaches with the worker's own browser library
