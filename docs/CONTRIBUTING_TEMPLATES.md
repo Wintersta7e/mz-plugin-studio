@@ -73,10 +73,13 @@ interface CodeTemplate {
   fields: readonly TemplateField[]   // User-configurable input fields
   generate: (values: Record<string, unknown>) => string  // Code generator function
   validate?: (values: Record<string, unknown>) => ValidationResult  // Optional validation
+  declaredCommand?: (values: Record<string, unknown>) => PluginCommand  // The plugin command the code registers
 }
 ```
 
-Inside `defineTemplate`, `generate` and `validate` get typed values: a `text`, `select`, `class-select`, `method-select` or `key-select` field holds a `string`, a `number` field a `number`, a `boolean` field a `boolean`. A required field is always set; any other field may also be `null` or `undefined`. Given a value of another type, or a required field left unset, the template's `generate` throws `TypeError` naming the field and its `validate` returns that error, so the code never reads a value as a type it is not.
+A template whose code calls `PluginManager.registerCommand` needs `declaredCommand`: it returns the command with its arguments, and inserting the template adds it to the plugin's Commands tab. Without it, RPG Maker MZ's event editor does not list the command. A field with the id `pluginName` starts with the plugin's own name.
+
+Inside `defineTemplate`, `generate`, `validate` and `declaredCommand` get typed values: a `text`, `select`, `class-select`, `method-select` or `key-select` field holds a `string`, a `number` field a `number`, a `boolean` field a `boolean`. A required field is always set; any other field may also be `null` or `undefined`. Given a value of another type, or a required field left unset, the template's `generate` and `declaredCommand` throw `TypeError` naming the field and its `validate` returns that error, so the code never reads a value as a type it is not.
 
 Here is a minimal template definition:
 
@@ -801,6 +804,7 @@ Before submitting a new template, verify:
 - [ ] **Registry**: If this is a new file, its list is imported in `index.ts` and passed to `createTemplateRegistry()`
 - [ ] **Generated code is valid**: The `generate` function produces syntactically correct JavaScript for all field combinations
 - [ ] **Edge cases**: The `generate` function handles empty/missing optional field values with sensible defaults
+- [ ] **Plugin command**: If the code calls `PluginManager.registerCommand`, `declaredCommand` returns that command with every argument the code reads
 - [ ] **Validation**: Required fields, identifier formats, and numeric ranges are all checked
 - [ ] **Error messages**: Validation errors are specific and tell the user what to fix
 - [ ] **Comments in output**: Generated code includes comments explaining what each section does

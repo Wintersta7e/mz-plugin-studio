@@ -427,6 +427,8 @@ You can immediately fill in the implementation. The Generated Code preview (righ
 
 When you rename a command, the skeleton in the Code tab is automatically updated to match the new name.
 
+A **Plugin Commands** template you insert in the Code tab adds its command and arguments to the **Commands** tab, so the command shows up in RPG Maker MZ's event editor. If the plugin already has a command of that name, that command stays as it is.
+
 ### Generated Code
 
 The final generated output combines your custom code with auto-generated parameter parsing:
@@ -541,7 +543,7 @@ Templates provide ready-to-use code patterns for common plugin tasks.
 2. Click **Insert Template** (the wand icon) in the code editor
 3. Browse categories, search by name, or check your **Favorites** and **Recently Used**
 4. Select a template
-5. Configure the template options
+5. Configure the template options. A **Plugin Name** option already holds the name of your plugin
 6. Preview the generated code
 7. Click **Insert Code** (or press **Ctrl+Enter**)
 

@@ -7,6 +7,12 @@ Templates for creating RPG Maker MZ plugin commands:
 - Command with input validation and error handling
 */
 
+import {
+  createEmptyCommand,
+  createEmptyParameter,
+  type PluginCommand,
+  type PluginParameter
+} from '../../../types/plugin'
 import { defineTemplate, type CodeTemplate, type Unsettable, type ValidationResult } from './types'
 import { escapeJSString } from '../escape'
 import { definedOr, expectText, valueOr } from './values'
@@ -54,6 +60,30 @@ with the same text.
 function commandNameText(values: CommandNameValues): string {
   return String(definedOr(values.commandName, '')).trim()
 }
+
+// An argument to declare: what it leaves out is an empty argument's
+type DeclaredArg = Pick<PluginParameter, 'name'> & Partial<PluginParameter>
+
+/**
+The command as the plugin's Commands list holds it, under the name the code registers.
+*/
+function commandDeclaration(values: CommandNameValues, args: DeclaredArg[] = []): PluginCommand {
+  const name = commandNameText(values)
+  return {
+    ...createEmptyCommand(),
+    name,
+    text: name,
+    args: args.map((arg) => ({ ...createEmptyParameter(), text: arg.name, ...arg }))
+  }
+}
+
+// What the types an argument can be read as are declared with, text aside. An argument read with
+// JSON.parse needs a default: it throws on empty text.
+const ARG_DECLARATIONS: ReadonlyMap<unknown, Pick<PluginParameter, 'type' | 'default'>> = new Map([
+  ['number', { type: 'number', default: 0 }],
+  ['boolean', { type: 'boolean', default: false }],
+  ['json', { type: 'string', default: '[]' }]
+])
 
 /**
 Helper to generate argument info comment
@@ -113,6 +143,29 @@ function commandNameErrors(values: CommandNameValues, identifierError: string): 
     errors.push('Plugin name is required')
   }
   return errors
+}
+
+/**
+The basic command's arguments: each with a name, trimmed as the code writes it.
+*/
+function basicCommandArgs(values: {
+  readonly arg1Name: Unsettable<string>
+  readonly arg1Type: Unsettable<string>
+  readonly arg2Name: Unsettable<string>
+  readonly arg2Type: Unsettable<string>
+}): { name: string; type: unknown; desc: string }[] {
+  return [
+    {
+      name: (values.arg1Name ?? '').trim(),
+      type: valueOr(values.arg1Type, 'string'),
+      desc: 'First argument'
+    },
+    {
+      name: (values.arg2Name ?? '').trim(),
+      type: valueOr(values.arg2Type, 'number'),
+      desc: 'Second argument'
+    }
+  ].filter(({ name }) => name !== '')
 }
 
 /**
@@ -185,29 +238,18 @@ const basicCommandTemplate = defineTemplate({
       help: 'Data type for argument 2'
     }
   ],
+  declaredCommand: (values) =>
+    commandDeclaration(
+      values,
+      basicCommandArgs(values).map(({ name, type }) => ({ name, ...ARG_DECLARATIONS.get(type) }))
+    ),
   generate: (values): string => {
     const commandName = commandNameText(values)
     const pluginName = values.pluginName
-    const arg1Name = values.arg1Name
-    const arg1Type = valueOr(values.arg1Type, 'string')
-    const arg2Name = values.arg2Name
-    const arg2Type = valueOr(values.arg2Type, 'number')
-
-    const lines: string[] = []
-
-    // Build argument list
-    const args: { name: string; type: unknown; desc: string }[] = []
-    const hasArg1Name = Boolean(arg1Name)
-    if (hasArg1Name && expectText(arg1Name).trim()) {
-      args.push({ name: expectText(arg1Name).trim(), type: arg1Type, desc: 'First argument' })
-    }
-    const hasArg2Name = Boolean(arg2Name)
-    if (hasArg2Name && expectText(arg2Name).trim()) {
-      args.push({ name: expectText(arg2Name).trim(), type: arg2Type, desc: 'Second argument' })
-    }
+    const args = basicCommandArgs(values)
 
     // Header comment
-    lines.push(`// Plugin Command: ${commandName}`)
+    const lines: string[] = [`// Plugin Command: ${commandName}`]
     if (args.length > 0) {
       lines.push(...generateArgComment(args))
     }
@@ -434,6 +476,7 @@ const asyncCommandTemplate = defineTemplate({
       help: 'Number of frames to wait (60 = 1 second at 60fps)'
     }
   ],
+  declaredCommand: (values) => commandDeclaration(values),
   generate: (values): string => {
     const commandName = commandNameText(values)
     const pluginName = values.pluginName
@@ -573,6 +616,9 @@ function commandLogicLines(commandName: string, checks: CommandChecks): string[]
   return [`    console.log('${escapeJSString(commandName)} executed');`]
 }
 
+// The argument the actor check reads; every new game has an actor 1
+const ACTOR_ARG: DeclaredArg = { name: 'actorId', type: 'actor', default: 1 }
+
 /**
 Template 3: Command with Validation
 Command with input validation and error handling
@@ -646,6 +692,15 @@ const validatedCommandTemplate = defineTemplate({
       help: 'How to handle validation errors'
     }
   ],
+  declaredCommand: (values) => {
+    const min = values.minValue ?? 0
+    const max = values.maxValue ?? 9999
+    const valueArg: DeclaredArg = { name: 'value', type: 'number', min, max, default: min }
+    return commandDeclaration(values, [
+      ...(values.validateActorId === true ? [ACTOR_ARG] : []),
+      ...(values.validateNumberRange === true ? [valueArg] : [])
+    ])
+  },
   generate: (values): string => {
     const commandName = commandNameText(values)
     const pluginName = values.pluginName

@@ -52,14 +52,14 @@ import {
   type CodeTemplate,
   type TemplateCategory
 } from '../../lib/generator/templates'
-import { useTemplateStore, useUIStore } from '../../stores'
+import { usePluginStore, useTemplateStore, useUIStore } from '../../stores'
 import { HighlightedCode } from './CodeHighlight'
 import { TemplateFieldList } from './TemplateFields'
 
 type TemplateInserterProps = Readonly<{
   open: boolean
   onClose: () => void
-  onInsert: (code: string) => void
+  onInsert: (code: string, template: CodeTemplate, values: FieldValues) => void
   // Raw mode: the code cannot be inserted
   readOnly?: boolean
 }>
@@ -119,14 +119,23 @@ function buildPreview(template: CodeTemplate | undefined, values: FieldValues): 
 type Selection = Readonly<{ id: string | null; values: FieldValues }>
 
 /**
-The picked template and its field values: a template picked starts from its defaults, and a new
-class clears the method picked for the old one
+The values a picked template starts from: its defaults, and the plugin's own name in a field that
+asks for the plugin's name
+*/
+function startValues(id: string): FieldValues {
+  const isNamingPlugin = getTemplate(id)?.fields.some((field) => field.id === 'pluginName') === true
+  const ownName = isNamingPlugin ? { pluginName: usePluginStore.getState().plugin.meta.name } : {}
+  return { ...getTemplateDefaults(id), ...ownName }
+}
+
+/**
+The picked template and its field values: a new class clears the method picked for the old one
 */
 function useTemplateSelection() {
   const [selection, setSelection] = useState<Selection>({ id: null, values: {} })
   const selectTemplate = useCallback((id: string | null) => {
     setSelection((current) =>
-      current.id === id ? current : { id, values: id === null ? {} : getTemplateDefaults(id) }
+      current.id === id ? current : { id, values: id === null ? {} : startValues(id) }
     )
   }, [])
   const changeField = useCallback((fieldId: string, value: unknown) => {
@@ -900,11 +909,20 @@ export function TemplateInserter({
   const { addToRecent } = browser.store
 
   const insert = useCallback(() => {
-    if (readOnly || !isInsertable) return
-    if (selection.id !== null) addToRecent(selection.id)
-    onInsert(preview.code)
+    if (readOnly || !isInsertable || template === undefined) return
+    addToRecent(template.id)
+    onInsert(preview.code, template, selection.values)
     onClose()
-  }, [readOnly, isInsertable, selection.id, addToRecent, onInsert, preview.code, onClose])
+  }, [
+    readOnly,
+    isInsertable,
+    template,
+    addToRecent,
+    onInsert,
+    preview.code,
+    selection.values,
+    onClose
+  ])
 
   if (!open) return null
 

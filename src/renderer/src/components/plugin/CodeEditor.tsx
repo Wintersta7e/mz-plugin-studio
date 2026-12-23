@@ -14,7 +14,7 @@ import { registerMZCompletions } from '../../lib/mz-completions'
 import { editorTheme } from '../../lib/editor-theme'
 import { useEditorOptions } from '../../lib/editor-options'
 import { RAW_MODE_READ_ONLY_NOTICE, useIsRawModeActive } from '../../lib/raw-mode'
-import { appendTemplateCode } from '../../lib/generator/templates'
+import { appendTemplateCode, type CodeTemplate } from '../../lib/generator/templates'
 
 /**
 Inserts `code` where the editor says: over the selection, after a blank line at the end of code
@@ -42,6 +42,17 @@ function insertIntoEditor(ed: editor.IStandaloneCodeEditor, code: string): void 
     ed.executeEdits('template', [{ range, text: '\n\n' + code, forceMoveMarkers: true }])
   }
   ed.focus()
+}
+
+/**
+Adds the command the template's code registers to the plugin's commands, so its header declares it;
+a command of that name already there stays as it is
+*/
+function declareCommand(template: CodeTemplate, values: Record<string, unknown>): void {
+  const command = template.declaredCommand?.(values)
+  const { plugin, addCommand } = usePluginStore.getState()
+  if (command === undefined || plugin.commands.some(({ name }) => name === command.name)) return
+  addCommand(command)
 }
 
 // Registers the completion provider once and disposes it when the tab goes away
@@ -114,14 +125,16 @@ export function CodeEditor() {
     [setCustomCode]
   )
 
-  const handleInsertTemplate = (code: string) => {
+  const handleInsertTemplate = (
+    code: string,
+    template: CodeTemplate,
+    values: Record<string, unknown>
+  ) => {
     const ed = editorRef.current
-    if (ed === null) {
-      // No editor has mounted yet: append to the store value
-      setCustomCode(appendTemplateCode(customCode, code))
-      return
-    }
-    insertIntoEditor(ed, code)
+    // No editor has mounted yet: append to the store value
+    if (ed === null) setCustomCode(appendTemplateCode(customCode, code))
+    else insertIntoEditor(ed, code)
+    declareCommand(template, values)
   }
 
   return (

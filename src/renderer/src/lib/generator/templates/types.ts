@@ -3,6 +3,8 @@ Template System Type Definitions
 Core types for the MZ Plugin Studio code template system
 */
 
+import type { PluginCommand } from '../../../types/plugin'
+
 // Template category enum
 export type TemplateCategory =
   | 'method-alias'
@@ -58,6 +60,9 @@ export interface CodeTemplate {
   fields: readonly TemplateField[]
   generate: (values: Record<string, unknown>) => string
   validate?: (values: Record<string, unknown>) => ValidationResult
+  // The plugin command the code registers, for the plugin's header to declare: without that, RPG
+  // Maker MZ's event editor does not list the command
+  declaredCommand?: (values: Record<string, unknown>) => PluginCommand
 }
 
 // The value each field type holds
@@ -93,11 +98,12 @@ A template whose code reads its values by the types of its own fields
 */
 export interface TypedTemplate<F extends readonly TemplateField[]> extends Omit<
   CodeTemplate,
-  'fields' | 'generate' | 'validate'
+  'fields' | 'generate' | 'validate' | 'declaredCommand'
 > {
   fields: F
   generate: (values: TemplateValues<F>) => string
   validate?: (values: TemplateValues<F>) => ValidationResult
+  declaredCommand?: (values: TemplateValues<F>) => PluginCommand
 }
 
 // The JavaScript type a value of each field type holds, and how an error names it.
@@ -150,21 +156,22 @@ export function templateFields<const F extends readonly TemplateField[]>(fields:
 }
 
 /**
-A template whose code and check run only on values its fields hold: given any other values, its
-code throws `TypeError` naming each such field, and its check returns what is wrong with them.
+A template whose functions run only on values its fields hold: given any other values, its code and
+its command throw `TypeError` naming each such field, and its check returns what is wrong with them.
 */
 export function defineTemplate<const F extends readonly TemplateField[]>(
   template: TypedTemplate<F>
 ): CodeTemplate {
-  const { generate, validate, ...shown } = template
+  const { generate, validate, declaredCommand, ...shown } = template
   const { fields } = shown
-  const typed: CodeTemplate = {
-    ...shown,
-    generate: (values) => {
-      if (isValuesOf(fields, values)) return generate(values)
+  const onHeldValues =
+    <T>(read: (values: TemplateValues<F>) => T) =>
+    (values: Record<string, unknown>): T => {
+      if (isValuesOf(fields, values)) return read(values)
       throw new TypeError(`Template "${shown.id}": ${fieldKindErrors(fields, values).join(' | ')}`)
     }
-  }
+  const typed: CodeTemplate = { ...shown, generate: onHeldValues(generate) }
+  if (declaredCommand !== undefined) typed.declaredCommand = onHeldValues(declaredCommand)
   if (validate !== undefined) {
     typed.validate = (values) =>
       isValuesOf(fields, values)

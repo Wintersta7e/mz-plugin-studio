@@ -102,6 +102,30 @@ describe('template goldens', () => {
     expect(problems).toStrictEqual([])
   })
 
+  it('a template that registers a command declares it with the arguments its code reads', () => {
+    // Each case also with two arguments named: the pinned cases leave the argument names empty
+    const accepted = ids.flatMap((id) => {
+      const { declaredCommand, generate } = template(id)
+      const cases = declaredCommand === undefined ? [] : templateCases(id)
+      return cases
+        .flatMap((c) => [c.values, { ...c.values, arg1Name: 'target', arg2Name: 'amount' }])
+        .filter((values) => validateTemplateValues(id, values).valid)
+        .map((values) => ({ command: declaredCommand?.(values), code: generate(values) }))
+    })
+    const undeclared = accepted.filter(({ command, code }) => {
+      const read = code.matchAll(/\bargs\.([\p{ID_Continue}$]+)/gu).map(([, name = '']) => name)
+      const declared = new Set(command?.args.map(({ name }) => name))
+      return (
+        !code.includes(`', '${command?.name ?? ''}', function(args)`) ||
+        declared.symmetricDifference(new Set(read)).size > 0
+      )
+    })
+    process.stdout.write(`template commands: cases ${String(accepted.length)}\n`)
+
+    expect(accepted.length).toBeGreaterThan(0)
+    expect(undeclared).toStrictEqual([])
+  })
+
   it('names an unknown template id, gives it no defaults, and refuses an id defined twice', () => {
     const first = template(ids[0] ?? '')
 

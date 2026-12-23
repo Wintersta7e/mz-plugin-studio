@@ -205,6 +205,82 @@ function basicCommandCode(values: Record<string, unknown>): string {
   return `'use strict';\n${template.generate(values)}`
 }
 
+describe('the command a template declares', () => {
+  const names = { commandName: ' GiveReward ', pluginName: 'Sample' }
+  const twoArgs = { arg1Name: ' target ', arg2Name: 'amount' }
+
+  it('is there for exactly the templates whose code registers a command', () => {
+    const ids = templateIds()
+    const registering = ids.filter((id) =>
+      templateOf(id).generate(baseValues(id)).includes('PluginManager.registerCommand(')
+    )
+    const declaring = ids.filter((id) => templateOf(id).declaredCommand !== undefined)
+    process.stdout.write(
+      `template commands: templates ${String(ids.length)}, registering ${String(registering.length)}\n`
+    )
+
+    expect(registering).not.toHaveLength(0)
+    expect(declaring).toStrictEqual(registering)
+  })
+
+  it.each([
+    ['plugin-command-basic', {}],
+    ['plugin-command-basic', twoArgs],
+    ['plugin-command-basic', { arg1Name: ' ', arg2Name: 'amount' }],
+    ['plugin-command-async', {}],
+    ['plugin-command-validated', { validateActorId: true, validateNumberRange: true }],
+    ['plugin-command-validated', { validateActorId: true, validateNumberRange: false }],
+    ['plugin-command-validated', { validateActorId: false, validateNumberRange: true }],
+    ['plugin-command-validated', { validateActorId: false, validateNumberRange: false }]
+  ])('has the name and the arguments the code of %s reads with %j', (id, chosen) => {
+    const template = templateOf(id)
+    const values = { ...getTemplateDefaults(id), ...names, ...chosen }
+    const read = template
+      .generate(values)
+      .matchAll(/\bargs\.(\w+)/g)
+      .map(([, name]) => name)
+    const command = template.declaredCommand?.(values)
+
+    expect(command).toMatchObject({ name: 'GiveReward', text: 'GiveReward' })
+    expect(new Set(command?.args.map(({ name }) => name))).toStrictEqual(new Set(read))
+  })
+
+  it.each([
+    ['string', 'string', ''],
+    ['number', 'number', 0],
+    ['boolean', 'boolean', false],
+    // Empty text would stop the code: it reads this argument with JSON.parse
+    ['json', 'string', '[]']
+  ])('declares a %s argument as %s with the default %j', (arg1Type, type, value) => {
+    const values = { ...names, arg1Name: 'target', arg1Type }
+    const command = templateOf('plugin-command-basic').declaredCommand?.(values)
+
+    expect(command?.args).toMatchObject([{ name: 'target', text: 'target', type, default: value }])
+  })
+
+  it('limits the checked number to the range the code accepts', () => {
+    const template = templateOf('plugin-command-validated')
+    const argsWith = (range: Record<string, unknown>): unknown =>
+      template.declaredCommand?.({
+        ...names,
+        errorHandling: 'warning',
+        validateNumberRange: true,
+        ...range
+      }).args
+
+    expect(argsWith({ minValue: 5, maxValue: 10 })).toMatchObject([{ min: 5, max: 10, default: 5 }])
+    expect(argsWith({})).toMatchObject([{ min: 0, max: 9999, default: 0 }])
+  })
+
+  it('is refused for values the fields cannot hold, as the code is', () => {
+    const { declaredCommand } = templateOf('plugin-command-basic')
+
+    expect(() => declaredCommand?.({ ...names, commandName: 7 })).toThrow(
+      'Template "plugin-command-basic": Field "Command Name" must be text'
+    )
+  })
+})
+
 describe('plugin-command-basic argument names', () => {
   const base = {
     commandName: 'Sample',

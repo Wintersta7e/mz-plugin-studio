@@ -7,7 +7,7 @@ import { CodeEditor } from '../../src/renderer/src/components/plugin/CodeEditor'
 import { CodePreview } from '../../src/renderer/src/components/preview/CodePreview'
 import { getTemplate, getTemplateDefaults } from '../../src/renderer/src/lib/generator/templates'
 import { usePluginStore } from '../../src/renderer/src/stores'
-import { createEmptyPlugin } from '../../src/renderer/src/types/plugin'
+import { createEmptyPlugin, type PluginDefinition } from '../../src/renderer/src/types/plugin'
 import { monacoStub } from '../setup/monaco-stub'
 import { resetStores } from './support/reset-stores'
 
@@ -37,8 +37,8 @@ const editorAt = (index: number): HTMLTextAreaElement => {
 const editor = (): HTMLTextAreaElement => editorAt(0)
 const preview = (): string => editorAt(1).value
 
-function openCodeTab(customCode = ''): UserEvent {
-  usePluginStore.getState().openPlugin({ ...createEmptyPlugin(), customCode })
+function openPluginInCodeTab(plugin: PluginDefinition): UserEvent {
+  usePluginStore.getState().openPlugin(plugin)
   const user = userEvent.setup()
   render(
     <>
@@ -49,21 +49,58 @@ function openCodeTab(customCode = ''): UserEvent {
   return user
 }
 
-// Inserts the Sound Effect Player template playing Cursor9; the dialog closes.
-const insertSoundEffect = async (user: UserEvent): Promise<void> => {
+const openCodeTab = (customCode = ''): UserEvent =>
+  openPluginInCodeTab({ ...createEmptyPlugin(), customCode })
+
+// Opens the template dialog and picks the template with this name
+const pickTemplate = async (user: UserEvent, name: string): Promise<void> => {
   await user.click(screen.getByRole('button', { name: /Insert Template/ }))
   // The dialog moves focus to its search box shortly after it opens
   const search = screen.getByPlaceholderText(/search/i)
   await waitFor(() => {
     expect(search).toHaveFocus()
   })
-  await user.type(search, 'Sound Effect')
-  await user.click(screen.getByRole('button', { name: /^Sound Effect Player/ }))
-  await user.type(screen.getByLabelText(/SE Filename/), 'Cursor9')
+  await user.type(search, name)
+  await user.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }))
+}
+
+// Presses Insert Code; the dialog closes.
+const insertPicked = async (user: UserEvent): Promise<void> => {
   await user.click(screen.getByRole('button', { name: /Insert Code/ }))
 
   expect(screen.queryByText('Code Templates')).not.toBeInTheDocument()
 }
+
+// Inserts the Sound Effect Player template playing Cursor9
+const insertSoundEffect = async (user: UserEvent): Promise<void> => {
+  await pickTemplate(user, 'Sound Effect')
+  await user.type(screen.getByLabelText(/SE Filename/), 'Cursor9')
+  await insertPicked(user)
+}
+
+const fillField = async (user: UserEvent, label: RegExp, text: string): Promise<void> => {
+  await user.click(screen.getByLabelText(label))
+  await user.paste(text)
+}
+
+const openQuestJournal = (): UserEvent => {
+  const plugin = createEmptyPlugin()
+  return openPluginInCodeTab({ ...plugin, meta: { ...plugin.meta, name: 'QuestJournal' } })
+}
+
+// Inserts the basic command template for a command GiveReward with one argument
+const insertGiveReward = async (user: UserEvent): Promise<void> => {
+  await pickTemplate(user, 'Basic Plugin Command')
+  await fillField(user, /Command Name/, 'GiveReward')
+  await fillField(user, /Argument 1 Name/, 'target')
+  await insertPicked(user)
+}
+
+// The plugin's commands, each with its arguments
+const declaredCommands = (): [string, string[]][] =>
+  usePluginStore
+    .getState()
+    .plugin.commands.map(({ name, args }) => [name, args.map((arg) => arg.name)])
 
 describe('code tab', () => {
   beforeEach(resetStores)
@@ -136,5 +173,62 @@ describe('code tab', () => {
     unmount()
 
     expect(monacoStub.providers).toStrictEqual([{ language: 'javascript', disposed: true }])
+  })
+})
+
+describe('command templates in the code tab', () => {
+  beforeEach(resetStores)
+
+  it('adds the command an inserted command template registers, with its arguments', async () => {
+    expect.hasAssertions()
+
+    const user = openQuestJournal()
+    await insertGiveReward(user)
+
+    expect(declaredCommands()).toStrictEqual([['GiveReward', ['target']]])
+
+    await waitFor(() => {
+      expect(preview()).toMatch(/^ \* @command GiveReward\n \*\n \* @arg target$/m)
+    })
+
+    // The template's own registration is the only one: the app adds no empty one beside it
+    expect(preview().match(/registerCommand\(/g)).toHaveLength(1)
+  })
+
+  it('keeps a command of that name as it is when a command template is inserted', async () => {
+    expect.hasAssertions()
+
+    const user = openQuestJournal()
+    await insertGiveReward(user)
+    const { commands } = usePluginStore.getState().plugin
+    // Opened again, the dialog still holds the template and its values
+    await user.click(screen.getByRole('button', { name: /Insert Template/ }))
+    await insertPicked(user)
+
+    expect(editor().value.match(/registerCommand\(/g)).toHaveLength(2)
+    expect(commands).toHaveLength(1)
+    expect(usePluginStore.getState().plugin.commands).toStrictEqual(commands)
+  })
+
+  it('adds no command for a template that only names a menu command', async () => {
+    expect.hasAssertions()
+
+    const user = openQuestJournal()
+    await pickTemplate(user, 'Menu Command Addition')
+    await fillField(user, /Command Name/, 'Quests')
+    await fillField(user, /Symbol/, 'quests')
+    await insertPicked(user)
+
+    expect(editor().value).toContain('Quests')
+    expect(declaredCommands()).toStrictEqual([])
+  })
+
+  it("starts a command template with the plugin's own name", async () => {
+    expect.hasAssertions()
+
+    const user = openQuestJournal()
+    await pickTemplate(user, 'Basic Plugin Command')
+
+    expect(screen.getByLabelText(/Plugin Name/)).toHaveValue('QuestJournal')
   })
 })

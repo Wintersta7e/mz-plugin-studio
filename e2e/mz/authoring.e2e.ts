@@ -56,17 +56,9 @@ function fieldsToFill(template: CodeTemplate): TemplateField[] {
 const isTyped = (field: TemplateField): boolean => field.type === 'text' || field.type === 'number'
 
 /**
-The values the test types: the base values, with a command registered under the plugin's own
-name, as the event calls it by that name.
-*/
-function typedValues(template: CodeTemplate, pluginName: string): Record<string, unknown> {
-  const base = templateValues(template.id)
-  return 'pluginName' in base ? { ...base, pluginName } : base
-}
-
-/**
-Fills each field of `fieldsToFill`: a text or number field with its typed value, a picker with
-the option the app lists first.
+Fills each field of `fieldsToFill`: a text or number field with its base value, a picker with the
+option the app lists first. A field for the plugin's name holds it already: a command is called by
+the plugin's own name.
 */
 async function fillFields(
   page: Page,
@@ -74,8 +66,12 @@ async function fillFields(
   template: CodeTemplate,
   pluginName: string
 ): Promise<void> {
-  const base = typedValues(template, pluginName)
+  const base = templateValues(template.id)
   for (const field of fieldsToFill(template)) {
+    if (field.id === 'pluginName') {
+      await expect(dialog.locator(`#${field.id}`), 'plugin name').toHaveValue(pluginName)
+      continue
+    }
     if (isTyped(field)) {
       await dialog.locator(`#${field.id}`).fill(String(base[field.id]))
       continue
@@ -102,19 +98,17 @@ function insertedStart(template: CodeTemplate): string {
 }
 
 /**
-Declares in the Commands tab the command a template registers, so the header names what the
-code registers.
+Checks that the Commands tab lists the command the inserted template registers, and none for a
+template that registers none.
 */
-async function declareCommands(page: Page, template: CodeTemplate): Promise<void> {
-  const base = templateValues(template.id)
-  const commands = template.fields.filter(({ id }) => id === 'commandName')
-  for (const field of commands) {
-    await page.getByTestId('editor-tab-commands').click()
-    await page.getByTestId('command-add').click()
-    const name = page.getByRole('tabpanel').locator('input[id$="-name"]')
-    await expect(name, 'command name inputs').toHaveCount(1)
-    await name.fill(String(base[field.id]))
-  }
+async function expectDeclaredCommand(page: Page, template: CodeTemplate): Promise<void> {
+  const command = template.declaredCommand?.(templateValues(template.id))
+  await page.getByTestId('editor-tab-commands').click()
+  await expect(page.getByTestId('command-add')).toBeVisible()
+  // Each command's card opens and closes with the button that carries its name
+  const cards = page.getByRole('tabpanel').locator('button[aria-expanded]')
+  await expect(cards, template.id).toHaveCount(command === undefined ? 0 : 1)
+  if (command !== undefined) await expect(cards).toHaveAccessibleName(command.name)
 }
 
 const pluginNameOf = (category: TemplateCategory): string =>
@@ -161,7 +155,7 @@ test.describe('authoring through the app', () => {
       await dialog.getByTestId('template-insert').click()
       // Only an insert closes the dialog this way: the button stays disabled while a field is wrong
       await expect(page.getByTestId('template-insert')).toHaveCount(0)
-      await declareCommands(page, template)
+      await expectDeclaredCommand(page, template)
       await save(page)
 
       const saved = path.join(pluginsDirectory(mz.copy), fileName)
