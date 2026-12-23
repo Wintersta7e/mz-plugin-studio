@@ -3,6 +3,7 @@ dist
 out
 .DS_Store
 *.log
+!e2e/fixtures/profiles/**/*.log
 .env
 .env.local
 

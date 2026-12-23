@@ -2,6 +2,9 @@
 // whose bytes are a fixture must never pass through line-ending conversion
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
+import { readdirSync } from 'node:fs'
+import path from 'node:path'
+import { V190_PROFILE_DIR } from '../../e2e/fixtures/profile-fixture'
 
 const IGNORED_PATHS = [
   'coverage/coverage-summary.json',
@@ -27,8 +30,8 @@ function textAttribute(file: string): string {
 }
 
 describe('ignore rules', () => {
-  it.each(IGNORED_PATHS)('%s is ignored by git', (path) => {
-    const result = spawnSync('git', ['check-ignore', '-q', path], { cwd: process.cwd() })
+  it.each(IGNORED_PATHS)('%s is ignored by git', (file) => {
+    const result = spawnSync('git', ['check-ignore', '-q', file], { cwd: process.cwd() })
 
     expect(result.status).toBe(0)
   })
@@ -45,5 +48,24 @@ describe('attribute rules', () => {
       FIXTURE_TREE_PATHS.map((file) => `${file}: unset`)
     )
     expect(textAttribute(SOURCE_PATH)).not.toBe('unset')
+  })
+
+  it('tracks the whole saved profile, its database log included, with no conversion', () => {
+    const files = readdirSync(V190_PROFILE_DIR, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) =>
+        path.relative(process.cwd(), path.join(entry.parentPath, entry.name)).replaceAll('\\', '/')
+      )
+    const { stdout } = spawnSync('git', ['ls-files', '-z', '--', V190_PROFILE_DIR], {
+      cwd: process.cwd(),
+      encoding: 'utf8'
+    })
+    process.stdout.write(`saved profile: tracked files ${String(files.length)}\n`)
+
+    expect(files.some((file) => file.endsWith('.log'))).toBe(true)
+    expect(new Set(stdout.split('\0').filter(Boolean))).toStrictEqual(new Set(files))
+    expect(files.map((file) => `${file}: ${textAttribute(file)}`)).toStrictEqual(
+      files.map((file) => `${file}: unset`)
+    )
   })
 })
