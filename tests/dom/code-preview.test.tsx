@@ -501,7 +501,11 @@ const absoluteFile = (folder: string, pathImpl: PlatformPath = path): string =>
 const SAVED = absoluteFile('saved')
 const CHOSEN = absoluteFile('chosen')
 const NOTICE = "The saved file can't be opened automatically. Choose it to compare."
-const LAST_COPY = 'Left: the copy this app last read or wrote'
+const LAST_COPY =
+  "Compared with the copy this app last read or wrote, because the saved file can't be opened automatically. Choose the file to compare with it instead."
+const LAST_COPY_NO_PATH =
+  "Compared with the copy this app last read or wrote, because it doesn't know where the saved file is. Choose the file to compare with it instead."
+const CHOSEN_LABEL = 'Compared with Alpha.js, the file you chose'
 
 // Main's own refusal of a file it may not read without a dialog
 const denied = (file: string, pathImpl: PlatformPath): never => {
@@ -600,8 +604,9 @@ describe('code preview diff: reading the saved file', () => {
     expect([
       screen.queryByText(NOTICE),
       screen.queryByText(LAST_COPY),
-      errorToasts()
-    ]).toStrictEqual([null, null, []])
+      errorToasts(),
+      screen.queryByText(CHOSEN_LABEL)?.textContent
+    ]).toStrictEqual([null, null, [], CHOSEN_LABEL])
   })
 
   it('keeps the notice when Choose file is cancelled', async () => {
@@ -633,6 +638,83 @@ describe('code preview diff: reading the saved file', () => {
 
     expect(screen.getByText(NOTICE)).toBeInTheDocument()
     expect(screen.queryByTestId('monaco-diff-original')).not.toBeInTheDocument()
+  })
+})
+
+// Opens the diff on the copy kept of the plugin and clicks its Choose file button
+async function chooseBesideKeptCopy(): Promise<void> {
+  usePluginStore.setState((s) => ({ plugin: { ...s.plugin, rawSource: '// raw' } }))
+  render(<CodePreview />)
+  clickDiff()
+  await screen.findByText(LAST_COPY)
+  fireEvent.click(screen.getByRole('button', { name: 'Choose file' }))
+}
+
+const leftText = (): HTMLElement => screen.getByTestId('monaco-diff-original')
+
+describe('code preview diff: choosing a file instead of the kept copy', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('compares with the chosen file, names it and still offers another', async () => {
+    expect.hasAssertions()
+
+    wireDeniedSave(CHOSEN)
+    await chooseBesideKeptCopy()
+    const label = await screen.findByText(CHOSEN_LABEL)
+
+    expect(label).toBeInTheDocument()
+    expect(leftText()).toHaveValue('// chosen')
+    expect(screen.queryByText(LAST_COPY)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Choose file' })).toBeEnabled()
+    expect(errorToasts()).toStrictEqual([])
+  })
+
+  it('changes nothing when the choice is cancelled', async () => {
+    expect.hasAssertions()
+
+    wireDeniedSave(null)
+    await chooseBesideKeptCopy()
+    await waitFor(() => {
+      expect(globalThis.api.dialog.openFile).toHaveBeenCalledTimes(1)
+    })
+    await settle()
+
+    expect(screen.getByText(LAST_COPY)).toBeInTheDocument()
+    expect(leftText()).toHaveValue('// raw')
+    expect(globalThis.api.plugin.readByPath).toHaveBeenCalledTimes(1)
+    expect(errorToasts()).toStrictEqual([])
+  })
+
+  it('keeps the copy and says why when the chosen file cannot be read', async () => {
+    expect.hasAssertions()
+
+    wireDeniedSave(CHOSEN, {
+      readChosen: vi.fn<ReadFile>().mockRejectedValue(new Error('Alpha.js is not UTF-8'))
+    })
+    await chooseBesideKeptCopy()
+    await errorsShown("Couldn't open the chosen file: Alpha.js is not UTF-8")
+
+    expect(screen.getByText(LAST_COPY)).toBeInTheDocument()
+    expect(leftText()).toHaveValue('// raw')
+  })
+
+  it('says so when it does not know where the saved file is', async () => {
+    expect.hasAssertions()
+
+    wireDeniedSave(CHOSEN)
+    usePluginStore.setState((s) => ({
+      savedPath: null,
+      plugin: { ...s.plugin, rawSource: '// raw' }
+    }))
+    render(<CodePreview />)
+    clickDiff()
+    const label = await screen.findByText(LAST_COPY_NO_PATH)
+
+    expect(label).toBeInTheDocument()
+    expect(globalThis.api.plugin.readByPath).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Choose file' })).toBeEnabled()
   })
 })
 

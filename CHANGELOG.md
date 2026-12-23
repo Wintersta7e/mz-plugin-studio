@@ -16,6 +16,7 @@
 - Saved state carries over once to the app's new storage location on the first start; close any earlier version before upgrading.
 - An older version opened afterwards shows the saved state from before the upgrade; later changes are not carried back.
 - The keyboard shortcuts dialog (F1) lists its own key under Help instead of View, and the user guide lists the same shortcuts.
+- When the compare view shows the copy the app last read or wrote because it cannot open the saved file, it says why, and a **Choose file** button lets you compare with a file you pick instead. The view then names that file. Before, the button was there only when the app had no copy.
 
 ### Fixed
 

@@ -19,6 +19,7 @@ import {
 } from '../../stores'
 import { validatePlugin } from '../../lib/generator'
 import {
+  fileNameOf,
   generatePluginOutput,
   isImported,
   isRawMode,
@@ -35,7 +36,11 @@ import log from 'electron-log/renderer'
 
 const RAW_UNAVAILABLE = 'Raw mode unavailable: plugin was not imported from a file'
 const DIFF_UNAVAILABLE = 'Diff unavailable: no saved version to compare'
-const DIFF_LAST_COPY = 'Left: the copy this app last read or wrote'
+// The label of the kept copy: why it stands in for the saved file, and what to do about it
+const keptCopyLabel = (reason: string): string =>
+  `Compared with the copy this app last read or wrote, because ${reason}. Choose the file to compare with it instead.`
+const DIFF_FILE_REFUSED = keptCopyLabel("the saved file can't be opened automatically")
+const DIFF_FILE_UNKNOWN = keptCopyLabel("it doesn't know where the saved file is")
 const DIFF_CHOOSE_FILE = "The saved file can't be opened automatically. Choose it to compare."
 const JS_FILTERS = [{ name: 'JavaScript', extensions: ['js'] }]
 const REMEDY =
@@ -89,9 +94,10 @@ function useQuietPlugin(plugin: PluginDefinition): PluginDefinition {
 interface OpenedDiff {
   pluginId: string
   original: string | null
-  // The left panel's label when it shows the kept copy instead of the saved file
+  // What the code is compared with when that is not the saved file: the kept copy or a chosen
+  // file. A narrow preview shows both texts in one panel, so the label names no side.
   label: string | null
-  // The saved file is out of reach and no copy was kept: the diff area offers Choose file
+  // The saved file is out of reach and no copy was kept: the diff area only offers Choose file
   isFileNeeded: boolean
 }
 
@@ -243,7 +249,11 @@ function usePreviewDiff(plugin: PluginDefinition, savedPath: string | null) {
       }
     }
     if (plugin.rawSource !== undefined && plugin.rawSource !== '') {
-      showDiffWith(pluginId, plugin.rawSource, DIFF_LAST_COPY)
+      showDiffWith(
+        pluginId,
+        plugin.rawSource,
+        hasText(savedPath) ? DIFF_FILE_REFUSED : DIFF_FILE_UNKNOWN
+      )
     } else if (hasText(savedPath)) {
       showDiffWith(pluginId, null, null)
     } else {
@@ -256,7 +266,11 @@ function usePreviewDiff(plugin: PluginDefinition, savedPath: string | null) {
     try {
       const chosen = await globalThis.api.dialog.openFile({ filters: JS_FILTERS })
       if (chosen === null || chosen === '') return
-      showDiffWith(pluginId, await globalThis.api.plugin.readByPath(chosen), null)
+      showDiffWith(
+        pluginId,
+        await globalThis.api.plugin.readByPath(chosen),
+        `Compared with ${fileNameOf(chosen)}, the file you chose`
+      )
     } catch (error) {
       log.warn(`Diff: couldn't open the chosen file: ${userMessage(error)}`)
       addToast({
@@ -420,19 +434,25 @@ function SourceBanner({
   )
 }
 
+function ChooseFileButton({ chooseDiffFile }: Readonly<{ chooseDiffFile: () => Promise<void> }>) {
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => {
+        void chooseDiffFile()
+      }}
+    >
+      Choose file
+    </Button>
+  )
+}
+
 function ChooseDiffFile({ chooseDiffFile }: Readonly<{ chooseDiffFile: () => Promise<void> }>) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-sm text-muted-foreground">
       <p>{DIFF_CHOOSE_FILE}</p>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          void chooseDiffFile()
-        }}
-      >
-        Choose file
-      </Button>
+      <ChooseFileButton chooseDiffFile={chooseDiffFile} />
     </div>
   )
 }
@@ -507,9 +527,10 @@ function PreviewBody({
     if (diff.label === null) return <DiffView original={diff.original} modified={code} />
     return (
       <div className="flex h-full flex-col">
-        <p className="border-b border-border px-4 py-1 text-xs text-muted-foreground">
-          {diff.label}
-        </p>
+        <div className="flex items-center gap-3 border-b border-border px-4 py-1 text-xs text-muted-foreground">
+          <p className="min-w-0 flex-1 wrap-anywhere">{diff.label}</p>
+          <ChooseFileButton chooseDiffFile={chooseDiffFile} />
+        </div>
         <div className="min-h-0 flex-1">
           <DiffView original={diff.original} modified={code} />
         </div>
