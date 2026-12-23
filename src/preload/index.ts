@@ -39,6 +39,7 @@ const api: API = {
     },
     isMaximized: async () => invoke(IPC_CHANNELS.WINDOW_IS_MAXIMIZED),
     onMaximizeChange: (callback) => subscribe(IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED, callback),
+    onSaveAllAndClose: (callback) => subscribe(IPC_CHANNELS.WINDOW_SAVE_ALL_AND_CLOSE, callback),
     setZoomFactor: (factor) => {
       webFrame.setZoomFactor(factor)
     }

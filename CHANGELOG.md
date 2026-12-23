@@ -6,6 +6,7 @@
 
 - A double-click on the divider between the editor and the code preview brings back the preview's default width. With the divider focused, Home makes the preview as wide as it can be and End as narrow.
 - Ctrl+= makes everything in the window larger, Ctrl+- smaller and Ctrl+0 brings back the normal size, in steps from 67% to 150%. Plus and minus work wherever your keyboard has them, also on the number pad, and the app keeps the size when you start it again.
+- The question the app asks when you close the window with unsaved plugins has a third answer, **Save all and close**: it saves them as Save All does and then closes the window. A plugin that stays unsaved, for example because its file changed on disk, keeps the window open and the report names it. The window also stays open, and says why, when another save is still running or the app cannot save its open tabs and settings. **Cancel** is still what Enter and Esc choose.
 
 ### Changed
 

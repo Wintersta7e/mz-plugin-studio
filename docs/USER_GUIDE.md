@@ -924,7 +924,15 @@ If the original plugin has text before the `/*:` annotation block (license heade
 
 **Save All** — with a project loaded, **Ctrl+Shift+S** saves every open plugin that has unsaved changes to `js/plugins/`, one at a time. It never asks: a plugin whose save would need one of the questions above is not saved. One report gives the number saved and names the plugins not saved, grouped by reason, and each save that failed with its error. Tabs with unsaved changes and no Plugin Name are not saved; the report counts them.
 
-Closing the window — the title-bar close button, Alt+F4 or the taskbar — asks first when any open plugin has unsaved changes, not only the one on screen. Closing a tab with unsaved changes, with its Close button or with **Ctrl+W** for the plugin on screen, asks the same way and names the plugin. **Ctrl+W** never closes the window. While a dialog of the app is open, such as Settings, it closes nothing. **Cancel** is the default in every such prompt.
+Closing a tab with unsaved changes, with its Close button or with **Ctrl+W** for the plugin on screen, asks first and names the plugin: **Cancel**, the default, keeps the tab, and **Close Without Saving** drops its changes. **Ctrl+W** never closes the window. While a dialog of the app is open, such as Settings, it closes nothing.
+
+### Closing the Window
+
+Closing the window — the title-bar close button, Alt+F4 or the taskbar — asks first when any open plugin has unsaved changes, not only the one on screen. It also asks, once, when the app could not save its open tabs and settings, for example because its storage is full. The question has three answers:
+
+- **Cancel** keeps the window open and saves nothing. Enter and Esc choose it.
+- **Save all and close** saves every plugin with unsaved changes as **Save All** does, then closes the window. If a plugin is still unsaved afterwards, for example because its file changed on disk, the window stays open and the report names the plugin. If every plugin was saved but the app still cannot save its open tabs and settings, the window stays open and says so; close it again to close it anyway. While another save is still running, nothing new is saved: close the window again when that save has finished.
+- **Close without saving** closes the window at once. Changes not saved to a plugin's file stay in the app's own saved tabs, as after any close, unless the app could not save those.
 
 **Export in Other Formats**
 Click the **chevron dropdown** next to the Export button:

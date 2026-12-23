@@ -21,8 +21,8 @@ import { killTree } from '../fixtures/teardown'
 
 const DESCRIPTION = 'Typed just before the window went away'
 
-// The close prompt's buttons: [Cancel, Close without saving]
-const CLOSE_WITHOUT_SAVING = 1
+// The close prompt's buttons: [Cancel, Save all and close, Close without saving]
+const CLOSE_WITHOUT_SAVING = 2
 
 const LAYOUT_KEY: PersistedKey = 'mz-plugin-studio-ui'
 const PLUGIN_KEY: PersistedKey = 'mz-plugin-studio-plugin'

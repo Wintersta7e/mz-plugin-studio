@@ -239,3 +239,26 @@ describe('preload zoom', () => {
     expect(electron.ipcRenderer.send).not.toHaveBeenCalled()
   })
 })
+
+describe('preload events', () => {
+  it('runs the page callback when main asks it to save all and close', async () => {
+    expect.assertions(3)
+
+    const exposed = await loadPreload()
+    const api = exposed.get('api')
+    const appWindow: unknown =
+      typeof api === 'object' && api !== null ? Reflect.get(api, 'window') : undefined
+    const callback = vi.fn<() => void>()
+    callMember(appWindow, 'onSaveAllAndClose', callback)
+    const added = electron.ipcRenderer.on.mock.calls.filter(
+      ([channel]) => channel === 'window-save-all-and-close'
+    )
+
+    expect(added).toHaveLength(1)
+    expect(callback).not.toHaveBeenCalled()
+
+    added.at(0)?.[1]({ sender: 'main' })
+
+    expect(callback.mock.calls).toStrictEqual([[]])
+  })
+})

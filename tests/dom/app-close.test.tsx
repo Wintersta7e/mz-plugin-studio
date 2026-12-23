@@ -4,10 +4,10 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import App from '../../src/renderer/src/App'
-import { usePluginStore, useProjectStore } from '../../src/renderer/src/stores'
+import { usePluginStore, useProjectStore, useSettingsStore } from '../../src/renderer/src/stores'
 import { createEmptyPlugin } from '../../src/renderer/src/types/plugin'
 import type { MessageDialogOptions, SaveResult } from '../../src/shared/ipc-types'
-import { createFakeApi, sampleProject } from '../helpers/fake-api'
+import { createFakeApi, type FakeApiOverrides, sampleProject } from '../helpers/fake-api'
 import { unstubGlobals } from './support/load-persisted'
 import { LOAD_PREVIEW_TIMEOUT_MS, loadPreview } from './support/load-preview'
 import { resetStores } from './support/reset-stores'
@@ -29,6 +29,28 @@ function isUnloadHeldBack(): boolean {
   return event.defaultPrevented
 }
 
+// What the page listens with for the user's choice of Save all and close
+const saveAllAndCloseListeners = new Set<() => void>()
+
+function onSaveAllAndClose(listener: () => void): () => void {
+  saveAllAndCloseListeners.add(listener)
+  return () => {
+    saveAllAndCloseListeners.delete(listener)
+  }
+}
+
+// Stubs the app's `api`, whose main can send that choice
+function stubApi(overrides: FakeApiOverrides = {}): void {
+  vi.stubGlobal('api', createFakeApi({ ...overrides, window: { onSaveAllAndClose } }))
+}
+
+// Has main tell the page that the user chose Save all and close
+function chooseSaveAllAndClose(): void {
+  act(() => {
+    for (const listener of saveAllAndCloseListeners) listener()
+  })
+}
+
 // Main's answer to a save of `filename` into the project that wrote it.
 const written = (filename: string): SaveResult => ({
   success: true,
@@ -46,12 +68,12 @@ const BETA_CHANGED_ON_DISK: SaveResult = {
 
 // The app on the project with two unsaved tabs, Alpha then Beta; Save All writes them one after
 // another in tab order, and main answers the two saves with `alpha` and `beta`
-function renderUnsavedPair(alpha: SaveResult, beta: SaveResult): void {
+function renderUnsavedPair(alpha: SaveResult | Promise<SaveResult>, beta: SaveResult): void {
   const save = vi
     .fn<Window['api']['plugin']['save']>()
-    .mockResolvedValueOnce(alpha)
+    .mockImplementationOnce(async () => alpha)
     .mockResolvedValueOnce(beta)
-  vi.stubGlobal('api', createFakeApi({ plugin: { save } }))
+  stubApi({ plugin: { save } })
   act(() => {
     useProjectStore.getState().setProject(sampleProject('/project'))
   })
@@ -75,20 +97,23 @@ function expectCancelLeftToMain(options: MessageDialogOptions | undefined): void
   expect(options).not.toHaveProperty('cancelId')
 }
 
+function setUp(): void {
+  resetStores()
+  // The build defines this; the status bar shows it.
+  vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
+  stubApi()
+}
+
+function tearDown(): void {
+  vi.restoreAllMocks()
+  unstubGlobals()
+}
+
 // Each case renders the whole app, which takes seconds on a cold start
 describe('closing the window', { timeout: 30_000 }, () => {
   beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
-
-  beforeEach(() => {
-    resetStores()
-    // The build defines this; the status bar shows it.
-    vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
-    vi.stubGlobal('api', createFakeApi())
-  })
-
-  afterEach(() => {
-    unstubGlobals()
-  })
+  beforeEach(setUp)
+  afterEach(tearDown)
 
   it('closing the window with only a background tab unsaved is held back', () => {
     const background = openTab('Edited')
@@ -179,6 +204,103 @@ describe('closing the window', { timeout: 30_000 }, () => {
       expect(screen.queryByRole('button', { name: 'Close Beta' })).not.toBeInTheDocument()
     })
 
+    expect(isUnloadHeldBack()).toBe(false)
+  })
+})
+
+describe('save all and close', { timeout: 30_000 }, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+  beforeEach(setUp)
+  afterEach(tearDown)
+
+  it('writes every unsaved tab, then closes the window once', async () => {
+    expect.assertions(3)
+
+    renderUnsavedPair(written('Alpha.js'), written('Beta.js'))
+    chooseSaveAllAndClose()
+    await waitFor(() => {
+      if (vi.mocked(globalThis.api.window.close).mock.calls.length === 0) throw new Error('open')
+    })
+
+    expect(globalThis.api.plugin.save).toHaveBeenCalledTimes(2)
+    expect(globalThis.api.window.close).toHaveBeenCalledTimes(1)
+    expect(isUnloadHeldBack()).toBe(false)
+  })
+
+  it('keeps the window open while a tab is unsaved, and names the tab', async () => {
+    expect.assertions(2)
+
+    renderUnsavedPair(written('Alpha.js'), BETA_CHANGED_ON_DISK)
+    chooseSaveAllAndClose()
+    await screen.findByText(
+      'Saved 1. Not saved, changed on disk: Beta. The window stayed open, because this plugin is still unsaved: Beta.'
+    )
+
+    expect(globalThis.api.window.close).not.toHaveBeenCalled()
+    expect(isUnloadHeldBack()).toBe(true)
+  })
+
+  it('names a tab edited while it was being saved, and one with no name', async () => {
+    expect.assertions(1)
+
+    const alpha = Promise.withResolvers<SaveResult>()
+    renderUnsavedPair(alpha.promise, written('Beta.js'))
+    openTab('')
+    chooseSaveAllAndClose()
+    await waitFor(() => {
+      if (vi.mocked(globalThis.api.plugin.save).mock.calls.length === 0) throw new Error('no save')
+    })
+    act(() => {
+      const [first] = usePluginStore.getState().openPlugins
+      usePluginStore.getState().setActivePlugin(first?.id ?? '')
+      usePluginStore.getState().updateMeta({ description: 'typed during the save' })
+    })
+    alpha.resolve(written('Alpha.js'))
+    await screen.findByText(
+      /The window stayed open, because these plugins are still unsaved: Alpha, Untitled\.$/
+    )
+
+    expect(globalThis.api.window.close).not.toHaveBeenCalled()
+  })
+
+  it('during a save starts no second one and says to close again', async () => {
+    expect.assertions(3)
+
+    const user = userEvent.setup()
+    const alpha = Promise.withResolvers<SaveResult>()
+    renderUnsavedPair(alpha.promise, written('Beta.js'))
+    await user.keyboard('{Control>}{Shift>}S{/Shift}{/Control}')
+    chooseSaveAllAndClose()
+    await screen.findByText(
+      'A save is still running, so the window stayed open. Close it again when the save has finished.'
+    )
+
+    expect(globalThis.api.plugin.save).toHaveBeenCalledTimes(1)
+
+    alpha.resolve(written('Alpha.js'))
+    await screen.findByText('2 plugins saved')
+
+    expect(globalThis.api.plugin.save).toHaveBeenCalledTimes(2)
+    expect(globalThis.api.window.close).not.toHaveBeenCalled()
+  })
+
+  it('with no tab unsaved says why the window stays when the app cannot save its own state, and the next close goes ahead', async () => {
+    expect.assertions(2)
+
+    openTab()
+    render(<App />)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    act(() => {
+      useSettingsStore.getState().setTheme('light')
+    })
+    chooseSaveAllAndClose()
+    await screen.findByText(
+      'The window stayed open: your plugin files are saved, but the app could not save its open tabs and settings for the next start. Close the window again to close it anyway.'
+    )
+
+    expect(globalThis.api.window.close).not.toHaveBeenCalled()
     expect(isUnloadHeldBack()).toBe(false)
   })
 })

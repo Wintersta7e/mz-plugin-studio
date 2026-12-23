@@ -365,25 +365,52 @@ async function saveTabAsking(tab: PluginDefinition, outcome: SaveAllOutcome): Pr
 }
 
 /**
-Save All's one toast: how many tabs it saved, by name when `isNamingSaved`, and each kind of tab
-it did not save.
+Whether any open tab has unsaved changes, not only the one on screen
 */
-function reportSaveAll(
-  { records, notSaved, failed }: SaveAllOutcome,
-  unnamed: number,
+export function hasUnsavedTab(): boolean {
+  return Object.values(usePluginStore.getState().dirtyByPluginId).some(Boolean)
+}
+
+function unsavedTabs(): PluginDefinition[] {
+  const { openPlugins, dirtyByPluginId } = usePluginStore.getState()
+  return openPlugins.filter((plugin) => dirtyByPluginId[plugin.id] === true)
+}
+
+/**
+Why a closing window stayed open: the tabs still unsaved, by name
+*/
+function keptOpen(tabs: readonly PluginDefinition[]): string {
+  const names = tabs.map((tab) => tab.meta.name || 'Untitled').join(', ')
+  const these = tabs.length === 1 ? 'this plugin is' : 'these plugins are'
+  return ` The window stayed open, because ${these} still unsaved: ${names}.`
+}
+
+interface SaveAllReport {
+  outcome: SaveAllOutcome
+  unnamed: number
   isNamingSaved: boolean
-): void {
+  // The tabs that keep a closing window open; none when the window is not closing
+  keepingOpen: readonly PluginDefinition[]
+}
+
+/**
+Save All's one toast: how many tabs it saved, by name when `isNamingSaved`, each kind of tab it
+did not save, and the tabs that keep a closing window open.
+*/
+function reportSaveAll({ outcome, unnamed, isNamingSaved, keepingOpen }: SaveAllReport): void {
+  const { records, notSaved, failed } = outcome
   const addToast = useToastStore.getState().addToast
   const saved = records.length
   const names =
     isNamingSaved && saved > 0 ? ` (${records.map((r) => r.saved.meta.name).join(', ')})` : ''
-  if (notSaved.size > 0 || unnamed > 0 || failed.length > 0) {
-    const reasons = [...notSaved].map(
-      ([kind, labels]) => ` Not saved, ${NOT_SAVED[kind]}: ${labels.join(', ')}.`
-    )
-    if (unnamed > 0)
-      reasons.push(` Not saved, no plugin name: ${String(unnamed)} tab${unnamed > 1 ? 's' : ''}.`)
-    if (failed.length > 0) reasons.push(` Failed: ${failed.join(', ')}.`)
+  const reasons = [...notSaved].map(
+    ([kind, labels]) => ` Not saved, ${NOT_SAVED[kind]}: ${labels.join(', ')}.`
+  )
+  if (unnamed > 0)
+    reasons.push(` Not saved, no plugin name: ${String(unnamed)} tab${unnamed > 1 ? 's' : ''}.`)
+  if (failed.length > 0) reasons.push(` Failed: ${failed.join(', ')}.`)
+  if (keepingOpen.length > 0) reasons.push(keptOpen(keepingOpen))
+  if (reasons.length > 0) {
     const failures = failed.length > 0 ? `, failed ${String(failed.length)}` : ''
     addToast({
       type: 'warning',
@@ -402,12 +429,14 @@ function reportSaveAll(
 Saves every unsaved tab and reports them in one toast. Tabs are saved one at a time, so two tabs
 saving to one file meet the file check in turn. Into the open project, a tab whose save would
 need a prompt is not saved and is named in the report with the others of its kind; with no
-project, each tab is saved as Ctrl+S saves it, every prompt shown, and Cancel skips the tab.
+project, each tab is saved as Ctrl+S saves it, every prompt shown, and Cancel skips the tab. When
+the window `isClosing`, the report also names the tabs that keep it open.
 */
-export async function saveAllPlugins(): Promise<void> {
-  const ps = usePluginStore.getState()
+export async function saveAllPlugins({
+  isClosing = false
+}: { readonly isClosing?: boolean } = {}): Promise<void> {
   const project = useProjectStore.getState().project
-  const dirty = ps.openPlugins.filter((p) => ps.dirtyByPluginId[p.id] === true)
+  const dirty = unsavedTabs()
   const dirtyPlugins = dirty.filter((p) => p.meta.name)
   const outcome: SaveAllOutcome = { records: [], notSaved: new Map(), failed: [] }
   for (const tab of dirtyPlugins) {
@@ -419,5 +448,10 @@ export async function saveAllPlugins(): Promise<void> {
     }
   }
   if (outcome.records.length > 0) usePluginStore.getState().recordSaves(outcome.records)
-  reportSaveAll(outcome, dirty.length - dirtyPlugins.length, project === null)
+  reportSaveAll({
+    outcome,
+    unnamed: dirty.length - dirtyPlugins.length,
+    isNamingSaved: project === null,
+    keepingOpen: isClosing ? unsavedTabs() : []
+  })
 }

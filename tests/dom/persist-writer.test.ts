@@ -455,6 +455,45 @@ describe('saved state writer: a close after a failed write', () => {
   })
 })
 
+describe('saved state writer: a close the page itself asks for', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDownSession)
+
+  it('is held while a change cannot be written, with the failure on screen, and the next close goes', async () => {
+    expect.assertions(3)
+
+    const { settings, toasts } = await freshSession()
+    const { isCloseHeldByFailedWrite } = await import('../../src/renderer/src/stores/persist')
+    failSettingsWrites(quotaError())
+    settings.getState().setTheme('light')
+
+    expect(isCloseHeldByFailedWrite()).toBe(true)
+    expect(toasts.getState().toasts.map(({ message }) => message)).toStrictEqual([
+      expect.stringMatching(/^Storage is full: recent changes to settings/)
+    ])
+    expect(isCloseHeld()).toBe(false)
+  })
+
+  it('goes ahead once the change can be written again, and holds a later failure', async () => {
+    expect.assertions(2)
+
+    const { settings } = await freshSession()
+    const { isCloseHeldByFailedWrite } = await import('../../src/renderer/src/stores/persist')
+    failSettingsWrites(quotaError())
+    settings.getState().setTheme('light')
+    vi.advanceTimersByTime(FLUSH_MAX_DELAY_MS)
+    restoreWrites()
+
+    expect(isCloseHeldByFailedWrite()).toBe(false)
+
+    failSettingsWrites(quotaError())
+    settings.getState().setTheme('dark')
+
+    expect(isCloseHeld()).toBe(true)
+  })
+})
+
 describe('saved state writer: a close after a failed write, in the app', () => {
   beforeEach(setUp)
 

@@ -1,6 +1,10 @@
 // Closing the packaged app while a plugin is unsaved: main asks once, with Cancel as the default,
-// whichever way the window is closed, and the app quits cleanly only when the user discards.
+// whichever way the window is closed, and the app quits cleanly only when the user discards or has
+// every plugin saved first.
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
+import { compileCheck } from '../../src/main/services/syntax-check'
 import type { PersistedKey } from '../../src/renderer/src/stores/persist'
 import {
   assertDialogsDrained,
@@ -11,8 +15,10 @@ import {
   loadFixtureProject,
   newPlugin,
   openFromBrowser,
+  pluginsDirectory,
   queueDialog,
   savedTabs,
+  settle,
   tabNames,
   test
 } from '../fixtures/app'
@@ -61,6 +67,12 @@ async function promptCount(app: ElectronApplication): Promise<number> {
   return prompts.length
 }
 
+async function closeFromMain(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0]?.close()
+  })
+}
+
 test('asks once from the title-bar close with only a background tab unsaved', async ({ twin }) => {
   const { app, page } = twin
   await loadFixtureProject(app, page)
@@ -91,25 +103,41 @@ test('asks once from the title-bar close with only a background tab unsaved', as
 test('asks once when the window is closed from main and exits on discard', async ({ twin }) => {
   const { app, page } = twin
   await newUnsavedPlugin(page)
-  const closeFromMain = async (): Promise<void> => {
-    await app.evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows()[0]?.close()
-    })
-  }
 
   await queueDialog(app, 'showMessageBoxSync', 'cancel')
-  await closeFromMain()
+  await closeFromMain(app)
   await expect.poll(async () => promptCount(app)).toBe(1)
   const [prompt] = await closePrompts(app)
   expect(field(prompt, 'defaultId')).toBe(field(prompt, 'cancelId'))
   expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
   await assertDialogsDrained(app)
 
-  // Close without saving: the only other button
-  await queueDialog(app, 'showMessageBoxSync', 'confirm')
+  // Close without saving: the last of the three buttons
+  await queueDialog(app, 'showMessageBoxSync', 2)
   const child = app.process()
   const closed = app.waitForEvent('close')
-  await closeFromMain()
+  await closeFromMain(app)
   await closed
   await expect.poll(() => child.exitCode).toBe(0)
+})
+
+test('save all and close writes the file and closes the window', async ({ twin }) => {
+  const { app, page } = twin
+  const project = await loadFixtureProject(app, page)
+  await newUnsavedPlugin(page)
+  await page.getByTestId('meta-name').fill('Synthetic_SavedAtClose')
+  await settle(page)
+  const file = path.join(pluginsDirectory(project), 'Synthetic_SavedAtClose.js')
+  expect(existsSync(file)).toBe(false)
+
+  await queueDialog(app, 'showMessageBoxSync', 1)
+  const child = app.process()
+  const closed = app.waitForEvent('close')
+  await closeFromMain(app)
+  await closed
+  await expect.poll(() => child.exitCode).toBe(0)
+
+  const code = readFileSync(file, 'utf8')
+  expect(code).toContain('@plugindesc Not saved yet')
+  expect(compileCheck(code, file)).toBeNull()
 })

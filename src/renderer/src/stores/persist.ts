@@ -568,19 +568,31 @@ function flushWhenHidden(): void {
 // Whether a close was already held back this session
 const closeHold: { isUsed: boolean } = { isUsed: false }
 
-// The last write runs as the page unloads. The first time it leaves a change unwritten, the unload
-// is held back, so main asks before the window goes and the failure is on screen; the next close
-// is the user's decision.
-function flushBeforeUnload(event: Event): void {
+/**
+Writes every pending change now, for a close about to happen; true when one could not be written.
+Its failure is then on screen, and the next close is not held back for it: that one is the user's
+decision.
+*/
+export function isCloseHeldByFailedWrite(): boolean {
   flushPersistedState()
   // a store whose write failed stays pending
-  if (pendingWrites.size === 0 || closeHold.isUsed) return
+  if (pendingWrites.size === 0) return false
   closeHold.isUsed = true
-  event.preventDefault()
   const onScreen = new Set(useToastStore.getState().toasts.map(({ message }) => message))
   for (const name of pendingWrites.keys()) {
     const message = failureNotices.get(name)
     if (message !== undefined && !onScreen.has(message)) showFailure(name, message)
+  }
+  return true
+}
+
+// The last write runs as the page unloads. The first time it leaves a change unwritten, the unload
+// is held back, so main asks before the window goes.
+function flushBeforeUnload(event: Event): void {
+  if (closeHold.isUsed) {
+    flushPersistedState()
+  } else if (isCloseHeldByFailedWrite()) {
+    event.preventDefault()
   }
 }
 

@@ -42,6 +42,7 @@ export const IPC_CHANNELS = {
   WINDOW_CLOSE: 'window-close',
   WINDOW_IS_MAXIMIZED: 'window-is-maximized',
   WINDOW_MAXIMIZED_CHANGED: 'window-maximized-changed',
+  WINDOW_SAVE_ALL_AND_CLOSE: 'window-save-all-and-close',
 
   // Logging
   LOG_OPEN_FOLDER: 'log:open-folder',
@@ -241,6 +242,7 @@ One-way channels from main to the window
 */
 interface EventContract {
   [IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED]: [isMaximized: boolean]
+  [IPC_CHANNELS.WINDOW_SAVE_ALL_AND_CLOSE]: []
 }
 
 export type InvokeChannel = keyof InvokeContract
@@ -282,7 +284,8 @@ export const SEND_CHANNELS = [
 @internal exported for tests
 */
 export const EVENT_CHANNELS = [
-  IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED
+  IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED,
+  IPC_CHANNELS.WINDOW_SAVE_ALL_AND_CLOSE
 ] as const satisfies readonly EventChannel[]
 
 type Invoker<C extends InvokeChannel> = (...args: InvokeArgs<C>) => Promise<InvokeResult<C>>
@@ -318,6 +321,10 @@ interface WindowAPI {
   close: Sender<typeof IPC_CHANNELS.WINDOW_CLOSE>
   isMaximized: Invoker<typeof IPC_CHANNELS.WINDOW_IS_MAXIMIZED>
   onMaximizeChange: Subscriber<typeof IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED>
+  /**
+  Calls back when the user, asked about a closing window, chose to save everything and then close it
+  */
+  onSaveAllAndClose: Subscriber<typeof IPC_CHANNELS.WINDOW_SAVE_ALL_AND_CLOSE>
   /**
   Shows the whole page at `factor` times its plain size; the preload does it without asking main
   */

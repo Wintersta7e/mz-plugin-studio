@@ -32,7 +32,7 @@ import {
   useSettingsStore,
   useToastStore
 } from './stores'
-import { formatRestoreReport, takeRestoreReport } from './stores/persist'
+import { formatRestoreReport, isCloseHeldByFailedWrite, takeRestoreReport } from './stores/persist'
 import { startHistoryRecording } from './stores/history-store'
 import { SettingsDialog } from './components/settings/SettingsDialog'
 import { ShortcutsDialog } from './components/settings/ShortcutsDialog'
@@ -41,7 +41,7 @@ import { closeTabAsking } from './lib/close-tab'
 import { shortcutToHandle, type CommandId } from './lib/shortcuts'
 import { createEmptyPlugin, type PluginDefinition } from './types/plugin'
 import type { MZProject } from './types/mz'
-import { saveAllPlugins, savePlugin } from './lib/save-plugin'
+import { hasUnsavedTab, saveAllPlugins, savePlugin } from './lib/save-plugin'
 import { NOTICE_MS } from './stores/toast-store'
 import { PREVIEW_WIDTH_DEFAULT, PREVIEW_WIDTH_MAX, PREVIEW_WIDTH_MIN } from './stores/ui-store'
 import { offerReloadFromProject } from './lib/raw-mode'
@@ -189,14 +189,43 @@ function usePreviewResize(): PreviewResize {
   return { previewWidth, startResize, resizeByKey, resetWidth }
 }
 
+// Says in a toast why the window the user is closing stays open
+function notifyKeptOpen(message: string): void {
+  useToastStore.getState().addToast({ type: 'warning', message, duration: NOTICE_MS })
+}
+
+// Saves every unsaved tab and then closes the window. It stays open, saying why, while a tab is
+// still unsaved or the app cannot write its own saved state
+async function saveAllAndClose(): Promise<void> {
+  await saveAllPlugins({ isClosing: true })
+  if (hasUnsavedTab()) return
+  if (isCloseHeldByFailedWrite()) {
+    notifyKeptOpen(
+      'The window stayed open: your plugin files are saved, but the app could not save its open tabs and settings for the next start. Close the window again to close it anyway.'
+    )
+    return
+  }
+  globalThis.api.window.close()
+}
+
 // Holding back the unload while any tab is unsaved makes main ask before the window closes,
-// however it is closed
-function useUnloadGuard(): void {
+// however it is closed; main tells the page when the answer is to save everything first
+function useWindowClosing(isSavingRef: RefObject<boolean>): void {
+  useEffect(() => {
+    return globalThis.api.window.onSaveAllAndClose(() => {
+      if (isSavingRef.current) {
+        notifyKeptOpen(
+          'A save is still running, so the window stayed open. Close it again when the save has finished.'
+        )
+        return
+      }
+      runSave(isSavingRef, saveAllAndClose)
+    })
+  }, [isSavingRef])
+
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
-      // Check ALL open plugins for unsaved changes, not just the active one
-      const state = usePluginStore.getState()
-      if (Object.values(state.dirtyByPluginId).some(Boolean)) event.preventDefault()
+      if (hasUnsavedTab()) event.preventDefault()
     }
 
     addEventListener('beforeunload', handleBeforeUnload)
@@ -498,7 +527,7 @@ function App(): ReactElement {
   const resize = usePreviewResize()
 
   useEffect(() => startHistoryRecording(usePluginStore), [])
-  useUnloadGuard()
+  useWindowClosing(isSavingRef)
   const { openProject, openRecentProject } = useProjectOpening()
   useShortcuts({
     isSavingRef,

@@ -48,7 +48,10 @@ describe('ipc contract', () => {
         'window-minimize'
       ].toSorted(byCodeUnit)
     )
-    expect([...EVENT_CHANNELS]).toStrictEqual(['window-maximized-changed'])
+    expect([...EVENT_CHANNELS]).toStrictEqual([
+      'window-maximized-changed',
+      'window-save-all-and-close'
+    ])
   })
 
   it('derives the window API from the contract', () => {
@@ -75,9 +78,12 @@ describe('ipc contract', () => {
       expectTypeOf<API['window']['onMaximizeChange']>().toEqualTypeOf<
         (callback: (isMaximized: boolean) => void) => () => void
       >(),
+      expectTypeOf<API['window']['onSaveAllAndClose']>().toEqualTypeOf<
+        (callback: () => void) => () => void
+      >(),
       expectTypeOf<API['window']['setZoomFactor']>().toEqualTypeOf<(factor: number) => void>()
     ]
 
-    expect(typeChecks).toStrictEqual([true, true, true, true, true, true, true, true])
+    expect(typeChecks).toStrictEqual([true, true, true, true, true, true, true, true, true])
   })
 })

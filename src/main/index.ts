@@ -87,7 +87,13 @@ function createWindow(): void {
   // The page holds back its unload while any plugin is unsaved: ask before the window closes
   const win = mainWindow
   win.webContents.on('will-prevent-unload', (event) => {
-    handleWillPreventUnload(event, (options) => dialog.showMessageBoxSync(win, options))
+    handleWillPreventUnload(
+      event,
+      (options) => dialog.showMessageBoxSync(win, options),
+      () => {
+        emit(win.webContents, IPC_CHANNELS.WINDOW_SAVE_ALL_AND_CLOSE)
+      }
+    )
   })
 
   mainWindow.webContents.setWindowOpenHandler(

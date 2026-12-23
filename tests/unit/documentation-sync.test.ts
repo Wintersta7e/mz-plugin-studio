@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import * as ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { ALL_PARAM_TYPES } from '../../src/shared/types/plugin'
+import { closePromptOptions } from '../../src/main/close-prompt'
 import { CATEGORIES } from '../../src/renderer/src/lib/generator/templates/types'
 import { keyedCommands, keyLabel } from '../../src/renderer/src/lib/shortcuts'
 import { TEST_DIRS } from '../helpers/test-directories'
@@ -216,6 +217,21 @@ describe('the user guide lists the keyboard shortcuts', () => {
     expect(rows).toStrictEqual(
       keyedCommands().map(({ key, description }) => [`**${keyLabel(key)}**`, description])
     )
+  })
+})
+
+describe('the user guide describes the question a closing window asks', () => {
+  it("the guide's close-prompt section names the prompt's buttons", () => {
+    const [, section = ''] = read('docs/USER_GUIDE.md').split('\n### Closing the Window\n', 2)
+    const [text = ''] = section.split(/\n(?:#|---)/, 1)
+    const named = text
+      .matchAll(/^- \*\*(.+?)\*\*/gm)
+      .map((match) => match.at(1))
+      .toArray()
+    process.stdout.write(`docs: close buttons ${String(named.length)}\n`)
+
+    expect(named.length).toBeGreaterThan(0)
+    expect(named).toStrictEqual(closePromptOptions().buttons)
   })
 })
 
