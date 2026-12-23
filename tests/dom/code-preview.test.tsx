@@ -332,6 +332,10 @@ describe('code preview export under another file name', () => {
     const removeFolder = await setUp()
     act(() => {
       usePluginStore.getState().addCommand(createEmptyCommand())
+      // Generated code reads its name from its file; this command is registered under a typed one
+      usePluginStore
+        .getState()
+        .setCustomCode("PluginManager.registerCommand('Alpha', 'Go', () => {});")
     })
     return removeFolder
   })

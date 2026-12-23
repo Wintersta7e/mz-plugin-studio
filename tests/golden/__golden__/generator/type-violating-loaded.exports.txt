@@ -466,8 +466,8 @@ undefined: imported true, created false
 
 // ==== case: fileNameMismatch
 Fixture-Loaded.js: null
-fixture-loaded.js: {"commands":true,"parameters":false}
-Other.js: {"commands":true,"parameters":true}
+fixture-loaded.js: null
+Other.js: null
 
 // ==== case: fileNameMismatch, own code quoting the name
 Fixture-Loaded.js: null

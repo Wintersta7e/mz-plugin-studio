@@ -28,14 +28,7 @@ import {
   takeManifest
 } from '../fixtures/mz-project'
 import { trackedFiles } from '../global-setup'
-import {
-  commandPluginOf,
-  uncalledScript,
-  verdictOf,
-  type CaseVerdict,
-  type MzCase,
-  type MzLevel
-} from './cases'
+import { uncalledScript, verdictOf, type CaseVerdict, type MzCase, type MzLevel } from './cases'
 import {
   mzObserver,
   OBSERVER_MODULE,
@@ -234,7 +227,7 @@ function install(copy: string, config: ObserverConfig, kase?: MzCase): void {
     ...(config.probes !== undefined && { scripts: PROBE_SCRIPTS }),
     ...(kase !== undefined && {
       plugin: { file: kase.file, source: kase.code, parameters: kase.load?.stored ?? {} },
-      commandPlugin: commandPluginOf(kase),
+      commandPlugin: kase.file,
       images: storedImages(
         kase.expectation?.case.definition.parameters ?? [],
         kase.load?.stored ?? {}

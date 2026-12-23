@@ -12,7 +12,8 @@ import {
   parametersFrom,
   requireMethods,
   type MzLoadReport,
-  type MzRuntime
+  type MzRuntime,
+  GAME_URL
 } from './mz-runtime'
 
 export const CORESCRIPT_FILES = ['rmmz_core.js', 'rmmz_managers.js', 'rmmz_objects.js'] as const
@@ -55,11 +56,12 @@ interface Host {
   append(script: { src?: unknown; onerror?: unknown }): void
 }
 
-// Runs inside the context before the core scripts: a stand-in that answers every read, call and
+// Runs inside the context before the core scripts, given the game's address: a stand-in that answers every read, call and
 // construction with another stand-in (the rendering library, and anything a canvas draws with),
-// and a document whose elements are plain objects and whose body runs an appended script.
+// and a document whose elements are plain objects and whose body runs an appended script, which
+// is the document's current script, by its full address, while it runs.
 const BROWSER_SOURCE = `
-(host) => {
+(host, gameUrl) => {
   const make = () => new Proxy(function () {}, {
     get: () => make(),
     set: () => true,
@@ -71,7 +73,18 @@ const BROWSER_SOURCE = `
   globalThis.PIXI = make();
   globalThis.document = {
     createElement: () => ({ style: {}, getContext: () => make() }),
-    body: { appendChild: (element) => { host.append(element); return element; } }
+    currentScript: null,
+    body: {
+      appendChild: (element) => {
+        document.currentScript = { src: gameUrl + element.src };
+        try {
+          host.append(element);
+        } finally {
+          document.currentScript = null;
+        }
+        return element;
+      }
+    }
   };
 }
 `
@@ -167,7 +180,7 @@ export function createMzCorescript(directory: string): MzRuntime {
   // eslint-disable-next-line sonarjs/code-eval -- runs the browser shim in the test runtime context
   const installBrowser: unknown = new Script(BROWSER_SOURCE).runInContext(context)
   if (typeof installBrowser !== 'function') throw new TypeError('the browser stand-in did not load')
-  Reflect.apply(installBrowser, undefined, [host])
+  Reflect.apply(installBrowser, undefined, [host, GAME_URL])
   for (const script of scripts) script.runInContext(context, { timeout: TIMEOUT_MS })
   installStandInsAround(context)
   // eslint-disable-next-line sonarjs/code-eval -- reads the observed state from the test runtime context

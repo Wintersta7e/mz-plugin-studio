@@ -867,6 +867,25 @@ interface SetLoad {
 }
 
 /**
+Loads a case under the name `stem` with the values of `set`, reporting each load error and each
+parameter the code reads otherwise than its header declares it.
+*/
+function loadSet(
+  createRuntime: () => MzRuntime,
+  run_: CaseRun,
+  { stem, observation, header }: CaseReading & { stem: string },
+  set: ValueSetName
+): SetLoad {
+  const stored = valueSet(set, header.parameters, header.structs)
+  const loaded = loadCase(createRuntime, stem, observation.code, stored)
+  run_.report.counts.loads++
+  for (const error of loaded.errors) run_.addFinding('load-error', error)
+  const what = run_.c.kind === 'raw-mode' ? 'added parameter' : 'parameter'
+  run_.compare(what, set, header.parameters, stored, loaded.parameters)
+  return { run_, loaded, stem, set, structs: header.structs }
+}
+
+/**
 Command names the app refuses, as the header line holds them, and which header names belong
 to no accepted command.
 */
@@ -922,7 +941,7 @@ function runGenerated(
   run_: CaseRun,
   observation: Observation
 ): void {
-  const { c, report } = run_
+  const { c } = run_
   const header = PluginParser.parsePlugin(c.code, c.fileName)
   const stem = stemOf(c.fileName)
   const declaredCommands = new Set(header.commands.map((command) => command.name))
@@ -942,16 +961,11 @@ function runGenerated(
     }
   }
   for (const set of VALUE_SETS) {
-    const stored = valueSet(set, header.parameters, header.structs)
-    const loaded = loadCase(createRuntime, stem, observation.code, stored)
-    report.counts.loads++
-    for (const error of loaded.errors) run_.addFinding('load-error', error)
-    run_.compare('parameter', set, header.parameters, stored, loaded.parameters)
-    const load: SetLoad = { run_, loaded, stem, set, structs: header.structs }
+    const load = loadSet(createRuntime, run_, { stem, observation, header }, set)
     for (const command of header.commands) {
       runGeneratedCommand(load, command, observation, isReadOfRefused)
     }
-    const undeclared = run(loaded, stem, UNDECLARED_COMMAND, {})
+    const undeclared = run(load.loaded, stem, UNDECLARED_COMMAND, {})
     if (undeclared.ran) run_.addFinding('command-keys', `${show(UNDECLARED_COMMAND)} ran`)
   }
   renames(createRuntime, run_, observation, header)
@@ -1055,30 +1069,24 @@ function runRawMode(
   observation: Observation,
   ranUnedited: ReadonlySet<string> | undefined
 ): Set<string> {
-  const { c, report } = run_
+  const { c } = run_
   const header = PluginParser.parsePlugin(c.code, c.fileName)
   // A file whose own code reads its parameters under another name is loaded under that name,
-  // the only one under which its code finds them; events still call its commands by file name
-  const stem = stemOf(c.fileName)
-  let loadName = stem
+  // the only one under which its code finds them; events call its commands by that file's name
+  let stem = stemOf(c.fileName)
   const ownName = ownParametersName(c.code)
   if (ownName !== null && ownName !== stem) {
     run_.exempt('ownName', c.id)
-    loadName = ownName
+    stem = ownName
   }
   run_.undeclaredKeysExempt = findAnnotationBlocks(c.code).every((b) => b.kind !== 'main')
   const ran = new Set<string>()
   for (const set of VALUE_SETS) {
-    const stored = valueSet(set, header.parameters, header.structs)
-    const loaded = loadCase(createRuntime, loadName, observation.code, stored)
-    report.counts.loads++
-    for (const error of loaded.errors) run_.addFinding('load-error', error)
-    run_.compare('added parameter', set, header.parameters, stored, loaded.parameters)
+    const load = loadSet(createRuntime, run_, { stem, observation, header }, set)
     // An added command the header could not declare (no main block) is still run by its name
     const undeclared = observation.commandNames
       .filter((name) => header.commands.every((command) => command.name !== name))
       .map((name): CommandHeader => ({ name, args: [] }))
-    const load: SetLoad = { run_, loaded, stem, set, structs: header.structs }
     runRawModeCommands(load, [...header.commands, ...undeclared], ran)
   }
   const declared = new Set(header.commands.map((command) => command.name))
@@ -1345,7 +1353,7 @@ export function judgeLoad(
   const judged: SetLoad = {
     run_,
     loaded,
-    stem: stemOf(c.fileName),
+    stem: expectation.loadName,
     set: load.set,
     structs: header.structs
   }

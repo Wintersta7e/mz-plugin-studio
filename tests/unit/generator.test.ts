@@ -10,6 +10,7 @@ import {
   sourceParseError
 } from '../../src/renderer/src/lib/generator/index'
 import { IDENTIFIER_NAME, isIdentifierName } from '../../src/renderer/src/lib/generator/naming'
+import { ownNameDeclaration } from '../../src/renderer/src/lib/generator/own-name'
 import { GENERATOR_ENTRIES } from '../golden/corpus/generator'
 import { parameterConstant } from '../helpers/generated-names'
 import type {
@@ -582,7 +583,7 @@ describe('generateRawMode: code for added items', () => {
     plugin.parameters.push(param('newParam', { default: 'x' }))
     const result = save(plugin, opened)
 
-    expect(result).toContain("const PLUGIN_NAME = 'RawPlugin';")
+    expect(result).toContain(ownNameDeclaration('PLUGIN_NAME', 'RawPlugin'))
     expect(result).toContain('const params = PluginManager.parameters(PLUGIN_NAME);')
     expect(result).toContain('const newParam =')
     expect(compileCheck(result, 'plugin.js')).toBeNull()

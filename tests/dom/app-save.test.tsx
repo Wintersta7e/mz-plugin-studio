@@ -374,12 +374,16 @@ const RENAMED = {
   buttons: ['Cancel', 'Choose another file', 'Save anyway']
 }
 
-// Opens the unsaved plugin "Alpha" with a command and a parameter.
+// Opens the unsaved plugin "Alpha" with a command and a parameter, whose own code registers a
+// command under the typed name.
 function openWithBoth(): string {
   const id = openTab('Alpha')
   act(() => {
     usePluginStore.getState().addCommand(createEmptyCommand())
     usePluginStore.getState().addParameter(createEmptyParameter())
+    usePluginStore
+      .getState()
+      .setCustomCode("PluginManager.registerCommand('Alpha', 'Go', () => {});")
   })
   return id
 }

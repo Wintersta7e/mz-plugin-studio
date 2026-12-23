@@ -1,8 +1,8 @@
 import type { PluginBaseline, PluginDefinition } from '../../types/plugin'
-import { escapeJSString } from './escape'
 import { generateHeader, generateStructDefinition } from './header'
 import { generateAccessorParser, quotedAnnotationName, registrationLines } from './body'
 import { camelCase } from './naming'
+import { ownNameDeclaration } from './own-name'
 import {
   parseScript,
   type AnyNode,
@@ -503,7 +503,7 @@ function pluginNameAt(
   added.nameConstant ??= freeName(place, 'PLUGIN_NAME')
   return {
     name: added.nameConstant,
-    line: `    const ${added.nameConstant} = '${escapeJSString(added.pluginName)}';`
+    line: ownNameDeclaration(added.nameConstant, added.pluginName)
   }
 }
 

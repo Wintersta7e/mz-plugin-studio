@@ -49,6 +49,21 @@ export interface MzRuntime {
 const TIMEOUT_MS = 2000
 
 /**
+The address of the game's folder, as a script element's `src` gives it
+*/
+export const GAME_URL = 'https://game.invalid/'
+
+/**
+The address the game loads `path` from, encoded as MZ encodes a file name
+*/
+const scriptUrl = (path: string): string =>
+  GAME_URL +
+  path
+    .split('/')
+    .map((part) => encodeURIComponent(part))
+    .join('/')
+
+/**
 `sub/Foo` → `Foo`: a plugin is known by the last segment of its name.
 */
 export const lastSegment = (name: string): string => name.slice(name.lastIndexOf('/') + 1)
@@ -119,6 +134,8 @@ const LOADER = new Script(
 (() => {
   const stored = Object.create(null);
   const commands = Object.create(null);
+  const page = { currentScript: null };
+  globalThis.document = page;
   globalThis.PluginManager = {
     parameters(name) {
       return stored[String(name).toLowerCase()] || {};
@@ -137,6 +154,10 @@ const LOADER = new Script(
       fn.call(self, args);
       return true;
     },
+    // The script the page is running, by its address; no address once it has run
+    running(src) {
+      page.currentScript = src === undefined ? null : { src };
+    },
     interpreter: {}
   };
 })();
@@ -151,7 +172,7 @@ export function createMzShim(): MzRuntime {
   const context = createContext({})
   installStandIns(context)
   const loaded: unknown = LOADER.runInContext(context)
-  const loader = requireMethods(loaded, 'the plugin loader', 'store', 'call')
+  const loader = requireMethods(loaded, 'the plugin loader', 'store', 'call', 'running')
   const interpreter: unknown = Reflect.get(loader, 'interpreter')
   if (typeof interpreter !== 'object' || interpreter === null) {
     throw new TypeError('the plugin loader has no interpreter')
@@ -172,11 +193,14 @@ export function createMzShim(): MzRuntime {
           errors.push({ name: entry.name, message: `Failed to load: ${path}` })
           continue
         }
+        loader.running(scriptUrl(path))
         try {
           // eslint-disable-next-line sonarjs/code-eval -- runs a plugin script in the test runtime context
           new Script(source, { filename: path }).runInContext(context, { timeout: TIMEOUT_MS })
         } catch (error) {
           errors.push({ name: entry.name, message: describeThrown(error) })
+        } finally {
+          loader.running()
         }
       }
       return { errors }

@@ -189,7 +189,7 @@ describe('meta editor fields in the plugin code', () => {
     const lines = [
       ' * @author Sample Author\n',
       ' * @url https://example.com/alpha\n',
-      "const PLUGIN_NAME = 'Alpha';"
+      "})('Alpha');"
     ]
     await waitFor(() => {
       expect(lines.filter((line) => !preview().includes(line))).toStrictEqual([])

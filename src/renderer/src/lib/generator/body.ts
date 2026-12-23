@@ -13,6 +13,7 @@ import {
   generateStructDefinition
 } from './header'
 import { camelCase } from './naming'
+import { ownNameDeclaration } from './own-name'
 import { stripCommentsOnly } from '../../../../shared/override-extractor'
 
 /**
@@ -76,7 +77,7 @@ function generateBody(plugin: PluginDefinition): string {
 
   // Plugin name constant
   const pluginName = plugin.meta.name || 'NewPlugin'
-  lines.push(`    const PLUGIN_NAME = '${escapeJSString(pluginName)}';`)
+  lines.push(ownNameDeclaration('PLUGIN_NAME', pluginName))
   lines.push('')
 
   // Parse parameters if any exist

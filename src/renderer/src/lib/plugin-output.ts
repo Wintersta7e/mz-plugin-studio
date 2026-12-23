@@ -9,6 +9,7 @@ import {
   sourceParseError
 } from './generator'
 import { escapeJSDoubleQuote, escapeJSString } from './generator/escape'
+import { withoutOwnName } from './generator/own-name'
 import { parseScript, type Program } from './generator/parse'
 
 export type OutputRefusal =
@@ -71,18 +72,21 @@ export const fileNameOf = (path: string): string => path.split(/[\\/]/).pop() ??
 /**
 What a plugin would lose in a game when `code`, the code a save writes, is saved to `filePath`:
 MZ finds its commands by the exact file name and its parameters by the file name in any letter
-case. Null when nothing, and when `code` never quotes the plugin's name: such code, as a loaded
-plugin's own may, reads its name from its file.
+case. Null when nothing, and when the plugin's own code never quotes its name: generated code
+reads the name from its file, as a loaded plugin's own may.
 */
 export function fileNameMismatch(
-  plugin: Pick<PluginDefinition, 'meta' | 'parameters' | 'commands'>,
+  plugin: PluginDefinition,
   filePath: string,
   code: string
 ): { commands: boolean; parameters: boolean } | null {
   const name = plugin.meta.name
   if (!name) return null
   const quoted = [`'${escapeJSString(name)}'`, `"${escapeJSDoubleQuote(name)}"`, `\`${name}\``]
-  if (quoted.every((literal) => !code.includes(literal))) return null
+  // In code generated whole, only the Code tab's text can name the plugin
+  const own = code === generatePlugin(plugin) ? (plugin.customCode ?? '') : code
+  const ownCode = withoutOwnName(own, name)
+  if (quoted.every((literal) => !ownCode.includes(literal))) return null
   const stem = fileNameOf(filePath).replace(/\.js$/i, '')
   const isCommands = plugin.commands.length > 0 && stem !== name
   const isParameters = plugin.parameters.length > 0 && stem.toLowerCase() !== name.toLowerCase()

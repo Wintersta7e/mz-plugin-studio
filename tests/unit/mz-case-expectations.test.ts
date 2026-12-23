@@ -45,12 +45,11 @@ function runLoad(expectation: CaseExpectation, load: LoadPlan): LoadRecord {
     [{ name: expectation.loadName, status: true, description: '', parameters: load.stored }],
     new Map([[`js/plugins/${expectation.loadName}.js`, expectation.observedCode]])
   )
-  const stem = expectation.case.fileName.replace(/\.js$/i, '')
   const ran: string[] = []
   for (const command of load.commands) {
     let isRan: boolean
     try {
-      isRan = runtime.runCommand([stem, command.name, command.name, command.args])
+      isRan = runtime.runCommand([expectation.loadName, command.name, command.name, command.args])
     } catch {
       isRan = true
     }

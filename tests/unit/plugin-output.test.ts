@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { generatePlugin, generateRawMode } from '../../src/renderer/src/lib/generator'
+import { escapeJSString } from '../../src/renderer/src/lib/generator/escape'
+import { PluginParser } from '../../src/main/services/plugin-parser'
 import {
   fileNameMismatch,
   generatePluginOutput,
@@ -35,9 +37,12 @@ const named = (
     parameters: parameters ? [createEmptyParameter()] : []
   }
 }
-// Generated code names the plugin in a string, as it always does
-const mismatch = (plugin: PluginDefinition, path: string): ReturnType<typeof fileNameMismatch> =>
-  fileNameMismatch(plugin, path, generatePlugin(plugin))
+// The plugin's own code names it in a string, as an inserted command template does
+const mismatch = (plugin: PluginDefinition, path: string): ReturnType<typeof fileNameMismatch> => {
+  const customCode = `PluginManager.registerCommand('${escapeJSString(plugin.meta.name)}', 'Go', () => {});`
+  const naming = { ...plugin, customCode }
+  return fileNameMismatch(naming, path, generatePlugin(naming))
+}
 
 const NO_MAIN_BLOCK = ['Fixture_JaOnly.js', 'Fixture_NoBlock.js']
 
@@ -165,9 +170,54 @@ describe(generatePluginOutput, () => {
   })
 })
 
-describe(fileNameMismatch, () => {
-  const both = named('Foo', { commands: true, parameters: true })
+const both = named('Foo', { commands: true, parameters: true })
 
+describe('file name mismatch of code that reads its name from its file', () => {
+  it.each(['Foo', "It's", 'A\\B'])(
+    'is null for generated code, whose only %s is what it falls back to',
+    (name) => {
+      const plugin = named(name, { commands: true, parameters: true })
+
+      expect(fileNameMismatch(plugin, 'Bar.js', generatePlugin(plugin))).toBeNull()
+    }
+  )
+
+  it('is null for generated code that quotes the name as a parameter, a default or in the help', () => {
+    const plugin: PluginDefinition = {
+      ...both,
+      meta: { ...both.meta, help: 'Turn "Foo" on first.' },
+      parameters: [{ ...createEmptyParameter(), name: 'Foo', default: 'Foo' }]
+    }
+
+    expect(generatePlugin(plugin)).toContain("params['Foo']")
+    expect(fileNameMismatch(plugin, 'Bar.js', generatePlugin(plugin))).toBeNull()
+  })
+
+  it.each(['\n', '\r\n'])('is null for a generated file opened again, line ending %j', (eol) => {
+    const file = generatePlugin(both).split('\n').join(eol)
+    const opened = PluginParser.parsePlugin(file, 'Foo.js')
+    const added = { ...opened, commands: [...opened.commands, createEmptyCommand()] }
+
+    const code = generateRawMode(added, toBaseline(opened))
+
+    expect(fileNameMismatch(added, 'Bar.js', code)).toBeNull()
+  })
+
+  it.each(['\n', '\r\n'])(
+    'is null for a file whose only name is in the code raw mode added, line ending %j',
+    (eol) => {
+      const file = ['/*:', ' * @target MZ', ' */', '(() => {', '  start();', '})();', ''].join(eol)
+      const opened = PluginParser.parsePlugin(file, 'Foo.js')
+      const added = { ...opened, commands: [createEmptyCommand()] }
+      const code = generateRawMode(added, toBaseline(opened))
+
+      expect(code).toContain("'Foo'")
+      expect(fileNameMismatch(added, 'Bar.js', code)).toBeNull()
+    }
+  )
+})
+
+describe(fileNameMismatch, () => {
   it('is null for a file named after the plugin', () => {
     expect(mismatch(both, 'Foo.js')).toBeNull()
   })

@@ -59,15 +59,6 @@ export interface CaseVerdict {
 const stemOf = (fileName: string): string => fileName.replace(/\.js$/i, '')
 
 /**
-The plugin name the event calls the case's commands by: the file the app saved it as, which
-differs from the file it is installed as only when its own code reads its parameters under
-another name.
-*/
-export function commandPluginOf(kase: MzCase): string {
-  return kase.expectation === undefined ? kase.file : stemOf(kase.expectation.case.fileName)
-}
-
-/**
 A plugin judged by the expectations as a generated one is: its header read from its own code,
 its first load (the header's defaults).
 */

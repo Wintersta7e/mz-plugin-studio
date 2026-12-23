@@ -4,8 +4,15 @@
 // stand-in's own behaviour is tested first, on plugins written here.
 import { describe, expect, it } from 'vitest'
 import { generatePlugin } from '../../src/renderer/src/lib/generator/index'
+import { ownNameDeclaration } from '../../src/renderer/src/lib/generator/own-name'
 import { fileNameMismatch } from '../../src/renderer/src/lib/plugin-output'
-import { ALL_PARAM_TYPES, type PluginDefinition } from '../../src/shared/types/plugin'
+import {
+  ALL_PARAM_TYPES,
+  createEmptyCommand,
+  createEmptyParameter,
+  createEmptyPlugin,
+  type PluginDefinition
+} from '../../src/shared/types/plugin'
 import { GENERATOR_ENTRIES } from '../golden/corpus/generator'
 import {
   CONFORMANCE_KINDS,
@@ -156,15 +163,16 @@ function fixtureGeneratedDefinition(): PluginDefinition {
 const fixtureGenerated = fixtureGeneratedDefinition()
 const fixtureCode = generatePlugin(fixtureGenerated)
 
+const fixtureCase = (code: string): ConformanceCase => ({
+  id: 'fixture',
+  fileName: 'Fixture_Generated.js',
+  code,
+  kind: 'generated',
+  definition: fixtureGenerated
+})
+
 function kindsOf(code: string): Set<ConformanceKind> {
-  const bite: ConformanceCase = {
-    id: 'bite',
-    fileName: 'Fixture_Generated.js',
-    code,
-    kind: 'generated',
-    definition: fixtureGenerated
-  }
-  return new Set(runConformance(createMzShim, [bite]).findings.map((f) => f.kind))
+  return new Set(runConformance(createMzShim, [fixtureCase(code)]).findings.map((f) => f.kind))
 }
 
 /**
@@ -191,8 +199,8 @@ describe('conformance runner', () => {
 
   it('reports commands registered under another letter case of the plugin name', () => {
     const code = changedFixture(
-      "PLUGIN_NAME = 'Fixture_Generated'",
-      "PLUGIN_NAME = 'fixture_generated'"
+      'registerCommand(PLUGIN_NAME,',
+      'registerCommand(PLUGIN_NAME.toLowerCase(),'
     )
 
     expect(kindsOf(code).has('command-keys')).toBe(true)
@@ -214,6 +222,93 @@ describe('conformance runner', () => {
     const code = changedFixture("params['Speed']", "params['speed']")
 
     expect(kindsOf(code).has('header-code-differ')).toBe(true)
+  })
+})
+
+/**
+A page running the script at `address`
+*/
+const page = (address: string): object => ({ currentScript: { src: address } })
+
+describe('the name a generated plugin goes by', () => {
+  const empty = createEmptyPlugin()
+  const written: PluginDefinition = {
+    ...empty,
+    meta: { ...empty.meta, name: 'Written' },
+    commands: [{ ...createEmptyCommand(), name: 'Run' }],
+    parameters: [{ ...createEmptyParameter(), name: 'speed' }],
+    customCode: 'globalThis.goesBy = PLUGIN_NAME; globalThis.speed = params.speed;'
+  }
+
+  /**
+  The plugin named `Written`, loaded by `mz` from the file `file`
+  */
+  function loadAs(mz: MzRuntime, file: string): MzRuntime {
+    const code = generatePlugin(written)
+    const { errors } = mz.load([entry(file, { speed: '7' })], sources({ [file]: code }))
+
+    expect(errors).toStrictEqual([])
+
+    return mz
+  }
+
+  it.each(['Renamed', 'sub/Renamed', 'Größe 100% #1?', "It's.v2", '速度'])(
+    'is the name of its file, %s',
+    (file) => {
+      const mz = loadAs(createMzShim(), file)
+
+      expect(globalValue(mz, 'goesBy')).toBe(file.replace('sub/', ''))
+      expect(globalValue(mz, 'speed')).toBe('7')
+      expect(mz.runCommand([file, 'Run', '', {}])).toBe(true)
+    }
+  )
+
+  it.each<[string, object | undefined]>([
+    ['there is no document', undefined],
+    ['the page runs no script', { currentScript: null }],
+    ['the script has no address', page('')],
+    ['the address is not a .js file', page('https://game.invalid/bundle?of=a/Other.js')],
+    ['the address is only an extension', page('https://game.invalid/js/plugins/.js')],
+    ['the address does not decode', page('https://game.invalid/js/plugins/100%.js')]
+  ])('is the name it was written with when %s', (_why, document) => {
+    const mz = createMzShim()
+    Object.assign(mz.context, { document })
+    loadAs(mz, 'Written')
+
+    expect(globalValue(mz, 'goesBy')).toBe('Written')
+    expect(globalValue(mz, 'speed')).toBe('7')
+    expect(mz.runCommand(['Written', 'Run', '', {}])).toBe(true)
+  })
+
+  it('leaves the query and the hash of the address out', () => {
+    const mz = createMzShim()
+    Object.assign(mz.context, { document: page('file:///g/js/plugins/New%20Name.js?v=1/a.js#b/c') })
+    loadAs(mz, 'Written')
+
+    expect(globalValue(mz, 'goesBy')).toBe('New Name')
+  })
+})
+
+describe('a plugin with its name typed in the code', () => {
+  it('loses under another file name exactly what the save warning names', () => {
+    const typed = changedFixture(
+      ownNameDeclaration('PLUGIN_NAME', 'Fixture_Generated'),
+      "const PLUGIN_NAME = 'Fixture_Generated';"
+    )
+    const { renames } = runConformance(createMzShim, [fixtureCase(typed)])
+
+    expect(
+      renames.map((r) => [r.rename, fileNameMismatch(fixtureGenerated, r.fileName, typed)])
+    ).toStrictEqual([
+      ['case-swap', { commands: true, parameters: false }],
+      ['other-name', { commands: true, parameters: true }]
+    ])
+    expect(
+      renames.map((r) => ({ commands: r.commandsLost, parameters: r.parametersLost }))
+    ).toStrictEqual([
+      { commands: true, parameters: false },
+      { commands: true, parameters: true }
+    ])
   })
 })
 
@@ -255,7 +350,7 @@ describe('every generated and raw-mode plugin in the plugin loader', () => {
     }).toStrictEqual({ missing: [], unexpected: [] })
   })
 
-  it('loses the commands under a case-swapped file name, and everything under another name', () => {
+  it('keeps the commands under a case-swapped file name', () => {
     const { renames } = corpusReport()
     // A case listed as failing to load is never loaded under another name
     const withSomething = cases.filter(
@@ -269,12 +364,13 @@ describe('every generated and raw-mode plugin in the plugin loader', () => {
       new Set(withSomething.map((c) => c.id))
     )
 
-    for (const r of renames) {
-      expect(r.commandsLost, `${r.caseId} ${r.rename} commands`).toBe(r.hasCommands)
-      expect(r.parametersLost, `${r.caseId} ${r.rename} parameters`).toBe(
-        r.rename === 'other-name' && r.hasParameters
-      )
-    }
+    expect(renames.some((r) => r.hasCommands && r.hasParameters)).toBe(true)
+    // Nor is anything lost under another name
+    expect(
+      renames
+        .filter((r) => r.commandsLost || r.parametersLost)
+        .map((r) => `${r.caseId} ${r.rename}`)
+    ).toStrictEqual([])
   })
 
   it('the save warning names exactly what a plugin loses under another file name', () => {

@@ -78,8 +78,8 @@ test('the main views have no accessibility violations', async ({ twin }) => {
   // A new parameter's card opens expanded
   await page.getByTestId('param-add').click()
   await expect(page.getByTestId('param-add')).toBeVisible()
-  // The scan reads the preview once its text shows the added parameter, not the text before it
-  await previewShows(page, 'newParameter')
+  // The scan reads the preview once its text shows the added parameter's tag, not the text before
+  await previewShows(page, 'NewParameter')
   results.push(await scan(page, 'parameters'))
 
   await page.getByTestId('editor-tab-commands').click()
@@ -88,7 +88,7 @@ test('the main views have no accessibility violations', async ({ twin }) => {
   // The preview shows the new argument's tag, the last edit, and still the parameter added
   // above. Both sit in the header, in view in a window of the smallest screen; the command's
   // handler below them is not.
-  await previewShows(page, 'newParameter', 'arg')
+  await previewShows(page, 'NewParameter', 'arg')
   results.push(await scan(page, 'commands'))
 
   await page.getByTestId('settings-open').click()

@@ -66,7 +66,16 @@
         }
     });
 
-    const PLUGIN_NAME = '_Fixture_Ignored';
+    const PLUGIN_NAME = ((fallback) => {
+        // The name of this file, so that renaming the file breaks nothing
+        try {
+            const [url] = document.currentScript.src.split('#')[0].split('?');
+            const file = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1));
+            return file.length > 3 && file.endsWith('.js') ? file.slice(0, -3) : fallback;
+        } catch (e) {
+            return fallback;
+        }
+    })('_Fixture_Ignored');
     // --- New commands (added by MZ Plugin Studio) ---
     PluginManager.registerCommand(PLUGIN_NAME, 'AddedCommand', function(args) {
 
