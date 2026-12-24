@@ -381,6 +381,14 @@ describe('pluginStore CRUD operations: parameters', () => {
     expect(idsOf(usePluginStore.getState().plugin.parameters)).toStrictEqual(['p2'])
   })
 
+  it('removeParameters removes what is still there when one id is gone', () => {
+    usePluginStore.getState().addParameter(makeParam('p1', 'a'))
+    usePluginStore.getState().addParameter(makeParam('p2', 'b'))
+    usePluginStore.getState().removeParameters(['gone', 'p1'])
+
+    expect(usePluginStore.getState().plugin.parameters.map((p) => p.id)).toStrictEqual(['p2'])
+  })
+
   it('reorderParameters swaps elements correctly', () => {
     usePluginStore.getState().addParameter(makeParam('p1', 'first'))
     usePluginStore.getState().addParameter(makeParam('p2', 'second'))

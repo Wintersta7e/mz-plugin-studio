@@ -29,6 +29,7 @@ import {
   type FieldPath,
   type MigrationStep
 } from './persist'
+import { editedPlugin, hasItem, type PluginEditOperation } from './plugin-edits'
 import { PLUGIN_ID_PATTERN, pluginStorage } from './plugin-storage'
 // None of these stores imports this one, so each is fully set up before this module runs.
 import { useUIStore } from './ui-store'
@@ -525,17 +526,6 @@ function markPluginDirty(
 }
 
 /**
-Applies an edit to a parameter or argument. A changed type drops the `@type` text it was
-imported with, so the generated `@type` follows the edit.
-*/
-function editParameter(param: PluginParameter, edit: Partial<PluginParameter>): PluginParameter {
-  const isRetyped = (['type', 'arrayType', 'structType'] as const).some(
-    (key) => Object.hasOwn(edit, key) && edit[key] !== param[key]
-  )
-  return isRetyped ? { ...param, rawType: undefined, ...edit } : { ...param, ...edit }
-}
-
-/**
 Sets the file text of an open tab, in the tab list and on the active plugin; not an edit.
 */
 function withRawSource(
@@ -549,239 +539,90 @@ function withRawSource(
   }
 }
 
-function updateActivePluginState(
-  state: PluginState,
-  update: (plugin: PluginDefinition) => PluginDefinition
-): Partial<PluginState> {
-  const nextPlugin = update(state.plugin)
+function withActivePlugin(state: PluginState, plugin: PluginDefinition): Partial<PluginState> {
   return {
-    plugin: nextPlugin,
-    openPlugins: upsertOpenPlugin(state.openPlugins, nextPlugin),
+    plugin,
+    openPlugins: upsertOpenPlugin(state.openPlugins, plugin),
     isDirty: true,
-    dirtyByPluginId: markPluginDirty(state.dirtyByPluginId, nextPlugin.id, true)
+    dirtyByPluginId: markPluginDirty(state.dirtyByPluginId, plugin.id, true)
   }
 }
 
 type SetPluginState = (update: (state: PluginState) => Partial<PluginState>) => void
 type GetPluginState = () => PluginState
-type EditActivePlugin = (
-  update: (plugin: PluginDefinition) => PluginDefinition,
-  hasTarget?: (plugin: PluginDefinition) => boolean
-) => void
+
+type EditActions = Pick<PluginState, PluginEditOperation['op']>
 
 /**
-Edits the active plugin. An edit whose target the plugin does not hold changes nothing: the store
-is left as it is, so no listener runs, nothing is saved and the tab stays clean.
+The edits of the active plugin. An edit whose target the plugin does not hold changes nothing: the
+store is left as it is, so no listener runs, nothing is saved and the tab stays clean.
 */
-const editActive =
-  (set: SetPluginState, get: GetPluginState): EditActivePlugin =>
-  (update, hasTarget = () => true) => {
-    if (!hasTarget(get().plugin)) return
-    set((state) => updateActivePluginState(state, update))
+function editActions(set: SetPluginState, get: GetPluginState): EditActions {
+  const edit = (operation: PluginEditOperation): void => {
+    const { plugin } = get()
+    const edited = editedPlugin(plugin, operation)
+    if (typeof edited === 'string' || edited === plugin) return
+    set((state) => withActivePlugin(state, edited))
   }
-
-const hasItem = (items: readonly { id: string }[] | undefined, id: string): boolean =>
-  items?.some((item) => item.id === id) === true
-
-const argsOf = (plugin: PluginDefinition, commandId: string): PluginParameter[] | undefined =>
-  plugin.commands.find((c) => c.id === commandId)?.args
-
-const fieldsOf = (plugin: PluginDefinition, structId: string): PluginParameter[] | undefined =>
-  plugin.structs.find((s) => s.id === structId)?.parameters
-
-const isIndexIn = (index: number, items: readonly unknown[]): boolean =>
-  index >= 0 && index < items.length
-
-function parameterActions(
-  set: SetPluginState,
-  get: GetPluginState
-): Pick<
-  PluginState,
-  'addParameter' | 'updateParameter' | 'removeParameter' | 'removeParameters' | 'reorderParameters'
-> {
-  const edit = editActive(set, get)
   return {
-    addParameter: (param) => {
-      edit((plugin) => ({ ...plugin, parameters: [...plugin.parameters, param] }))
+    updateMeta: (changes) => {
+      edit({ op: 'updateMeta', changes })
     },
-    updateParameter: (id, param) => {
-      edit(
-        (plugin) => ({
-          ...plugin,
-          parameters: plugin.parameters.map((p) => (p.id === id ? editParameter(p, param) : p))
-        }),
-        (plugin) => hasItem(plugin.parameters, id)
-      )
+    addParameter: (parameter) => {
+      edit({ op: 'addParameter', parameter })
     },
-    removeParameter: (id) => {
-      edit(
-        (plugin) => ({ ...plugin, parameters: plugin.parameters.filter((p) => p.id !== id) }),
-        (plugin) => hasItem(plugin.parameters, id)
-      )
+    updateParameter: (parameterId, changes) => {
+      edit({ op: 'updateParameter', parameterId, changes })
+    },
+    removeParameter: (parameterId) => {
+      edit({ op: 'removeParameter', parameterId })
     },
     removeParameters: (ids) => {
-      const idSet = new Set(ids)
-      edit(
-        (plugin) => ({ ...plugin, parameters: plugin.parameters.filter((p) => !idSet.has(p.id)) }),
-        (plugin) => plugin.parameters.some((p) => idSet.has(p.id))
-      )
+      // A selection can still name a parameter that is gone; the others are removed all the same
+      const { parameters } = get().plugin
+      edit({ op: 'removeParameters', parameterIds: ids.filter((id) => hasItem(parameters, id)) })
     },
     reorderParameters: (fromIndex, toIndex) => {
-      edit(
-        (plugin) => {
-          const params = [...plugin.parameters]
-          params.splice(toIndex, 0, ...params.splice(fromIndex, 1))
-          return { ...plugin, parameters: params }
-        },
-        ({ parameters }) => isIndexIn(fromIndex, parameters) && isIndexIn(toIndex, parameters)
-      )
-    }
-  }
-}
-
-function commandActions(
-  set: SetPluginState,
-  get: GetPluginState
-): Pick<
-  PluginState,
-  | 'addCommand'
-  | 'updateCommand'
-  | 'removeCommand'
-  | 'addCommandArg'
-  | 'updateCommandArg'
-  | 'removeCommandArg'
-> {
-  const edit = editActive(set, get)
-  return {
+      edit({ op: 'reorderParameters', fromIndex, toIndex })
+    },
     addCommand: (command) => {
-      edit((plugin) => ({ ...plugin, commands: [...plugin.commands, command] }))
+      edit({ op: 'addCommand', command })
     },
-    updateCommand: (id, command) => {
-      edit(
-        (plugin) => ({
-          ...plugin,
-          commands: plugin.commands.map((c) => (c.id === id ? { ...c, ...command } : c))
-        }),
-        (plugin) => hasItem(plugin.commands, id)
-      )
+    updateCommand: (commandId, changes) => {
+      edit({ op: 'updateCommand', commandId, changes })
     },
-    removeCommand: (id) => {
-      edit(
-        (plugin) => ({ ...plugin, commands: plugin.commands.filter((c) => c.id !== id) }),
-        (plugin) => hasItem(plugin.commands, id)
-      )
+    removeCommand: (commandId) => {
+      edit({ op: 'removeCommand', commandId })
     },
     addCommandArg: (commandId, arg) => {
-      edit(
-        (plugin) => ({
-          ...plugin,
-          commands: plugin.commands.map((c) =>
-            c.id === commandId ? { ...c, args: [...c.args, arg] } : c
-          )
-        }),
-        (plugin) => hasItem(plugin.commands, commandId)
-      )
+      edit({ op: 'addCommandArg', commandId, arg })
     },
-    updateCommandArg: (commandId, argId, arg) => {
-      edit(
-        (plugin) => ({
-          ...plugin,
-          commands: plugin.commands.map((c) =>
-            c.id === commandId
-              ? { ...c, args: c.args.map((a) => (a.id === argId ? editParameter(a, arg) : a)) }
-              : c
-          )
-        }),
-        (plugin) => hasItem(argsOf(plugin, commandId), argId)
-      )
+    updateCommandArg: (commandId, argId, changes) => {
+      edit({ op: 'updateCommandArg', commandId, argId, changes })
     },
     removeCommandArg: (commandId, argId) => {
-      edit(
-        (plugin) => ({
-          ...plugin,
-          commands: plugin.commands.map((c) =>
-            c.id === commandId ? { ...c, args: c.args.filter((a) => a.id !== argId) } : c
-          )
-        }),
-        (plugin) => hasItem(argsOf(plugin, commandId), argId)
-      )
-    }
-  }
-}
-
-function structActions(
-  set: SetPluginState,
-  get: GetPluginState
-): Pick<
-  PluginState,
-  | 'addStruct'
-  | 'updateStruct'
-  | 'removeStruct'
-  | 'addStructParam'
-  | 'updateStructParam'
-  | 'removeStructParam'
-> {
-  const edit = editActive(set, get)
-  return {
+      edit({ op: 'removeCommandArg', commandId, argId })
+    },
     addStruct: (struct) => {
-      edit((plugin) => ({ ...plugin, structs: [...plugin.structs, struct] }))
+      edit({ op: 'addStruct', struct })
     },
-    updateStruct: (id, struct) => {
-      edit(
-        (plugin) => ({
-          ...plugin,
-          structs: plugin.structs.map((s) => (s.id === id ? { ...s, ...struct } : s))
-        }),
-        (plugin) => hasItem(plugin.structs, id)
-      )
+    updateStruct: (structId, changes) => {
+      edit({ op: 'updateStruct', structId, changes })
     },
-    removeStruct: (id) => {
-      edit(
-        (plugin) => ({ ...plugin, structs: plugin.structs.filter((s) => s.id !== id) }),
-        (plugin) => hasItem(plugin.structs, id)
-      )
+    removeStruct: (structId) => {
+      edit({ op: 'removeStruct', structId })
     },
-    addStructParam: (structId, param) => {
-      edit(
-        (plugin) => ({
-          ...plugin,
-          structs: plugin.structs.map((s) =>
-            s.id === structId ? { ...s, parameters: [...s.parameters, param] } : s
-          )
-        }),
-        (plugin) => hasItem(plugin.structs, structId)
-      )
+    addStructParam: (structId, parameter) => {
+      edit({ op: 'addStructParam', structId, parameter })
     },
-    updateStructParam: (structId, paramId, param) => {
-      edit(
-        (plugin) => ({
-          ...plugin,
-          structs: plugin.structs.map((s) =>
-            s.id === structId
-              ? {
-                  ...s,
-                  parameters: s.parameters.map((p) =>
-                    p.id === paramId ? editParameter(p, param) : p
-                  )
-                }
-              : s
-          )
-        }),
-        (plugin) => hasItem(fieldsOf(plugin, structId), paramId)
-      )
+    updateStructParam: (structId, paramId, changes) => {
+      edit({ op: 'updateStructParam', structId, paramId, changes })
     },
     removeStructParam: (structId, paramId) => {
-      edit(
-        (plugin) => ({
-          ...plugin,
-          structs: plugin.structs.map((s) =>
-            s.id === structId
-              ? { ...s, parameters: s.parameters.filter((p) => p.id !== paramId) }
-              : s
-          )
-        }),
-        (plugin) => hasItem(fieldsOf(plugin, structId), paramId)
-      )
+      edit({ op: 'removeStructParam', structId, paramId })
+    },
+    setCustomCode: (code) => {
+      edit({ op: 'setCustomCode', code })
     }
   }
 }
@@ -1035,25 +876,9 @@ export const usePluginStore = create<PluginState>()(
             state.activePluginId === plugin.id ? state.savedPath : null
           )
         })),
-      updateMeta: (meta) =>
-        set((state) =>
-          updateActivePluginState(state, (plugin) => ({
-            ...plugin,
-            meta: { ...plugin.meta, ...meta }
-          }))
-        ),
-      ...parameterActions(set, get),
-      ...commandActions(set, get),
-      ...structActions(set, get),
+      ...editActions(set, get),
       // Multi-plugin
       ...tabActions(set, get),
-      setCustomCode: (code) =>
-        set((state) =>
-          updateActivePluginState(state, (plugin) => ({
-            ...plugin,
-            customCode: code
-          }))
-        ),
       ...fileActions(set, get),
 
       // State
