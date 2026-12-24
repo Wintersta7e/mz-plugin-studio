@@ -1,6 +1,6 @@
 // The check of a tool call's arguments against the schema published for the tool: each keyword of
 // JSON Schema the schemas use, then every tool's own schema with good and bad arguments.
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { assertSubset, checkSchema } from '../../src/main/mcp/schema-check'
 import { MCP_TOOL_DESCRIPTORS, MCP_TOOLS, type McpSchema } from '../../src/shared/mcp-tools'
 import { SAMPLE_ARGUMENTS } from '../helpers/mcp-samples'
@@ -188,4 +188,33 @@ describe('check of a value against a schema', () => {
       '/operations/0 has none of the forms it may take'
     )
   })
+})
+
+describe('the server as it loads', () => {
+  afterEach(() => {
+    vi.doUnmock('../../src/shared/mcp-tools')
+    vi.resetModules()
+  })
+
+  it.each(MCP_TOOLS)(
+    'stops at a schema of %s that asks for more than the check reads',
+    async (tool) => {
+      expect.assertions(1)
+
+      const pattern = { pattern: '^a' }
+      const { inputSchema } = MCP_TOOL_DESCRIPTORS[tool]
+      vi.resetModules()
+      vi.doMock(import('../../src/shared/mcp-tools'), async (importOriginal) => ({
+        ...(await importOriginal()),
+        MCP_TOOL_DESCRIPTORS: {
+          ...MCP_TOOL_DESCRIPTORS,
+          [tool]: { ...MCP_TOOL_DESCRIPTORS[tool], inputSchema: { ...inputSchema, ...pattern } }
+        }
+      }))
+
+      await expect(import('../../src/main/mcp/protocol')).rejects.toThrow(
+        'Unsupported schema keyword: pattern'
+      )
+    }
+  )
 })
