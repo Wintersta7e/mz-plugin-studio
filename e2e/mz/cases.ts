@@ -24,8 +24,6 @@ import {
 import type { ObserverReport } from './observer'
 import { calledScript } from './probes'
 
-export type MzLevel = 'browser' | 'nwjs'
-
 export interface MzCase {
   id: string
   kind: 'template' | 'generated' | 'raw-mode' | 'authored' | 'planted'

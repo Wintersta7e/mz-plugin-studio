@@ -27,7 +27,8 @@ import {
   takeManifest
 } from '../fixtures/mz-project'
 import { trackedFiles } from '../global-setup'
-import { verdictOf, type CaseVerdict, type MzCase, type MzLevel } from './cases'
+import { verdictOf, type CaseVerdict, type MzCase } from './cases'
+import type { MzLevel } from './counts'
 import {
   mzObserver,
   OBSERVER_MODULE,

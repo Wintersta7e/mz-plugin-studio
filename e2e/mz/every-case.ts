@@ -4,6 +4,7 @@
 import path from 'node:path'
 import { CATEGORIES, getAllTemplates } from '../../src/renderer/src/lib/generator/templates/index'
 import { authoredCases, corpusCases, templateCases, type CaseVerdict, type MzCase } from './cases'
+import { shortfalls } from './counts'
 import type { MzHarness } from './fixtures'
 
 export interface CaseRun {
@@ -82,32 +83,13 @@ function printCounts(mz: MzHarness, counts: Record<string, number>, registry: nu
 }
 
 /**
-Every way the counts fall short: a count of 0, fewer templates than the registry holds, fewer
-plugins authored than there are categories, fewer reports read than boots started.
-*/
-function shortfalls(counts: Record<string, number>, registry: number): string[] {
-  const { templates = 0, categories = 0, launches = 0, reports = 0 } = counts
-  const categoryCount = CATEGORIES.length
-  return [
-    ...Object.entries(counts)
-      .filter(([, count]) => count === 0)
-      .map(([name]) => `${name} 0`),
-    ...(templates < registry ? [`templates ${String(templates)}/${String(registry)}`] : []),
-    ...(categories < categoryCount
-      ? [`categories ${String(categories)}/${String(categoryCount)}`]
-      : []),
-    ...(reports === launches ? [] : [`reports ${String(reports)} launches ${String(launches)}`])
-  ]
-}
-
-/**
 Prints the level's summary line and returns every way its counts fall short.
 */
 export function summaryShortfalls(mz: MzHarness, runs: readonly CaseRun[]): string[] {
   const counts = countsOf(mz, runs)
   const registry = getAllTemplates().length
   printCounts(mz, counts, registry)
-  return shortfalls(counts, registry)
+  return shortfalls(mz.level, counts, { templates: registry, categories: CATEGORIES.length })
 }
 
 /**

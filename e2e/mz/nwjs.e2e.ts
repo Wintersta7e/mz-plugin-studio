@@ -1,14 +1,17 @@
 // The NW.js level: the engine MZ playtests with, started once per boot on the copy the browser
 // level serves. It records which syntax forms the engine accepts beside the browser's figure,
-// boots every case, and shows that a form only the browser accepts fails in the engine.
+// boots every case, and shows that a form only the browser accepts fails in the engine. The stock
+// project may log no error there, so a planted plugin shows that the run sees one that is logged.
 import path from 'node:path'
 import { release } from 'node:os'
 import { ENGINE_PROBES, type EngineProbe } from '../../tests/helpers/engine-probes'
 import { headCommit } from '../global-setup'
-import { engineOnlyCase } from './cases'
+import { engineOnlyCase, plantedCases } from './cases'
 import { everyRun, failedCases, summaryShortfalls } from './every-case'
 import { expect, test, type MzHarness } from './fixtures'
 import type { EngineProbeReport } from './observer'
+
+const planted = plantedCases()
 
 // The probe boots once per level: the tests below share each record
 const probed = new WeakMap<MzHarness, Promise<EngineProbeReport>>()
@@ -78,6 +81,18 @@ test.describe('every case at the NW.js level', () => {
     expect(engine.parts.o1, `the ${probe.id} form ran in NW.js`).not.toStrictEqual([])
 
     nwjs.print(`engine-only: ${probe.id} browser pass nwjs fail`)
+  })
+
+  test('a plugin that logs one console error fails in NW.js', async ({ nwjs }) => {
+    const verdict = await nwjs.run(planted.logsError)
+
+    expect(verdict.parts.o1).toContain('console.error: planted')
+  })
+
+  test('a plugin that logs nothing passes in NW.js', async ({ nwjs }) => {
+    const verdict = await nwjs.run(planted.silent)
+
+    expect(verdict.parts).toStrictEqual({ o1: [], o2: [], o3: [], o4: [], hostile: [] })
   })
 
   test('prints the counts of every case it ran', async ({ nwjs }, testInfo) => {
