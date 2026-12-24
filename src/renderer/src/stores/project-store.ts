@@ -161,7 +161,7 @@ export const useProjectStore = create<ProjectState>()(
         set({ isScanning: true })
         try {
           const { headers, skipped } = await globalThis.api.plugin.scanHeaders(project.path)
-          const report = validateDependencies(headers)
+          const report = validateDependencies(headers, skipped)
           const conflicts = detectConflicts(headers, mzClasses)
           set({
             dependencyReport: report,

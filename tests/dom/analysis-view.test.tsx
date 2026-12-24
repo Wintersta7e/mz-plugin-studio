@@ -139,6 +139,32 @@ describe('analysis view: what the scan could not read', () => {
     expect(screen.queryByText('No dependency issues')).not.toBeInTheDocument()
   })
 
+  it('says of a needed plugin that its file could not be read, and never that it is missing', async () => {
+    expect.hasAssertions()
+
+    const saveFile = vi.fn<Window['api']['dialog']['saveFile']>().mockResolvedValue('report.md')
+    const saveToPath = vi
+      .fn<Window['api']['plugin']['saveToPath']>()
+      .mockResolvedValue({ success: true, path: 'report.md', sha256: '' })
+    await renderScanned(
+      vi.fn<Window['api']['plugin']['scanHeaders']>().mockResolvedValue({
+        headers: [{ ...header('Alpha', []), base: ['Latin1'] }],
+        skipped: [{ filename: 'Latin1.js', reason: 'not UTF-8' }]
+      }),
+      { dialog: { saveFile }, plugin: { saveToPath } }
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Export report' }))
+    await waitFor(() => {
+      expect(saveToPath).toHaveBeenCalledTimes(1)
+    })
+    const finding = '"Alpha" requires "Latin1" but Latin1.js could not be read'
+
+    expect(screen.getByText(finding)).toBeInTheDocument()
+    expect(saveToPath.mock.calls[0]?.[1]).toContain(`- **warning** ${finding}\n`)
+    expect(screen.queryByText(/not found in the project/)).not.toBeInTheDocument()
+    expect(saveToPath.mock.calls[0]?.[1]).not.toContain('not found in the project')
+  })
+
   it('says the scan failed and shows no report when the scan is refused', async () => {
     expect.hasAssertions()
 

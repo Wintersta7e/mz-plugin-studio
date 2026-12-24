@@ -43,7 +43,7 @@ function report(
 ): string {
   return formatAnalysisReport({
     conflicts: detectConflicts(headers, {}).conflicts,
-    dependencies: validateDependencies(headers),
+    dependencies: validateDependencies(headers, skipped),
     scanned: headers.length,
     skipped,
     projectPath

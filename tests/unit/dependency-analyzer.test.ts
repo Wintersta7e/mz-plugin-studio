@@ -225,3 +225,45 @@ describe(validateDependencies, () => {
     expect(orderIssues).toHaveLength(0)
   })
 })
+
+describe('a dependency whose file the scan could not read', () => {
+  const skipped = [{ filename: 'Core.js', reason: 'not UTF-8' }]
+
+  it('is reported as not read, never as missing, whichever tag names it', () => {
+    const report = validateDependencies(
+      [header('A', ['Core']), header('B', [], ['Core']), header('C', [], [], ['Core'])],
+      skipped
+    )
+
+    expect(report.issues).toStrictEqual([
+      {
+        type: 'not-read',
+        severity: 'warning',
+        pluginName: 'A',
+        message: '"A" requires "Core" but Core.js could not be read'
+      },
+      {
+        type: 'not-read',
+        severity: 'warning',
+        pluginName: 'B',
+        message: '"B" should load after "Core" but Core.js could not be read'
+      },
+      {
+        type: 'not-read',
+        severity: 'warning',
+        pluginName: 'C',
+        message: '"C" should load before "Core" but Core.js could not be read'
+      }
+    ])
+    expect(report.health).toBe('warnings')
+  })
+
+  it('is still missing when the file not read has another name, in letter case too', () => {
+    const report = validateDependencies([header('A', ['Core2', 'core'])], skipped)
+
+    expect(report.issues.map(({ type, message }) => [type, message])).toStrictEqual([
+      ['missing', '"A" requires "Core2" but it was not found in the project'],
+      ['missing', '"A" requires "core" but it was not found in the project']
+    ])
+  })
+})

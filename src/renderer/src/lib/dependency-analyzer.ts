@@ -1,10 +1,10 @@
 // Dependency analyzer for MZ plugin projects
 // Builds dependency graphs and validates load order, missing deps, circular deps
 
-import type { ScannedPluginHeader } from '../../../shared/ipc-types'
+import type { ScannedPluginHeader, SkippedPluginFile } from '../../../shared/ipc-types'
 
 export interface DependencyIssue {
-  type: 'missing' | 'circular' | 'load-order' | 'duplicate'
+  type: 'missing' | 'not-read' | 'circular' | 'load-order' | 'duplicate'
   severity: 'error' | 'warning'
   pluginName: string
   message: string
@@ -61,13 +61,20 @@ export function buildDependencyGraph(headers: ScannedPluginHeader[]): Dependency
 }
 
 /**
-Validate the dependency graph and return a full report
+Validate the dependency graph and return a full report. `skipped` holds the plugin files the scan
+could not read: they are in the project, so nothing that needs one is reported as missing it.
 */
-export function validateDependencies(headers: ScannedPluginHeader[]): DependencyReport {
+export function validateDependencies(
+  headers: ScannedPluginHeader[],
+  skipped: readonly SkippedPluginFile[] = []
+): DependencyReport {
   const graph = buildDependencyGraph(headers)
+  const notRead = new Map(
+    skipped.map(({ filename }) => [filename.replace(/\.js$/, ''), filename] as const)
+  )
   const issues: DependencyIssue[] = [
     ...duplicateIssues(headers),
-    ...headers.flatMap((header) => missingIssues(header, graph)),
+    ...headers.flatMap((header) => missingIssues(header, graph, notRead)),
     ...detectCycles(graph),
     ...loadOrderIssues(headers, graph)
   ]
@@ -106,44 +113,47 @@ function duplicateIssues(headers: ScannedPluginHeader[]): DependencyIssue[] {
 }
 
 /**
-2. Dependencies of one plugin that are not in the project
+2. Dependencies of one plugin that are not in the project, or whose file could not be read.
+`notRead` gives the file of each plugin the scan left out, by name; names compare exactly, as RPG
+Maker MZ compares them when it loads plugins.
 */
-function missingIssues(header: ScannedPluginHeader, graph: DependencyGraph): DependencyIssue[] {
-  const issues: DependencyIssue[] = []
-  // @base = hard dependency (error if missing)
-  for (const dependency of header.base) {
-    if (!graph.plugins.has(dependency)) {
-      issues.push({
-        type: 'missing',
-        severity: 'error',
-        pluginName: header.name,
-        message: `"${header.name}" requires "${dependency}" but it was not found in the project`
+function missingIssues(
+  header: ScannedPluginHeader,
+  graph: DependencyGraph,
+  notRead: ReadonlyMap<string, string>
+): DependencyIssue[] {
+  const issuesOf = (
+    dependencies: string[],
+    relation: string,
+    severity: DependencyIssue['severity']
+  ): DependencyIssue[] =>
+    dependencies
+      .filter((dependency) => !graph.plugins.has(dependency))
+      .map((dependency) => {
+        const claim = `"${header.name}" ${relation} "${dependency}" but`
+        const filename = notRead.get(dependency)
+        return filename === undefined
+          ? {
+              type: 'missing',
+              severity,
+              pluginName: header.name,
+              message: `${claim} it was not found in the project`
+            }
+          : {
+              type: 'not-read',
+              severity: 'warning',
+              pluginName: header.name,
+              message: `${claim} ${filename} could not be read`
+            }
       })
-    }
-  }
-  // @orderAfter = soft load order hint (warning if missing)
-  for (const dependency of header.orderAfter) {
-    if (!graph.plugins.has(dependency) && !header.base.includes(dependency)) {
-      issues.push({
-        type: 'missing',
-        severity: 'warning',
-        pluginName: header.name,
-        message: `"${header.name}" should load after "${dependency}" but it was not found in the project`
-      })
-    }
-  }
-  // @orderBefore = soft load order hint (warning if target missing)
-  for (const dependency of header.orderBefore) {
-    if (!graph.plugins.has(dependency)) {
-      issues.push({
-        type: 'missing',
-        severity: 'warning',
-        pluginName: header.name,
-        message: `"${header.name}" should load before "${dependency}" but it was not found in the project`
-      })
-    }
-  }
-  return issues
+  const orderAfter = header.orderAfter.filter((dependency) => !header.base.includes(dependency))
+  return [
+    // @base = hard dependency (error if missing)
+    ...issuesOf(header.base, 'requires', 'error'),
+    // @orderAfter, @orderBefore = soft load order hints (warning if missing)
+    ...issuesOf(orderAfter, 'should load after', 'warning'),
+    ...issuesOf(header.orderBefore, 'should load before', 'warning')
+  ]
 }
 
 /**

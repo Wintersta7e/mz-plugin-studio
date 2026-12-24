@@ -626,6 +626,7 @@ When you load an MZ project, the studio scans all plugin files in `js/plugins/` 
 
 - **Missing dependencies** — A `@base` plugin not found in the project (error)
 - **Missing order hints** — An `@orderAfter` or `@orderBefore` target not found (warning)
+- **Plugins not read** — A plugin named by one of these tags is in the project, but its file could not be read (warning)
 - **Circular dependencies** — A depends on B, B depends on A (error)
 - **Load order violations** — Plugin loads before its dependency (warning)
 - **Duplicate plugin names** — Same plugin name in multiple files (warning)
@@ -634,11 +635,11 @@ When you load an MZ project, the studio scans all plugin files in `js/plugins/` 
 
 A colored badge appears in the status bar:
 
-| Color  | Meaning                                               |
-| ------ | ----------------------------------------------------- |
-| Green  | All dependencies satisfied, correct load order        |
-| Yellow | Warnings only (missing soft hints, load order issues) |
-| Red    | Errors (missing hard dependencies, circular deps)     |
+| Color  | Meaning                                                                 |
+| ------ | ----------------------------------------------------------------------- |
+| Green  | All dependencies satisfied, correct load order                          |
+| Yellow | Warnings only (missing soft hints, plugins not read, load order issues) |
+| Red    | Errors (missing hard dependencies, circular deps)                       |
 
 Click the badge to see the full issues list.
 
