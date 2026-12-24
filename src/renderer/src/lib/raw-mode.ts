@@ -6,7 +6,14 @@ import { NOTICE_MS, useToastStore } from '../stores/toast-store'
 import { type DiffLeft, useUIStore } from '../stores/ui-store'
 import type { PluginDefinition } from '../types/plugin'
 import { hasMainBlock } from './generator'
-import { generatePluginOutput, isRawMode, loadedSource, type OutputRefusal } from './plugin-output'
+import {
+  generatePluginOutput,
+  isRawMode,
+  loadedSource,
+  type OutputRefusal,
+  type ParseFindings,
+  type PluginOutput
+} from './plugin-output'
 import { translatedBlocksNotice } from './translated-blocks'
 import { userMessage } from './utilities'
 
@@ -22,12 +29,7 @@ Why a save is refused: raw mode cannot build the file, or a regenerating save is
 export type SaveRefusal = OutputRefusal | 'needs-confirmation'
 
 export type SavePreparation =
-  | {
-      status: 'ready'
-      code: string
-      engineResidual: readonly string[]
-      plugin: PluginDefinition
-    }
+  | ({ status: 'ready'; code: string; plugin: PluginDefinition } & ParseFindings)
   | { status: 'refused'; refusal: SaveRefusal; reason: string }
   | { status: 'cancelled' }
   | { status: 'comparing' }
@@ -93,10 +95,10 @@ async function prepareOnce(
   const ui = useUIStore.getState()
 
   if (isRawMode(plugin, ui.rawModeByPluginId[pluginId])) {
-    const out = generatePluginOutput(plugin, true, baselineByPluginId[pluginId] ?? null)
-    return out.ok
-      ? { status: 'ready', code: out.code, engineResidual: out.engineResidual, plugin }
-      : { status: 'refused', refusal: out.refusal, reason: out.message }
+    return preparedFrom(
+      plugin,
+      generatePluginOutput(plugin, true, baselineByPluginId[pluginId] ?? null)
+    )
   }
 
   const file = plugin.importedFrom
@@ -123,10 +125,16 @@ async function prepareOnce(
     return 'confirmed'
   }
 
-  const out = generatePluginOutput(plugin, false, null)
-  return out.ok
-    ? { status: 'ready', code: out.code, engineResidual: out.engineResidual, plugin }
-    : { status: 'refused', refusal: out.refusal, reason: out.message }
+  return preparedFrom(plugin, generatePluginOutput(plugin, false, null))
+}
+
+/**
+The save of what the generator made of `plugin`: its code with what its parse tells, or the refusal
+*/
+function preparedFrom(plugin: PluginDefinition, out: PluginOutput): SavePreparation {
+  if (!out.ok) return { status: 'refused', refusal: out.refusal, reason: out.message }
+  const { code, parseError, engineResidual } = out
+  return { status: 'ready', plugin, code, parseError, engineResidual }
 }
 
 /**

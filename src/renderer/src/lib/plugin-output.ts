@@ -25,7 +25,7 @@ export type OutputRefusal =
 What the one parse of a code tells: why it does not parse as a classic script (null when it does),
 and the syntax in it that parses but that MZ's engine lacks, by name.
 */
-interface ParseFindings {
+export interface ParseFindings {
   parseError: string | null
   engineResidual: readonly string[]
 }

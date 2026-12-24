@@ -908,6 +908,35 @@ describe('app save: save all of code with syntax the game engine lacks', APP_TIM
     expect(tabs.map((id) => isDirty(id))).toStrictEqual([false, false, false])
     await expect(readText(fileIn('Alpha.js'))).resolves.toContain('static { this.word')
   })
+
+  it('save All names each saved plugin whose code is not valid for the game, with what is wrong', async () => {
+    expect.hasAssertions()
+
+    vi.stubGlobal('api', createMainApi())
+    await openProject()
+    const codes: [name: string, code: string][] = [
+      ['Alpha', 'const word = /[a--b]/v;'],
+      ['Beta', 'const fine = 1;'],
+      ['Gamma', 'let broken = ;'],
+      ['Delta', 'const word = /a/d;']
+    ]
+    const tabs = codes.map(([name, code]) => {
+      const id = openTab(name)
+      act(() => {
+        usePluginStore.getState().setCustomCode(code)
+      })
+      return id
+    })
+    render(<App />)
+    pressSaveAll()
+    await toastCount(1)
+
+    expect(toasts().join('\n')).toMatch(
+      /^warning: Saved 4\. Saved, but with syntax RPG Maker MZ cannot run: Alpha \(Invalid regular expression flag \(\d+:\d+\)\), Gamma \(line \d+: Unexpected token ';'\), Delta \(the regular expression flag d\)\.$/
+    )
+    expect(tabs.map((id) => isDirty(id))).toStrictEqual([false, false, false, false])
+    await expect(readText(fileIn('Gamma.js'))).resolves.toContain('let broken = ;')
+  })
 })
 
 describe('app save: save all without a project', APP_TIMEOUT, () => {

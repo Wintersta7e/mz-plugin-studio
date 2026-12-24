@@ -494,6 +494,103 @@ describe('saving code with syntax the game engine lacks', () => {
   )
 })
 
+// A regular expression flag this app's own engine compiles and the game's engine refuses
+const TOO_NEW = 'const word = /[a--b]/v'
+const TOO_NEW_FILE = 'Synthetic_TooNew.js'
+const TOO_NEW_SOURCE = `/*:\n * @target MZ\n * @plugindesc Too new\n */\n(() => {\n  ${TOO_NEW}\n})()\n`
+
+function codeTabPlugin(): PluginDefinition {
+  const plugin = createEmptyPlugin()
+  return { ...plugin, meta: { ...plugin.meta, name: 'TooNew' }, customCode: TOO_NEW }
+}
+
+const pressExport = (): void => {
+  fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+}
+
+describe('saving code newer than the game engine reads', () => {
+  beforeEach(setUp)
+
+  afterEach(unstubGlobals)
+
+  it.each([
+    {
+      action: 'Ctrl+S of the Code tab',
+      open: codeTabPlugin,
+      save: press,
+      done: 'Plugin saved',
+      written: (api: Window['api']) => vi.mocked(api.plugin.save).mock.calls.at(0)?.at(2)
+    },
+    {
+      action: 'Ctrl+S of an opened file, unedited',
+      open: (): PluginDefinition => ({
+        ...PluginParser.parsePlugin(TOO_NEW_SOURCE, TOO_NEW_FILE),
+        importedFrom: TOO_NEW_FILE
+      }),
+      save: press,
+      done: 'Plugin saved',
+      written: (api: Window['api']) => vi.mocked(api.plugin.save).mock.calls.at(0)?.at(2)
+    },
+    {
+      action: 'an export',
+      open: codeTabPlugin,
+      save: pressExport,
+      done: 'Exported to /chosen/TooNew.js',
+      written: (api: Window['api']) => vi.mocked(api.plugin.saveToPath).mock.calls.at(0)?.at(1)
+    }
+  ])(
+    'writes the file and warns that the game cannot run it: $action',
+    async ({ open, save, done, written }) => {
+      expect.hasAssertions()
+
+      const api = savingApi()
+      vi.mocked(api.dialog.saveFile).mockResolvedValue('/chosen/TooNew.js')
+      const { stores } = await startApp(api)
+      act(() => {
+        stores.usePluginStore.getState().openPlugin(open())
+        stores.useToastStore.setState({ toasts: [] })
+      })
+      save()
+      await waitFor(() => {
+        expect(toastsOf(stores)).toStrictEqual([
+          `success: ${done}`,
+          expect.stringMatching(
+            /^warning: Saved, but the code is not valid JavaScript for RPG Maker MZ \(Invalid regular expression flag \(\d+:\d+\)\), so the game cannot run it\.$/
+          )
+        ])
+      })
+
+      expect(written(api)).toContain(TOO_NEW)
+      expect(stores.useToastStore.getState().toasts.at(1)?.duration).toBeGreaterThanOrEqual(10_000)
+    },
+    60_000
+  )
+
+  it('warns once, of what the compiler said, when the file does not compile either', async () => {
+    expect.hasAssertions()
+
+    const api = savingApi()
+    vi.mocked(api.plugin.save).mockResolvedValue({
+      success: true,
+      path: `${PROJECT}/js/plugins/TooNew.js`,
+      sha256: '',
+      syntaxWarning: { line: 3, message: 'Unexpected token' }
+    })
+    const { stores } = await startApp(api)
+    act(() => {
+      stores.usePluginStore.getState().openPlugin(codeTabPlugin())
+      stores.useToastStore.setState({ toasts: [] })
+    })
+    press()
+    await waitFor(() => {
+      expect(toastsOf(stores)).toStrictEqual([
+        'success: Plugin saved',
+        'warning: Saved, but the file does not compile (line 3): Unexpected token'
+      ])
+    })
+  }, 60_000)
+})
+
 describe('saving an imported plugin: legacy save record', () => {
   beforeEach(setUp)
 

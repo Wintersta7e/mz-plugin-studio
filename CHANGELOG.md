@@ -26,7 +26,7 @@
 - An older version opened afterwards shows the saved state from before the upgrade; later changes are not carried back.
 - The keyboard shortcuts dialog (F1) lists its own key under Help instead of View, and the user guide lists the same shortcuts.
 - When the compare view shows the copy the app last read or wrote because it cannot open the saved file, it says why, and a **Choose file** button lets you compare with a file you pick instead. The view then names that file. Before, the button was there only when the app had no copy.
-- Saving or exporting a plugin whose code uses one of three pieces of JavaScript that RPG Maker MZ's engine does not know now warns you and names them: a `static { }` block in a class, `#name in object`, and the regular expression flag `d`. The file is still written, but the game cannot run it. Save All names each such plugin in its report. Before, nothing told you.
+- Saving or exporting a plugin whose code uses one of three pieces of JavaScript that RPG Maker MZ's engine does not know now warns you and names them: a `static { }` block in a class, `#name in object`, and the regular expression flag `d`. The file is still written, but the game cannot run it. Save All names each such plugin in its report, and each saved plugin whose code does not compile, with what is wrong. Before, nothing told you.
 
 ### Fixed
 
@@ -86,7 +86,7 @@
 - Warnings, errors, the "Dependencies OK" and "Saved" notes and the unsaved marks are readable in the light theme: in the status bar and the lists it opens, the Analysis view, the Plugin Browser, struct defaults, the template dialog and the buttons of messages, the offer to reload a plugin among them. Before, they had the pale colours made for the dark theme, amber on white at 1.6:1, where text needs 4.5:1. Grey text on a grey field in the light theme is darker too.
 - In both themes, the red and blue marks of the Analysis view, its message about a failed scan, the error under a struct default, the note that a parameter has a description, and the text of a coloured button under the mouse have enough contrast to read.
 - A screen reader reads the status bar's dependency entry as the words it shows, "Dependencies OK". Before, it had a name of its own that voice control could not match to them.
-- The app checks a plugin's code at the language level RPG Maker MZ's engine reaches, the 2022 edition of JavaScript. Code with newer syntax, such as a `using` declaration or the `v` flag of a regular expression, counts as an error in the code preview, with its line and column. Before, any edition passed, so nothing told you that the game cannot run such code. The plugin can still be saved as before, except that raw mode cannot add parameters, commands or structs to an opened file with such code, as with any file it cannot read.
+- The app checks a plugin's code at the language level RPG Maker MZ's engine reaches, the 2022 edition of JavaScript. Code with newer syntax, such as a `using` declaration or the `v` flag of a regular expression, counts as an error in the code preview, with its line and column, and a save or an export of it warns you that the game cannot run it. Before, any edition passed, so nothing told you that the game cannot run such code. The file is still written, except that raw mode cannot add parameters, commands or structs to an opened file with such code, as with any file it cannot read.
 
 ### Security
 

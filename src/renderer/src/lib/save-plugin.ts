@@ -4,7 +4,13 @@ import { useProjectStore } from '../stores/project-store'
 import { NOTICE_MS, useToastStore } from '../stores/toast-store'
 import type { PluginDefinition } from '../types/plugin'
 import type { SaveConflict, SaveGuard, SaveResult } from '../../../shared/ipc-types'
-import { fileNameMismatch, fileNameOf, isImported, saveFileName } from './plugin-output'
+import {
+  fileNameMismatch,
+  fileNameOf,
+  isImported,
+  type ParseFindings,
+  saveFileName
+} from './plugin-output'
 import {
   didReloadFromProject,
   isSameFile,
@@ -254,16 +260,42 @@ async function chooseFilePath(
 }
 
 /**
-Records a written save and reports it in a toast, with a warning when the file does not compile
-and one when it holds syntax the game's engine lacks.
+A plugin's written file: main's result, the code in it and what the parse of that code tells
 */
-function reportSave(
-  plugin: PluginDefinition,
-  mode: SaveMode,
-  project: { path: string } | null,
-  saved: { result: Written; code: string; engineResidual: readonly string[] }
-): void {
-  const { result, code, engineResidual } = saved
+interface SavedFile extends ParseFindings {
+  plugin: PluginDefinition
+  result: Written
+  code: string
+}
+
+/**
+What is wrong with a saved file's code, one warning per fault: that it does not compile, or else
+that it is not valid at the level of the game's engine, and the syntax that engine lacks.
+*/
+function saveWarnings({ result, parseError, engineResidual }: SavedFile): string[] {
+  const warnings: string[] = []
+  if (result.syntaxWarning !== undefined) {
+    const { line, message } = result.syntaxWarning
+    const at = line === null ? '' : ` (line ${String(line)})`
+    warnings.push(`Saved, but the file does not compile${at}: ${message}`)
+  } else if (parseError !== null) {
+    warnings.push(
+      `Saved, but the code is not valid JavaScript for RPG Maker MZ (${parseError}), so the game cannot run it.`
+    )
+  }
+  if (engineResidual.length > 0) {
+    warnings.push(
+      `Saved, but RPG Maker MZ cannot run this code. Its engine does not know: ${engineResidual.join(', ')}.`
+    )
+  }
+  return warnings
+}
+
+/**
+Records a written save and reports it in a toast, with a warning for each fault of its code.
+*/
+function reportSave(mode: SaveMode, project: { path: string } | null, saved: SavedFile): void {
+  const { plugin, result, code } = saved
   const addToast = useToastStore.getState().addToast
   // An export to the file Ctrl+S writes is a save; else, with a project open, Export writes a
   // copy and the tab's file is still the project's
@@ -279,21 +311,8 @@ function reportSave(
     type: 'success',
     message: isSaved ? 'Plugin saved' : `Exported to ${result.path}`
   })
-  if (result.syntaxWarning !== undefined) {
-    const { line, message } = result.syntaxWarning
-    const at = line === null ? '' : ` (line ${String(line)})`
-    addToast({
-      type: 'warning',
-      message: `Saved, but the file does not compile${at}: ${message}`,
-      duration: NOTICE_MS
-    })
-  }
-  if (engineResidual.length > 0) {
-    addToast({
-      type: 'warning',
-      message: `Saved, but RPG Maker MZ cannot run this code. Its engine does not know: ${engineResidual.join(', ')}.`,
-      duration: NOTICE_MS
-    })
+  for (const message of saveWarnings(saved)) {
+    addToast({ type: 'warning', message, duration: NOTICE_MS })
   }
   log.info(`[save] Saved ${result.path}`)
 }
@@ -301,13 +320,7 @@ function reportSave(
 // What one save of a tab did: wrote it, was refused before writing, or was ended in a prompt, by
 // Cancel or by Show Diff
 type TabSave =
-  | {
-      status: 'saved'
-      plugin: PluginDefinition
-      result: Written
-      code: string
-      engineResidual: readonly string[]
-    }
+  | ({ status: 'saved' } & SavedFile)
   | { status: 'refused'; refusal: SaveRefusal; reason: string }
   | { status: 'cancelled' | 'comparing' }
 
@@ -318,7 +331,7 @@ project's `js/plugins`; Export, and Ctrl+S with no project, ask where to save.
 async function saveAsking(pluginId: string, mode: SaveMode): Promise<TabSave> {
   const prepared = await prepareSave(pluginId, { ask: true })
   if (prepared.status !== 'ready') return prepared
-  const { plugin, code, engineResidual } = prepared
+  const { plugin, code } = prepared
   const project = useProjectStore.getState().project
   let write: (guard: SaveGuard) => Promise<SaveResult>
   if (mode === 'save' && project !== null && plugin.meta.name) {
@@ -330,9 +343,7 @@ async function saveAsking(pluginId: string, mode: SaveMode): Promise<TabSave> {
     write = async (guard) => globalThis.api.plugin.saveToPath(chosen, code, guard)
   }
   const result = await writeAsking(plugin, write)
-  return typeof result === 'string'
-    ? { status: result }
-    : { status: 'saved', plugin, result, code, engineResidual }
+  return typeof result === 'string' ? { status: result } : { ...prepared, status: 'saved', result }
 }
 
 /**
@@ -348,7 +359,7 @@ export async function savePlugin(pluginId: string, mode: SaveMode): Promise<void
       return
     }
     if (saved.status !== 'saved') return
-    reportSave(saved.plugin, mode, useProjectStore.getState().project, saved)
+    reportSave(mode, useProjectStore.getState().project, saved)
   } catch (error: unknown) {
     log.error('[save]', error)
     addToast({
@@ -362,8 +373,8 @@ export async function savePlugin(pluginId: string, mode: SaveMode): Promise<void
 // What Save All did with the tabs it tried, in the order it tried them
 interface SaveAllOutcome {
   records: SaveRecord[]
-  // Saved tabs holding syntax the game's engine lacks, each with that syntax
-  residual: string[]
+  // Saved tabs whose code the game cannot run, each with what is wrong with it
+  unrunnable: string[]
   notSaved: Map<NotSavedKind, string[]>
   failed: string[]
   // Tabs left untried because the user chose Show Diff for the one before them
@@ -381,16 +392,17 @@ function skip(
 }
 
 /**
-Notes in `outcome` a tab Save All wrote.
+Notes in `outcome` a tab Save All wrote, with what `saveWarnings` would warn of.
 */
-function noteSaved(
-  outcome: SaveAllOutcome,
-  record: SaveRecord,
-  engineResidual: readonly string[]
-): void {
-  outcome.records.push(record)
-  if (engineResidual.length > 0)
-    outcome.residual.push(`${record.saved.meta.name} (${engineResidual.join(', ')})`)
+function noteSaved(outcome: SaveAllOutcome, saved: SavedFile): void {
+  const { plugin, result, code, parseError, engineResidual } = saved
+  outcome.records.push(recordOf(plugin, result, code))
+  const faults = [...engineResidual]
+  if (result.syntaxWarning !== undefined) {
+    const { line, message } = result.syntaxWarning
+    faults.unshift(line === null ? message : `line ${String(line)}: ${message}`)
+  } else if (parseError !== null) faults.unshift(parseError)
+  if (faults.length > 0) outcome.unrunnable.push(`${plugin.meta.name} (${faults.join(', ')})`)
 }
 
 /**
@@ -407,11 +419,11 @@ async function saveTab(
     return
   }
   if (prepared.status !== 'ready') return
-  const { plugin, code, engineResidual } = prepared
+  const { plugin, code } = prepared
   const guard = guardFor(plugin.id)
   const result = await globalThis.api.plugin.save(projectPath, saveFileName(plugin), code, guard)
   if (result.success) {
-    noteSaved(outcome, recordOf(plugin, result, code), engineResidual)
+    noteSaved(outcome, { ...prepared, result })
   } else {
     const line = result.conflict === 'would-break' ? result.syntaxError?.line : undefined
     skip(
@@ -429,7 +441,7 @@ Save All's save of one tab with no project open, asking as Ctrl+S does, noted in
 async function saveTabAsking(tab: PluginDefinition, outcome: SaveAllOutcome): Promise<void> {
   const saved = await saveAsking(tab.id, 'save')
   if (saved.status === 'saved') {
-    noteSaved(outcome, recordOf(saved.plugin, saved.result, saved.code), saved.engineResidual)
+    noteSaved(outcome, saved)
   } else {
     skip(outcome, tab, saved.status === 'refused' ? saved.refusal : saved.status, tab.meta.name)
   }
@@ -469,7 +481,7 @@ Save All's one toast: how many tabs it saved, by name when `isNamingSaved`, the 
 game cannot run, each kind of tab it did not save, and the tabs that keep a closing window open.
 */
 function reportSaveAll({ outcome, unnamed, isNamingSaved, keepingOpen }: SaveAllReport): void {
-  const { records, residual, notSaved, failed, notReached } = outcome
+  const { records, unrunnable, notSaved, failed, notReached } = outcome
   const addToast = useToastStore.getState().addToast
   const saved = records.length
   const names =
@@ -477,8 +489,8 @@ function reportSaveAll({ outcome, unnamed, isNamingSaved, keepingOpen }: SaveAll
   const reasons = [...notSaved].map(
     ([kind, labels]) => ` Not saved, ${NOT_SAVED[kind]}: ${labels.join(', ')}.`
   )
-  if (residual.length > 0)
-    reasons.unshift(` Saved, but with syntax RPG Maker MZ cannot run: ${residual.join(', ')}.`)
+  if (unrunnable.length > 0)
+    reasons.unshift(` Saved, but with syntax RPG Maker MZ cannot run: ${unrunnable.join(', ')}.`)
   if (unnamed > 0)
     reasons.push(` Not saved, no plugin name: ${String(unnamed)} tab${unnamed > 1 ? 's' : ''}.`)
   if (failed.length > 0) reasons.push(` Failed: ${failed.join(', ')}.`)
@@ -515,7 +527,7 @@ export async function saveAllPlugins({
   const dirtyPlugins = dirty.filter((p) => p.meta.name)
   const outcome: SaveAllOutcome = {
     records: [],
-    residual: [],
+    unrunnable: [],
     notSaved: new Map(),
     failed: [],
     notReached: []
