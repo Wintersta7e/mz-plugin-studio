@@ -145,7 +145,8 @@ function usePreviewOutput(
       return {
         ok: true,
         code: `// Code generation error: ${error instanceof Error ? error.message : String(error)}`,
-        parseError: null
+        parseError: null,
+        engineResidual: []
       }
     }
   }, [deferredPlugin, isDeferredRawMode, deferredBaseline])

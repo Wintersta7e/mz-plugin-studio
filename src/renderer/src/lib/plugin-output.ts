@@ -6,11 +6,13 @@ import {
   generatePlugin,
   generateRawMode,
   hasMainBlock,
-  sourceParseError
+  sourceParseError,
+  sourceResidual
 } from './generator'
 import { escapeJSDoubleQuote, escapeJSString } from './generator/escape'
 import { withoutOwnName } from './generator/own-name'
-import { parseScript, type Program } from './generator/parse'
+import { residualFormsIn } from './generator/engine-residual'
+import { parseScript } from './generator/parse'
 
 export type OutputRefusal =
   | 'source-missing'
@@ -20,23 +22,29 @@ export type OutputRefusal =
   | 'duplicate-struct'
 
 /**
-The code a save writes with why it does not parse as a classic script (null when it does), or
-why raw mode cannot save it.
+What the one parse of a code tells: why it does not parse as a classic script (null when it does),
+and the syntax in it that parses but that MZ's engine lacks, by name.
+*/
+interface ParseFindings {
+  parseError: string | null
+  engineResidual: readonly string[]
+}
+
+/**
+The code a save writes with what its parse tells, or why raw mode cannot save it.
 */
 export type PluginOutput =
-  | { ok: true; code: string; parseError: string | null }
+  | ({ ok: true; code: string } & ParseFindings)
   | { ok: false; refusal: OutputRefusal; message: string }
 
 /**
-The syntax tree of `code` as MZ loads it, a classic script, or why it does not parse.
+`code` parsed as MZ loads it, a classic script.
 */
-function parseOutput(
-  code: string
-): { program: Program; error: null } | { program: null; error: string } {
+function parseOutput(code: string): ParseFindings {
   try {
-    return { program: parseScript(code), error: null }
+    return { parseError: null, engineResidual: residualFormsIn(parseScript(code)) }
   } catch (error) {
-    if (error instanceof SyntaxError) return { program: null, error: error.message }
+    if (error instanceof SyntaxError) return { parseError: error.message, engineResidual: [] }
     throw error
   }
 }
@@ -116,8 +124,7 @@ export function generatePluginOutput(
 ): PluginOutput {
   if (!isRaw) {
     const code = generatePlugin(plugin)
-    const parsed = parseOutput(code)
-    return { ok: true, code, parseError: parsed.error }
+    return { ok: true, code, ...parseOutput(code) }
   }
   const source = loadedSource(plugin, baseline)
   if (source === null) {
@@ -159,17 +166,24 @@ export function generatePluginOutput(
       message: `Not saved: ${saveFileName(plugin)} is not valid JavaScript for RPG Maker MZ (${error.parseError}), so raw mode cannot place added parameters, commands or structs in it. Undo those additions, or turn raw mode off to save regenerated code.`
     }
   }
-  // The file written back unchanged: raw mode's own read of it says whether it parses
-  if (code === rawSource) return { ok: true, code, parseError: sourceParseError(code) ?? null }
+  // The file written back unchanged: raw mode's own read of it says what a parse would
+  if (code === rawSource) {
+    return {
+      ok: true,
+      code,
+      parseError: sourceParseError(code) ?? null,
+      engineResidual: sourceResidual(code)
+    }
+  }
   const parsed = parseOutput(code)
-  // A plugin that does not parse stops the game loading it; a file that did not parse before is
+  // The game cannot run a plugin that does not parse; a file that did not parse before is
   // still written as edited
-  if (parsed.error !== null && sourceParseError(rawSource) === undefined) {
+  if (parsed.parseError !== null && sourceParseError(rawSource) === undefined) {
     return {
       ok: false,
       refusal: 'invalid-output',
-      message: `Not saved: the code raw mode built for ${saveFileName(plugin)} is not valid JavaScript for RPG Maker MZ (${parsed.error}), so the game cannot run it. Undo the last edits, or turn raw mode off to save regenerated code.`
+      message: `Not saved: the code raw mode built for ${saveFileName(plugin)} is not valid JavaScript for RPG Maker MZ (${parsed.parseError}), so the game cannot run it. Undo the last edits, or turn raw mode off to save regenerated code.`
     }
   }
-  return { ok: true, code, parseError: parsed.error }
+  return { ok: true, code, ...parsed }
 }

@@ -22,7 +22,12 @@ Why a save is refused: raw mode cannot build the file, or a regenerating save is
 export type SaveRefusal = OutputRefusal | 'needs-confirmation'
 
 export type SavePreparation =
-  | { status: 'ready'; code: string; plugin: PluginDefinition }
+  | {
+      status: 'ready'
+      code: string
+      engineResidual: readonly string[]
+      plugin: PluginDefinition
+    }
   | { status: 'refused'; refusal: SaveRefusal; reason: string }
   | { status: 'cancelled' }
   | { status: 'comparing' }
@@ -90,7 +95,7 @@ async function prepareOnce(
   if (isRawMode(plugin, ui.rawModeByPluginId[pluginId])) {
     const out = generatePluginOutput(plugin, true, baselineByPluginId[pluginId] ?? null)
     return out.ok
-      ? { status: 'ready', code: out.code, plugin }
+      ? { status: 'ready', code: out.code, engineResidual: out.engineResidual, plugin }
       : { status: 'refused', refusal: out.refusal, reason: out.message }
   }
 
@@ -120,7 +125,7 @@ async function prepareOnce(
 
   const out = generatePluginOutput(plugin, false, null)
   return out.ok
-    ? { status: 'ready', code: out.code, plugin }
+    ? { status: 'ready', code: out.code, engineResidual: out.engineResidual, plugin }
     : { status: 'refused', refusal: out.refusal, reason: out.message }
 }
 

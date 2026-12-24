@@ -74,16 +74,15 @@ describe(generatePluginOutput, () => {
   it('regenerates the plugin with raw mode off and keeps the file with raw mode on', () => {
     const plugin = imported('Fixture_HandWritten.js')
     const baseline = toBaseline(plugin)
+    const sound = { ok: true, parseError: null, engineResidual: [] }
 
     expect(generatePluginOutput(plugin, false, baseline)).toStrictEqual({
-      ok: true,
-      code: generatePlugin(plugin),
-      parseError: null
+      ...sound,
+      code: generatePlugin(plugin)
     })
     expect(generatePluginOutput(plugin, true, baseline)).toStrictEqual({
-      ok: true,
-      code: generateRawMode(plugin, baseline),
-      parseError: null
+      ...sound,
+      code: generateRawMode(plugin, baseline)
     })
   })
 

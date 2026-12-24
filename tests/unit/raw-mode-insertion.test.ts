@@ -225,7 +225,8 @@ describe('raw mode refuses what it cannot place or would not load', () => {
     expect(output(opened, opened)).toStrictEqual({
       ok: true,
       code: unparsable,
-      parseError: sourceParseError(unparsable)
+      parseError: sourceParseError(unparsable),
+      engineResidual: []
     })
 
     const described = { ...opened, meta: { ...opened.meta, description: 'Edited description' } }

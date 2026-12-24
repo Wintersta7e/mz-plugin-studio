@@ -161,6 +161,38 @@ describe('code preview: parses of the generated code', () => {
   })
 })
 
+describe('code output: syntax the game engine lacks', () => {
+  beforeEach(() => {
+    resetStores()
+  })
+
+  it('is found in the one parse of the regenerated code', () => {
+    const plugin = { ...createEmptyPlugin(), customCode: 'class A { static { this.a = 1 } }' }
+    parse.mockClear()
+    const output = generatePluginOutput(plugin, false, toBaseline(plugin))
+
+    expect(output).toMatchObject({
+      ok: true,
+      engineResidual: ['a static { } block in a class']
+    })
+    expect(parse, 'parses in all').toHaveBeenCalledTimes(1)
+  })
+
+  it('is found in the one parse of a file written back unchanged, however often', () => {
+    const opened = openImported(freshSource('(() => {\n    const word = /a/d;\n})();\n'))
+    parse.mockClear()
+    const outputs = [1, 2].map(() => generatePluginOutput(opened, true, toBaseline(opened)))
+    const found = {
+      ok: true,
+      code: opened.rawSource,
+      engineResidual: ['the regular expression flag d']
+    }
+
+    expect(outputs).toMatchObject([found, found])
+    expect(parse, 'parses in all').toHaveBeenCalledTimes(1)
+  })
+})
+
 // Comment lines that make an imported file very large: over 300,000 characters
 const PADDING = '// a line of a very large imported file, read and kept as it is\n'.repeat(5000)
 // The gap between two keys of someone typing, and a pause after the last

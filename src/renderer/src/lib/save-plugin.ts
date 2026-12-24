@@ -254,15 +254,16 @@ async function chooseFilePath(
 }
 
 /**
-Records a written save and reports it in a toast, with a warning when the file does not compile.
+Records a written save and reports it in a toast, with a warning when the file does not compile
+and one when it holds syntax the game's engine lacks.
 */
 function reportSave(
   plugin: PluginDefinition,
   mode: SaveMode,
   project: { path: string } | null,
-  saved: { result: Written; code: string }
+  saved: { result: Written; code: string; engineResidual: readonly string[] }
 ): void {
-  const { result, code } = saved
+  const { result, code, engineResidual } = saved
   const addToast = useToastStore.getState().addToast
   // An export to the file Ctrl+S writes is a save; else, with a project open, Export writes a
   // copy and the tab's file is still the project's
@@ -287,13 +288,26 @@ function reportSave(
       duration: NOTICE_MS
     })
   }
+  if (engineResidual.length > 0) {
+    addToast({
+      type: 'warning',
+      message: `Saved, but RPG Maker MZ cannot run this code. Its engine does not know: ${engineResidual.join(', ')}.`,
+      duration: NOTICE_MS
+    })
+  }
   log.info(`[save] Saved ${result.path}`)
 }
 
 // What one save of a tab did: wrote it, was refused before writing, or was ended in a prompt, by
 // Cancel or by Show Diff
 type TabSave =
-  | { status: 'saved'; plugin: PluginDefinition; result: Written; code: string }
+  | {
+      status: 'saved'
+      plugin: PluginDefinition
+      result: Written
+      code: string
+      engineResidual: readonly string[]
+    }
   | { status: 'refused'; refusal: SaveRefusal; reason: string }
   | { status: 'cancelled' | 'comparing' }
 
@@ -304,7 +318,7 @@ project's `js/plugins`; Export, and Ctrl+S with no project, ask where to save.
 async function saveAsking(pluginId: string, mode: SaveMode): Promise<TabSave> {
   const prepared = await prepareSave(pluginId, { ask: true })
   if (prepared.status !== 'ready') return prepared
-  const { plugin, code } = prepared
+  const { plugin, code, engineResidual } = prepared
   const project = useProjectStore.getState().project
   let write: (guard: SaveGuard) => Promise<SaveResult>
   if (mode === 'save' && project !== null && plugin.meta.name) {
@@ -316,7 +330,9 @@ async function saveAsking(pluginId: string, mode: SaveMode): Promise<TabSave> {
     write = async (guard) => globalThis.api.plugin.saveToPath(chosen, code, guard)
   }
   const result = await writeAsking(plugin, write)
-  return typeof result === 'string' ? { status: result } : { status: 'saved', plugin, result, code }
+  return typeof result === 'string'
+    ? { status: result }
+    : { status: 'saved', plugin, result, code, engineResidual }
 }
 
 /**
@@ -346,6 +362,8 @@ export async function savePlugin(pluginId: string, mode: SaveMode): Promise<void
 // What Save All did with the tabs it tried, in the order it tried them
 interface SaveAllOutcome {
   records: SaveRecord[]
+  // Saved tabs holding syntax the game's engine lacks, each with that syntax
+  residual: string[]
   notSaved: Map<NotSavedKind, string[]>
   failed: string[]
   // Tabs left untried because the user chose Show Diff for the one before them
@@ -363,6 +381,19 @@ function skip(
 }
 
 /**
+Notes in `outcome` a tab Save All wrote.
+*/
+function noteSaved(
+  outcome: SaveAllOutcome,
+  record: SaveRecord,
+  engineResidual: readonly string[]
+): void {
+  outcome.records.push(record)
+  if (engineResidual.length > 0)
+    outcome.residual.push(`${record.saved.meta.name} (${engineResidual.join(', ')})`)
+}
+
+/**
 Save All's save of one tab into the project at `projectPath`, noted in `outcome`.
 */
 async function saveTab(
@@ -376,11 +407,11 @@ async function saveTab(
     return
   }
   if (prepared.status !== 'ready') return
-  const { plugin, code } = prepared
+  const { plugin, code, engineResidual } = prepared
   const guard = guardFor(plugin.id)
   const result = await globalThis.api.plugin.save(projectPath, saveFileName(plugin), code, guard)
   if (result.success) {
-    outcome.records.push(recordOf(plugin, result, code))
+    noteSaved(outcome, recordOf(plugin, result, code), engineResidual)
   } else {
     const line = result.conflict === 'would-break' ? result.syntaxError?.line : undefined
     skip(
@@ -398,7 +429,7 @@ Save All's save of one tab with no project open, asking as Ctrl+S does, noted in
 async function saveTabAsking(tab: PluginDefinition, outcome: SaveAllOutcome): Promise<void> {
   const saved = await saveAsking(tab.id, 'save')
   if (saved.status === 'saved') {
-    outcome.records.push(recordOf(saved.plugin, saved.result, saved.code))
+    noteSaved(outcome, recordOf(saved.plugin, saved.result, saved.code), saved.engineResidual)
   } else {
     skip(outcome, tab, saved.status === 'refused' ? saved.refusal : saved.status, tab.meta.name)
   }
@@ -434,11 +465,11 @@ interface SaveAllReport {
 }
 
 /**
-Save All's one toast: how many tabs it saved, by name when `isNamingSaved`, each kind of tab it
-did not save, and the tabs that keep a closing window open.
+Save All's one toast: how many tabs it saved, by name when `isNamingSaved`, the saved ones the
+game cannot run, each kind of tab it did not save, and the tabs that keep a closing window open.
 */
 function reportSaveAll({ outcome, unnamed, isNamingSaved, keepingOpen }: SaveAllReport): void {
-  const { records, notSaved, failed, notReached } = outcome
+  const { records, residual, notSaved, failed, notReached } = outcome
   const addToast = useToastStore.getState().addToast
   const saved = records.length
   const names =
@@ -446,6 +477,8 @@ function reportSaveAll({ outcome, unnamed, isNamingSaved, keepingOpen }: SaveAll
   const reasons = [...notSaved].map(
     ([kind, labels]) => ` Not saved, ${NOT_SAVED[kind]}: ${labels.join(', ')}.`
   )
+  if (residual.length > 0)
+    reasons.unshift(` Saved, but with syntax RPG Maker MZ cannot run: ${residual.join(', ')}.`)
   if (unnamed > 0)
     reasons.push(` Not saved, no plugin name: ${String(unnamed)} tab${unnamed > 1 ? 's' : ''}.`)
   if (failed.length > 0) reasons.push(` Failed: ${failed.join(', ')}.`)
@@ -482,6 +515,7 @@ export async function saveAllPlugins({
   const dirtyPlugins = dirty.filter((p) => p.meta.name)
   const outcome: SaveAllOutcome = {
     records: [],
+    residual: [],
     notSaved: new Map(),
     failed: [],
     notReached: []

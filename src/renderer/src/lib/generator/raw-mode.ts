@@ -1,6 +1,7 @@
 import type { PluginBaseline, PluginDefinition } from '../../types/plugin'
 import { generateHeader, generateStructDefinition } from './header'
 import { generateAccessorParser, quotedAnnotationName, registrationLines } from './body'
+import { residualFormsIn } from './engine-residual'
 import { camelCase } from './naming'
 import { ownNameDeclaration } from './own-name'
 import {
@@ -291,8 +292,8 @@ function readPlacement(source: string, program: Program): Placement {
 }
 
 /**
-What a source's syntax tree gives raw mode: where added code goes, or why the source does not
-parse. It keeps no syntax tree node.
+What a source's syntax tree gives raw mode: where added code goes and the syntax in it that the
+engine lacks, or why the source does not parse. It keeps no syntax tree node.
 */
 type SourceOutcome =
   | {
@@ -300,6 +301,7 @@ type SourceOutcome =
       readonly placement: Readonly<Omit<Placement, 'names'>> & {
         readonly names: ReadonlySet<string>
       }
+      readonly engineResidual: readonly string[]
     }
   | { readonly ok: false; readonly error: string }
 
@@ -319,7 +321,11 @@ function readOutcome(source: string): SourceOutcome {
     if (error instanceof SyntaxError) return { ok: false, error: error.message }
     throw error
   }
-  return { ok: true, placement: readPlacement(source, program) }
+  return {
+    ok: true,
+    placement: readPlacement(source, program),
+    engineResidual: residualFormsIn(program)
+  }
 }
 
 /**
@@ -343,6 +349,15 @@ Why `source` does not parse as a classic script, or undefined when it does.
 export function sourceParseError(source: string): string | undefined {
   const outcome = sourceOutcome(source)
   return outcome.ok ? undefined : outcome.error
+}
+
+/**
+The names of the syntax in `source` that parses but that MZ's engine lacks; none when `source`
+does not parse.
+*/
+export function sourceResidual(source: string): readonly string[] {
+  const outcome = sourceOutcome(source)
+  return outcome.ok ? outcome.engineResidual : []
 }
 
 /**

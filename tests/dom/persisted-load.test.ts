@@ -323,7 +323,8 @@ describe('loading the state v1.6.0 saved: raw mode and restarts', () => {
     expect(generatePluginOutput(tab, true, baseline)).toStrictEqual({
       ok: true,
       code: text,
-      parseError: null
+      parseError: null,
+      engineResidual: []
     })
   })
 })

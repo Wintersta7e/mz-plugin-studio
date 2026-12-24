@@ -875,6 +875,41 @@ describe('app save: save all', APP_TIMEOUT, () => {
   })
 })
 
+describe('app save: save all of code with syntax the game engine lacks', APP_TIMEOUT, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('save All saves every plugin and names the ones the game cannot run, with the syntax', async () => {
+    expect.hasAssertions()
+
+    vi.stubGlobal('api', createMainApi())
+    await openProject()
+    const newer: [name: string, code: string][] = [
+      ['Alpha', 'class A { static { this.word = /a/d } }'],
+      ['Beta', 'const fine = 1;'],
+      ['Gamma', 'const word = /a/d;']
+    ]
+    const tabs = newer.map(([name, code]) => {
+      const id = openTab(name)
+      act(() => {
+        usePluginStore.getState().setCustomCode(code)
+      })
+      return id
+    })
+    render(<App />)
+    pressSaveAll()
+    await toastsShow([
+      'warning: Saved 3. Saved, but with syntax RPG Maker MZ cannot run: Alpha (a static { } block in a class, the regular expression flag d), Gamma (the regular expression flag d).'
+    ])
+
+    expect(tabs.map((id) => isDirty(id))).toStrictEqual([false, false, false])
+    await expect(readText(fileIn('Alpha.js'))).resolves.toContain('static { this.word')
+  })
+})
+
 describe('app save: save all without a project', APP_TIMEOUT, () => {
   beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
 

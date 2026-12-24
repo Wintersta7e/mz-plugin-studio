@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PluginParser } from '../../src/main/services/plugin-parser'
 import { generatePlugin } from '../../src/renderer/src/lib/generator'
 import type * as StoresModule from '../../src/renderer/src/stores'
-import type { PluginDefinition } from '../../src/shared/types/plugin'
+import { createEmptyPlugin, type PluginDefinition } from '../../src/shared/types/plugin'
 import { createFakeApi } from '../helpers/fake-api'
 import { fixturePath } from '../helpers/fixture-project'
 import { readV160Payloads } from '../helpers/persist-v160'
@@ -432,6 +432,66 @@ describe('saving an imported plugin: project saves and export', () => {
       checked
     }).toStrictEqual({ raw: before, baseline: 'Saved by Save All', dirty: true, checked: 3 })
   }, 90_000)
+})
+
+// A class with a static block and a private name looked up with `in`, both newer than the engine
+const NEWER_CLASS =
+  'class Tool { #id = 1; static { this.ready = true } has(o) { return #id in o } }'
+const NEWER_FILE = 'Synthetic_Newer.js'
+const NEWER_SOURCE =
+  '/*:\n * @target MZ\n * @plugindesc Newer\n */\n(() => {\n  const word = /a/d\n})()\n'
+
+describe('saving code with syntax the game engine lacks', () => {
+  beforeEach(setUp)
+
+  afterEach(unstubGlobals)
+
+  it.each([
+    {
+      from: 'the Code tab',
+      open: (): PluginDefinition => {
+        const plugin = createEmptyPlugin()
+        return { ...plugin, meta: { ...plugin.meta, name: 'Newer' }, customCode: NEWER_CLASS }
+      },
+      file: 'Newer.js',
+      holds: NEWER_CLASS,
+      names: 'a static { } block in a class, #name in object'
+    },
+    {
+      from: 'an opened file, unedited',
+      open: (): PluginDefinition => ({
+        ...PluginParser.parsePlugin(NEWER_SOURCE, NEWER_FILE),
+        importedFrom: NEWER_FILE
+      }),
+      file: NEWER_FILE,
+      holds: NEWER_SOURCE,
+      names: 'the regular expression flag d'
+    }
+  ])(
+    'writes the file and names the syntax of $from',
+    async ({ open, file, holds, names }) => {
+      expect.hasAssertions()
+
+      const api = savingApi()
+      const { stores } = await startApp(api)
+      act(() => {
+        stores.usePluginStore.getState().openPlugin(open())
+        stores.useToastStore.setState({ toasts: [] })
+      })
+      press()
+      await waitFor(() => {
+        expect(toastsOf(stores)).toStrictEqual([
+          'success: Plugin saved',
+          `warning: Saved, but RPG Maker MZ cannot run this code. Its engine does not know: ${names}.`
+        ])
+      })
+
+      expect(savedFiles(api)).toStrictEqual([file])
+      expect(vi.mocked(api.plugin.save).mock.calls.at(0)?.at(2)).toContain(holds)
+      expect(stores.useToastStore.getState().toasts.at(1)?.duration).toBeGreaterThanOrEqual(10_000)
+    },
+    60_000
+  )
 })
 
 describe('saving an imported plugin: legacy save record', () => {

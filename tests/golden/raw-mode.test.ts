@@ -137,7 +137,8 @@ describe('raw mode on hand-written plugins', () => {
     expect(generatePluginOutput(edited, true, baseline)).toStrictEqual({
       ok: true,
       code,
-      parseError: null
+      parseError: null,
+      engineResidual: []
     })
   })
 
@@ -227,7 +228,8 @@ describe('raw mode beside loop labels', () => {
     expect(generatePluginOutput(edited, true, baseline)).toStrictEqual({
       ok: true,
       code,
-      parseError: null
+      parseError: null,
+      engineResidual: []
     })
   })
 })
