@@ -79,6 +79,7 @@
 - Opening another project while the plugins of the one before are still being scanned no longer shows the findings of the first project under the name of the second. The project you open is scanned on its own, and until that scan ends no earlier findings are shown or exported.
 - The Plugin Browser shows the plugins of the project that is open when you press **Refresh** and open another project before the list is back. Before, the list of the first project could arrive last, and the panel then stayed on loading and showed no plugins until you closed it and opened it again.
 - With no plugin open, Ctrl+S and F5 do nothing, like their menu items, which are turned off then. Before, Ctrl+S saved an empty plugin nobody had made, as `NewPlugin.js` into the open project or through the save dialog, and F5 opened that plugin in a tab.
+- The status bar says **Saved** only after a save, and an edit right after it takes the word away. Before, it also said so when you left a plugin with unsaved changes for a saved one, or closed it without saving, and after such an edit it stood beside **(modified)**.
 
 ### Security
 

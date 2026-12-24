@@ -170,6 +170,31 @@ function DependencyStatus({
   )
 }
 
+// Whether to say "Saved": for a moment after the changes of the plugin shown are saved. Another
+// plugin coming into view, saved or not, is no save, and an edit ends the moment early.
+function useIsShowingSaved(): boolean {
+  const isDirty = usePluginStore((s) => s.isDirty)
+  const activePluginId = usePluginStore((s) => s.activePluginId)
+  const [isShowingSaved, setIsShowingSaved] = useState(false)
+  const previousRef = useRef({ isDirty, activePluginId })
+
+  useEffect(() => {
+    const previous = previousRef.current
+    previousRef.current = { isDirty, activePluginId }
+    if (isDirty || !previous.isDirty || previous.activePluginId !== activePluginId) return
+    setIsShowingSaved(true)
+    const timer = setTimeout(() => {
+      setIsShowingSaved(false)
+    }, 1500)
+    return () => {
+      clearTimeout(timer)
+      setIsShowingSaved(false)
+    }
+  }, [isDirty, activePluginId])
+
+  return isShowingSaved
+}
+
 export function StatusBar() {
   const project = useProjectStore((s) => s.project)
   const isDirty = usePluginStore((s) => s.isDirty)
@@ -180,22 +205,7 @@ export function StatusBar() {
 
   const [isShowingIssues, setIsShowingIssues] = useState(false)
   const [isShowingSkipped, setIsShowingSkipped] = useState(false)
-  const [isShowingSaved, setIsShowingSaved] = useState(false)
-  const previousDirtyRef = useRef(isDirty)
-
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    if (!isDirty && previousDirtyRef.current) {
-      setIsShowingSaved(true)
-      timer = setTimeout(() => {
-        setIsShowingSaved(false)
-      }, 1500)
-    }
-    previousDirtyRef.current = isDirty
-    return () => {
-      clearTimeout(timer)
-    }
-  }, [isDirty])
+  const isShowingSaved = useIsShowingSaved()
 
   return (
     <div className="flex h-6 items-center justify-between border-t border-border bg-card px-3 text-[13px] text-muted-foreground">

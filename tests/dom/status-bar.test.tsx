@@ -148,6 +148,53 @@ describe('status bar', () => {
   })
 })
 
+const edit = (): void => {
+  act(() => {
+    usePluginStore.getState().updateMeta({ description: 'Edited' })
+  })
+}
+
+describe('status bar: Saved is said of a save only', () => {
+  beforeEach(setUp)
+
+  afterEach(unstubGlobals)
+
+  it('leaving a plugin with unsaved changes for a saved one says nothing', () => {
+    const saved = openTab()
+    openTab()
+    edit()
+    render(<StatusBar />)
+
+    expect(screen.getByText('(modified)')).toBeInTheDocument()
+
+    act(() => {
+      usePluginStore.getState().setActivePlugin(saved.id)
+    })
+
+    expect(screen.queryByText('(modified)')).not.toBeInTheDocument()
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+  })
+
+  it('an edit right after a save takes it away', () => {
+    const { id } = openTab()
+    edit()
+    render(<StatusBar />)
+    act(() => {
+      const { plugin, recordSaves } = usePluginStore.getState()
+      recordSaves([{ id, saved: plugin, path: '/Alpha.js', sha256: '0', written: '' }])
+    })
+
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+
+    act(() => {
+      usePluginStore.getState().updateMeta({ description: 'Edited again' })
+    })
+
+    expect(screen.getByText('(modified)')).toBeInTheDocument()
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+  })
+})
+
 describe('status bar: the plugin files the scan could not read', () => {
   beforeEach(setUp)
 
