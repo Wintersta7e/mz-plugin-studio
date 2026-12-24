@@ -41,6 +41,38 @@ export function showDiff(pluginId: string, left?: DiffLeft): void {
 }
 
 /**
+The open tab with this id; the active one as it is now, else as `openPlugins` holds it
+*/
+function findTab(tabId: string): PluginDefinition | undefined {
+  const { plugin: active, openPlugins } = usePluginStore.getState()
+  return active.id === tabId ? active : openPlugins.find((p) => p.id === tabId)
+}
+
+/**
+Whether a file's text has no main annotation block, so raw mode has nowhere to save its header
+*/
+const isMissingMainBlock = (rawSource: string | undefined): boolean =>
+  rawSource !== undefined && !hasMainBlock(rawSource)
+
+/**
+Whether the tab with this id is in raw mode; false when no such tab is open.
+@internal exported for tests
+*/
+export function isTabRawMode(tabId: string): boolean {
+  const tab = findTab(tabId)
+  return tab !== undefined && isRawMode(tab, useUIStore.getState().rawModeByPluginId[tabId])
+}
+
+/**
+Whether the header of the tab with this id is read-only, as `useIsHeaderReadOnly` tells for the
+active one; false when no such tab is open.
+@internal exported for tests
+*/
+export function isTabHeaderReadOnly(tabId: string): boolean {
+  return isTabRawMode(tabId) && isMissingMainBlock(findTab(tabId)?.rawSource)
+}
+
+/**
 Whether the active tab is in raw mode.
 */
 export function useIsRawModeActive(): boolean {
@@ -57,7 +89,7 @@ export function useIsHeaderReadOnly(): boolean {
   const isRawModeActive = useIsRawModeActive()
   const rawSource = usePluginStore((s) => s.plugin.rawSource)
   return useMemo(
-    () => isRawModeActive && rawSource !== undefined && !hasMainBlock(rawSource),
+    () => isRawModeActive && isMissingMainBlock(rawSource),
     [isRawModeActive, rawSource]
   )
 }
@@ -84,8 +116,8 @@ async function prepareOnce(
   pluginId: string,
   options: { ask: boolean }
 ): Promise<SavePreparation | 'confirmed'> {
-  const { plugin: active, openPlugins, baselineByPluginId } = usePluginStore.getState()
-  const plugin = active.id === pluginId ? active : openPlugins.find((p) => p.id === pluginId)
+  const { baselineByPluginId } = usePluginStore.getState()
+  const plugin = findTab(pluginId)
   if (plugin === undefined) throw new Error(`No open plugin ${pluginId}`)
   const ui = useUIStore.getState()
 

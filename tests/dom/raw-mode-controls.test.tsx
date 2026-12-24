@@ -17,10 +17,12 @@ import {
   generateTypeDeclaration
 } from '../../src/renderer/src/lib/export-formats'
 import { generatePluginOutput } from '../../src/renderer/src/lib/plugin-output'
+import { isTabHeaderReadOnly, isTabRawMode } from '../../src/renderer/src/lib/raw-mode'
 import { usePluginStore, useSettingsStore, useUIStore } from '../../src/renderer/src/stores'
 import {
   createEmptyCommand,
   createEmptyParameter,
+  createEmptyPlugin,
   createEmptyStruct,
   toBaseline,
   type PluginCommand,
@@ -618,6 +620,43 @@ describe('header editors of an imported file with no main annotation block: read
       Commands: false,
       Structs: false
     })
+  })
+})
+
+// What a tab's id answers: whether it is in raw mode, and whether its header is read-only
+const lockOfTab = (id: string): { raw: boolean; header: boolean } => ({
+  raw: isTabRawMode(id),
+  header: isTabHeaderReadOnly(id)
+})
+
+describe('read-only checks of a tab by its id', () => {
+  beforeEach(openJaOnly)
+
+  afterEach(tearDown)
+
+  it('a tab in the background answers for itself, not for the active tab', () => {
+    const background = usePluginStore.getState().plugin.id
+    const created = createEmptyPlugin()
+    usePluginStore.getState().openPlugin(created)
+
+    expect(usePluginStore.getState().plugin.id).toBe(created.id)
+    expect(lockOfTab(created.id)).toStrictEqual({ raw: false, header: false })
+    expect(lockOfTab(background)).toStrictEqual({ raw: true, header: true })
+
+    useUIStore.getState().setRawModeForPlugin(background, false)
+
+    expect(lockOfTab(background)).toStrictEqual({ raw: false, header: false })
+  })
+
+  it('a file with a main annotation block keeps its header editable in raw mode', () => {
+    const plugin = original()
+    usePluginStore.getState().openPlugin(plugin)
+
+    expect(lockOfTab(plugin.id)).toStrictEqual({ raw: true, header: false })
+  })
+
+  it('an id no tab has is neither in raw mode nor read-only', () => {
+    expect(lockOfTab('closed-tab')).toStrictEqual({ raw: false, header: false })
   })
 })
 
