@@ -716,7 +716,9 @@ describe('app shell: a plugin opened in the background with none shown', APP_TIM
     openInBackground()
     render(<App />)
 
-    expect(screen.getByText('No plugin open')).toBeInTheDocument()
+    expect(screen.getByText('No plugin shown')).toBeInTheDocument()
+    expect(screen.getByText('Choose an open plugin in the sidebar')).toBeInTheDocument()
+    expect(screen.queryByText('No plugin open')).not.toBeInTheDocument()
 
     await userEvent.setup().click(pluginTab('NewPlugin'))
     const name = await screen.findByTestId('meta-name')

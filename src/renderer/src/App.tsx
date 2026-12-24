@@ -1242,11 +1242,16 @@ function RecentProjects({
 }
 
 function NoPluginScreen(): ReactElement {
+  const isAnyOpen = usePluginStore((s) => s.openPlugins.length > 0)
   return (
     <div className="flex flex-1 items-center justify-center">
       <div className="text-center text-muted-foreground">
-        <p className="mb-2">No plugin open</p>
-        <p className="text-sm">Create a new plugin or load one from the sidebar</p>
+        <p className="mb-2">{isAnyOpen ? 'No plugin shown' : 'No plugin open'}</p>
+        <p className="text-sm">
+          {isAnyOpen
+            ? 'Choose an open plugin in the sidebar'
+            : 'Create a new plugin or load one from the sidebar'}
+        </p>
       </div>
     </div>
   )
