@@ -451,7 +451,7 @@ function SearchBar({ inputRef, query, viewMode, category, onSearch }: SearchBarP
         </div>
         <div className={cn('hidden items-center gap-2 text-sm sm:flex', badge.color)}>
           <BadgeIcon className="h-4 w-4" />
-          <span>{badge.label}</span>
+          <span className="light:text-muted-foreground">{badge.label}</span>
         </div>
       </div>
     </div>
@@ -518,7 +518,7 @@ function TemplateCard({
         className={cn(
           'absolute top-2 right-2 p-1 rounded-md transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
           isFavorite
-            ? 'text-amber-400 hover:text-amber-500'
+            ? 'text-amber-400 hover:text-amber-500 light:text-warning-text'
             : 'text-muted-foreground/30 hover:text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:text-muted-foreground focus-visible:opacity-100'
         )}
         aria-label={
@@ -676,7 +676,7 @@ function PreviewPane({ preview, hasTemplate, errorsId, copied, onCopy }: Preview
           {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
-      <div className="h-44 overflow-auto bg-[#1e1e2e] p-4">
+      <div className="h-44 overflow-auto bg-[#1e1e2e] p-4" data-testid="template-preview">
         {/* Always rendered, so a screen reader announces errors as they appear */}
         <div id={errorsId} role="status" className="space-y-1.5 text-sm">
           {preview.errors.length > 0 && (

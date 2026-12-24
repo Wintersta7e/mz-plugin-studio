@@ -1,5 +1,6 @@
 // Text colours that were raised to the 4.5:1 contrast normal text needs: the primary-coloured
-// text on a primary tint in both app themes, and both code editors' colours for code
+// text on a primary tint and the warning, error and success text in both app themes, and both code
+// editors' colours for code
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { editor } from 'monaco-editor'
@@ -209,6 +210,32 @@ describe('theme contrast', () => {
 
     expect(ratios.filter(([, ratio]) => ratio < NORMAL_TEXT)).toStrictEqual([])
     expect(ratios).toHaveLength(THEMES.length)
+  })
+
+  it('keeps warning, error, success and muted text at 4.5:1 on what each stands on', () => {
+    const css = readFileSync(STYLESHEET, 'utf8')
+    const ratios = THEMES.flatMap(([theme, opening]) => {
+      const tokens = themeTokens(css, opening)
+      const colour = (name: string): Rgb => hslToRgb(tokens.get(name))
+      const [card, muted] = [colour('card'), colour('muted')]
+      // The counts and marks of the Analysis view: a 20% tint of amber and red over a card
+      const grounds: [string, Rgb][] = [
+        ['warning-text', over([254, 154, 0], TINT, card)],
+        ['destructive-text', over([251, 44, 54], TINT, card)],
+        ['success-text', card],
+        ['muted-foreground', muted]
+      ]
+      return grounds.map(([name, ground]): [string, number] => [
+        `${theme} ${name}`,
+        contrast(colour(name), ground)
+      ])
+    })
+    process.stdout.write(
+      `theme contrast: state text ${ratios.map(([name, ratio]) => [name, ratio.toFixed(2)].join(' ')).join(', ')}\n`
+    )
+
+    expect(tooDim(ratios)).toStrictEqual([])
+    expect(ratios).toHaveLength(THEMES.length * 4)
   })
 
   it('keeps comments in the dark code editor at 4.5:1', () => {

@@ -1,26 +1,35 @@
-// The app's main views scanned for WCAG 2.1 A and AA violations: the start view, the dialog that makes
-// a plugin from a template, a plugin's parameters, the command builder, each menu of the menu row, the
-// editor with its code preview hidden, the settings dialog and the message about saved data the app
-// could not read. Every violation is printed with the elements it names, so one run lists them all.
+// The app's main views scanned for WCAG 2.1 A and AA violations, in the dark and in the light theme:
+// the start view, the dialog that makes a plugin from a template, a plugin's parameters, the command
+// builder, each menu of the menu row, the editor with its code preview hidden, the settings dialog, the
+// message about saved data the app could not read, and what the app says of a project with faults in
+// it. Every violation is printed with the elements it names, so one run lists them all.
 // The buttons that show on hover are also walked to with the Tab key: only a real page leaves an
 // element that is not shown out of the tab order. So is the fade between two plugins, as only a real
 // page refuses the focus to a view that is leaving.
+import { readdirSync, rmSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 import { AxeBuilder } from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
 import type { PersistedKey } from '../../src/renderer/src/stores/persist'
 import {
   animationsSettled,
+  applyTheme,
   dialogCalls,
   expect,
+  field,
+  fixtureProjectFor,
   flushSavedState,
   loadFixtureProject,
   newPlugin,
   openFromBrowser,
+  openProject,
+  pluginsDirectory,
   previewShows,
   queueDialog,
   test,
   type LaunchedApp
 } from '../fixtures/app'
+import { type Theme, THEMES } from '../visual/states'
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 
@@ -34,8 +43,8 @@ interface CheckResult {
 }
 
 /**
-The measured colours of a failed contrast check, e.g. ` [#6a9955 on #1e1e1e, 4.2:1]`; empty for
-any other check
+The measured colours of a contrast check, e.g. ` [#6a9955 on #1e1e1e, 4.2:1]`; empty for any other
+check
 */
 function contrastOf(checks: CheckResult[]): string {
   for (const { data } of checks) {
@@ -53,19 +62,59 @@ function contrastOf(checks: CheckResult[]): string {
 }
 
 /**
-The view's violations, one line per rule: its id, impact and the elements it names
+Whether a contrast check measured too little contrast and left it open, as the text is one character
+long and could be a drawing. The app's are counts, e.g. the 2 beside a list's title.
 */
-async function scan(page: Page, view: string): Promise<ViewResult> {
+const isShortTextTooPale = (checks: CheckResult[]): boolean =>
+  checks.some(({ data }) => field(data, 'messageKey') === 'shortTextContent')
+
+/**
+Gives the page's background its plain colour: the text straight on its faint moving gradient has no
+one colour behind it, so the contrast check would leave that text out
+*/
+async function flattenBackground(page: Page): Promise<void> {
+  const flattened = await page.evaluate(() => {
+    const backgrounds = globalThis.document.querySelectorAll<HTMLElement>('.animated-bg')
+    for (const { style } of backgrounds) style.background = 'hsl(var(--background))'
+    return backgrounds.length
+  })
+  expect(flattened).toBe(1)
+}
+
+// Asks for a control inside each pane that scrolls, or a `tabindex` on it
+const SCROLL_RULE = 'scrollable-region-focusable'
+
+/**
+The view's violations, one line per rule: its id, impact and the elements it names. `tabStop` selects
+a scrolling pane whose Tab stop the test has proven: Chromium puts such a pane into the tab order by
+itself, which the rule for scrolling panes does not know, so that rule alone leaves out that pane alone.
+*/
+async function scan(page: Page, view: string, tabStop?: string): Promise<ViewResult> {
+  await flattenBackground(page)
   await animationsSettled(page)
   // Electron pages cannot open the blank page the default mode finishes the run in
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(WCAG_TAGS)
-    .setLegacyMode(true)
-    .analyze()
-  const lines = violations.map(
-    ({ id, impact, nodes }) =>
-      `${id} (${impact ?? 'no impact'}): ${nodes.map(({ target, any }) => target.join(' ') + contrastOf(any)).join(', ')}`
-  )
+  const builder = (): AxeBuilder => new AxeBuilder({ page }).setLegacyMode(true)
+  const runs =
+    tabStop === undefined
+      ? [builder().withTags(WCAG_TAGS)]
+      : [
+          builder().withTags(WCAG_TAGS).disableRules(SCROLL_RULE),
+          builder().withRules(SCROLL_RULE).exclude(tabStop)
+        ]
+  const lines: string[] = []
+  for (const run of runs) {
+    const { violations, incomplete } = await run.analyze()
+    const tooPale = incomplete
+      .map((result) => ({
+        ...result,
+        nodes: result.nodes.filter(({ any }) => isShortTextTooPale(any))
+      }))
+      .filter(({ nodes }) => nodes.length > 0)
+    for (const { id, impact, nodes } of [...violations, ...tooPale]) {
+      const elements = nodes.map(({ target, any }) => target.join(' ') + contrastOf(any))
+      lines.push(`${id} (${impact ?? 'no impact'}): ${elements.join(', ')}`)
+    }
+  }
   for (const line of lines) process.stdout.write(`axe: ${view} ${line}\n`)
   return { view, violations: lines }
 }
@@ -76,16 +125,26 @@ interface ViewState {
   Brings the app from the state before it in the list to this one
   */
   show: (twin: LaunchedApp) => Promise<void>
+  /**
+  A scrolling pane `show` has proven to take the focus from the Tab key
+  */
+  tabStop?: string
 }
 
 /**
-Scans each state of the list in turn and gives every violation found
+Scans each state of the list in turn, in `theme`, and gives every violation found
 */
-async function scanAll(twin: LaunchedApp, states: readonly ViewState[]): Promise<string[]> {
+async function scanAll(
+  twin: LaunchedApp,
+  states: readonly ViewState[],
+  theme: Theme = 'dark'
+): Promise<string[]> {
+  await applyTheme(twin, theme)
   const results: ViewResult[] = []
-  for (const { view, show } of states) {
+  for (const { view, show, tabStop } of states) {
     await show(twin)
-    results.push(await scan(twin.page, view))
+    await expect(twin.page.locator('html')).toHaveAttribute('data-theme', theme)
+    results.push(await scan(twin.page, `${theme}, ${view}`, tabStop))
   }
   const violations = results.flatMap(({ violations }) => violations)
   process.stdout.write(
@@ -218,9 +277,265 @@ async function startDamaged({ page }: LaunchedApp): Promise<void> {
   await expect(button.filter({ hasText: 'Export original data' })).toBeVisible()
 }
 
+const DAMAGED_STATES: readonly ViewState[] = [{ view: 'damaged data message', show: startDamaged }]
+
 test('the message about damaged data has no accessibility violations', async ({ twin }) => {
-  expect(await scanAll(twin, [{ view: 'damaged data message', show: startDamaged }])).toEqual([])
+  expect(await scanAll(twin, DAMAGED_STATES)).toEqual([])
 })
+
+// The views the tests above scan in the dark theme
+for (const [name, states] of [
+  ['the main views have', MAIN_STATES],
+  ['the template dialog has', QUICK_CREATE_STATES],
+  ['the menus and the hidden preview have', MENU_ROW_STATES],
+  ['the message about damaged data has', DAMAGED_STATES]
+] as const) {
+  test(`${name} no accessibility violations in the light theme`, async ({ twin }) => {
+    expect(await scanAll(twin, states, 'light')).toEqual([])
+  })
+}
+
+const PREVIEW_PANE = '[data-testid="template-preview"]'
+
+const CHOSEN_TEMPLATE_STATES: readonly ViewState[] = [
+  {
+    view: 'chosen template, a field missing',
+    show: async ({ page }) => {
+      await page.getByTestId('welcome-new-from-template').click()
+      const dialog = page.getByRole('dialog')
+      await dialog.locator('input').first().fill('Sound Effect Player')
+      await dialog.getByTestId('template-card').click()
+      await expect(dialog.locator(PREVIEW_PANE)).toContainText('is required')
+    }
+  },
+  {
+    view: 'chosen template, its code',
+    show: async ({ page }) => {
+      const dialog = page.getByRole('dialog')
+      // The one after the search box
+      await dialog.locator('input').nth(1).fill('Bell')
+      const pane = dialog.locator(PREVIEW_PANE)
+      await expect(pane).toContainText('AudioManager')
+      // The Copy button is the last control before the pane
+      await dialog.locator('button').filter({ hasText: 'Copy' }).focus()
+      await page.keyboard.press('Tab')
+      await expect(pane).toBeFocused()
+    },
+    tabStop: PREVIEW_PANE
+  }
+]
+
+/**
+A plugin file with `tags` in its header that replaces a method of a class most plugins touch and one
+of a class few do
+*/
+const pluginFile = (...tags: string[]): string =>
+  [
+    '/*:',
+    ' * @target MZ',
+    ...tags.map((tag) => ` * ${tag}`),
+    ' */',
+    'Scene_Map.prototype.update = function() {};',
+    'Bitmap.prototype.clear = function() {};',
+    ''
+  ].join('\n')
+
+const NOT_UTF8 = Buffer.from([0x2f, 0x2f, 0xff, 0xfe])
+
+/**
+Puts a file where the project's plugins folder was, so the folder can no longer be listed
+*/
+function breakPluginsFolder(plugins: string): void {
+  rmSync(plugins, { recursive: true })
+  writeFileSync(plugins, '')
+}
+
+const rescan = async (page: Page): Promise<void> => {
+  await page.getByTestId('analysis-view').locator('button').filter({ hasText: 'Rescan' }).click()
+}
+
+// The status bar's button that shows `text`
+const entry = (page: Page, text: string): Locator =>
+  page.locator('button').filter({ hasText: text })
+
+/**
+The Analysis view of a project that gets worse from one state to the next, with the status bar and
+the lists its entries open
+*/
+function findingStates(): ViewState[] {
+  let plugins = ''
+  return [
+    {
+      view: 'analysis, nothing found',
+      show: async ({ app, page }) => {
+        const project = await fixtureProjectFor(app, 'Fixture Game')
+        plugins = pluginsDirectory(project)
+        for (const file of readdirSync(plugins)) rmSync(path.join(plugins, file))
+        await openProject(app, page, project)
+        await newPlugin(page)
+        await page.getByTestId('main-view-analysis').click()
+        await expect(page.getByTestId('analysis-view')).toBeVisible()
+        await expect(entry(page, 'Dependencies OK')).toBeVisible()
+      }
+    },
+    {
+      view: 'analysis, warnings',
+      show: async ({ page }) => {
+        writeFileSync(path.join(plugins, 'One.js'), pluginFile('@orderAfter Not_There'))
+        writeFileSync(path.join(plugins, 'Two.js'), pluginFile())
+        await rescan(page)
+        await expect(entry(page, '1 dependency issue')).toBeVisible()
+      }
+    },
+    {
+      view: 'analysis, errors and an unread file',
+      show: async ({ page }) => {
+        writeFileSync(path.join(plugins, 'Three.js'), pluginFile('@base Not_There_Either'))
+        writeFileSync(path.join(plugins, 'Unread.js'), NOT_UTF8)
+        await rescan(page)
+        await expect(entry(page, '2 dependency issues')).toBeVisible()
+        await expect(entry(page, '1 plugin not read')).toBeVisible()
+      }
+    },
+    {
+      view: 'list of dependency issues',
+      show: async ({ page }) => {
+        await entry(page, '2 dependency issues').click()
+        await expect(page.getByRole('dialog')).toContainText('Not_There_Either')
+      }
+    },
+    {
+      view: 'list of unread files',
+      show: async ({ page }) => {
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await entry(page, '1 plugin not read').click()
+        await expect(page.getByRole('dialog')).toContainText('Unread.js')
+      }
+    },
+    {
+      view: 'analysis, failed scan',
+      show: async ({ page }) => {
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        breakPluginsFolder(plugins)
+        await rescan(page)
+        await expect(page.getByTestId('analysis-view').getByRole('alert')).toBeVisible()
+      }
+    }
+  ]
+}
+
+const STRUCT_PLUGIN = [
+  '/*:',
+  ' * @target MZ',
+  ' * @base Not_There',
+  ...[
+    ['Fitting', '{"red":"255"}'],
+    ['Unknown', '{"violet":"255"}'],
+    ['Broken', '{"red"']
+  ].flatMap(([name = '', value = '']) => [
+    ` * @param ${name}`,
+    ' * @desc Told on the closed card.',
+    ' * @type struct<Color>',
+    ` * @default ${value}`
+  ]),
+  ' */',
+  '/*~struct~Color:',
+  ' * @param red',
+  ' * @type number',
+  ' */',
+  ''
+].join('\n')
+
+// One parameter's card is open at a time
+const openCard = async (page: Page, name: string, note: string): Promise<void> => {
+  const panel = page.getByRole('tabpanel')
+  await panel.locator(`button[aria-label="${name}"]`).click()
+  await expect(panel).toContainText(note)
+}
+
+/**
+What the editor and the Plugin Browser say of plugins with faults in them
+*/
+function faultStates(): ViewState[] {
+  let plugins = ''
+  return [
+    {
+      view: 'struct default, valid',
+      show: async ({ app, page }) => {
+        const project = await fixtureProjectFor(app, 'Fixture Game')
+        plugins = pluginsDirectory(project)
+        writeFileSync(path.join(plugins, 'Structs.js'), STRUCT_PLUGIN)
+        await openProject(app, page, project)
+        await openFromBrowser(page, 'Structs.js')
+        await page.getByTestId('editor-tab-parameters').click()
+        await openCard(page, 'Fitting', 'Valid JSON')
+      }
+    },
+    {
+      view: 'struct default, unknown field',
+      show: async ({ page }) => {
+        await openCard(page, 'Unknown', 'violet')
+      }
+    },
+    {
+      view: 'struct default, broken',
+      show: async ({ page }) => {
+        await openCard(page, 'Broken', 'JSON')
+      }
+    },
+    {
+      view: 'plugin browser, unsaved and invalid plugins',
+      show: async ({ page }) => {
+        await newPlugin(page)
+        await page.getByTestId('editor-tab-meta').click()
+        await page.getByTestId('meta-name').fill('')
+        const footer = page.getByTestId('plugin-browser-panel').locator('footer')
+        await expect(footer).toContainText(/dirty.*errors/)
+      }
+    },
+    {
+      view: 'plugin browser, failed listing',
+      show: async ({ page }) => {
+        const panel = page.getByTestId('plugin-browser-panel')
+        breakPluginsFolder(plugins)
+        await panel.locator('button[title="Refresh"]').click()
+        await expect(panel.getByRole('alert')).toBeVisible()
+      }
+    }
+  ]
+}
+
+const MESSAGE_STATES: readonly ViewState[] = [
+  {
+    view: 'warning and error messages',
+    show: async (twin) => {
+      await startDamaged(twin)
+      const { app, page } = twin
+      const project = await fixtureProjectFor(app)
+      rmSync(path.join(project, 'data'), { recursive: true })
+      await openProject(app, page, project, { expectLoaded: false })
+      const messages = page.getByTestId('toast-viewport').locator(':scope > *')
+      await expect(messages).toHaveCount(2)
+      // The error goes after a while, but not from under the mouse
+      await messages.last().hover()
+    }
+  }
+]
+
+for (const theme of THEMES) {
+  for (const [name, statesOf] of [
+    ['a chosen template has', () => CHOSEN_TEMPLATE_STATES],
+    ['the findings about a project have', findingStates],
+    ['the faults shown beside the editor have', faultStates],
+    ['the warning and error messages have', () => MESSAGE_STATES]
+  ] as const) {
+    test(`${name} no accessibility violations in the ${theme} theme`, async ({ twin }) => {
+      expect(await scanAll(twin, statesOf(), theme)).toEqual([])
+    })
+  }
+}
 
 // The button that shows on hover follows the one it belongs to
 const NEXT_BUTTON = 'xpath=following-sibling::button'

@@ -27,7 +27,9 @@ function IssueRow({ issue }: Readonly<{ issue: DependencyIssue }>) {
     <div
       className={cn(
         'flex items-start gap-2 rounded px-2 py-1.5 text-sm',
-        issue.severity === 'error' ? 'bg-red-500/10 text-red-400' : 'bg-amber-500/10 text-amber-400'
+        issue.severity === 'error'
+          ? 'bg-red-500/10 text-red-400 light:text-destructive-text'
+          : 'bg-amber-500/10 text-amber-400 light:text-warning-text'
       )}
     >
       {issue.severity === 'error' ? (
@@ -84,7 +86,7 @@ function SkippedStatus({
     <>
       <button
         type="button"
-        className="flex items-center gap-1 text-amber-400 hover:text-amber-300"
+        className="flex items-center gap-1 text-amber-400 hover:text-amber-300 light:text-warning-text"
         onClick={() => {
           setIsShowingSkipped(true)
         }}
@@ -102,7 +104,7 @@ function SkippedStatus({
           {skipped.map((file) => (
             <li
               key={file.filename}
-              className="rounded bg-amber-500/10 px-2 py-1.5 text-sm text-amber-400"
+              className="rounded bg-amber-500/10 px-2 py-1.5 text-sm text-amber-400 light:text-warning-text"
             >
               {`${file.filename} ${EM_DASH} ${file.reason}`}
             </li>
@@ -134,9 +136,11 @@ function DependencyStatus({
         type="button"
         className={cn(
           'flex items-center gap-1',
-          isHealthy && 'text-emerald-400',
-          report.health === 'warnings' && 'text-amber-400 hover:text-amber-300',
-          report.health === 'errors' && 'text-red-400 hover:text-red-300'
+          isHealthy && 'text-emerald-400 light:text-success-text',
+          report.health === 'warnings' &&
+            'text-amber-400 hover:text-amber-300 light:text-warning-text',
+          report.health === 'errors' &&
+            'text-red-400 hover:text-red-300 light:text-destructive-text'
         )}
         onClick={() => {
           if (count > 0) setIsShowingIssues(true)
@@ -217,7 +221,9 @@ export function StatusBar() {
         {pluginName && (
           <span>
             Plugin: {pluginName}
-            {isDirty && <span className="text-destructive"> (modified)</span>}
+            {isDirty && (
+              <span className="text-destructive light:text-destructive-text"> (modified)</span>
+            )}
           </span>
         )}
         {dependencyReport && (
@@ -237,7 +243,9 @@ export function StatusBar() {
       </div>
 
       <div className="flex items-center gap-4">
-        {isShowingSaved && <span className="text-green-400 animate-save-flash">Saved</span>}
+        {isShowingSaved && (
+          <span className="text-green-400 light:text-success-text animate-save-flash">Saved</span>
+        )}
         {savedPath !== null && savedPath !== '' && (
           <span className="truncate max-w-[300px]">{savedPath}</span>
         )}

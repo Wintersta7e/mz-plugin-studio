@@ -139,7 +139,7 @@ function PluginTab({
             {/* Dirty state is tracked per open plugin so switching tabs does not hide unsaved edits. */}
             {isDirty && (
               <>
-                <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-orange-500 animate-dot-pulse" />
+                <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-orange-500 light:bg-warning-text animate-dot-pulse" />
                 <span className="sr-only">unsaved changes</span>
               </>
             )}

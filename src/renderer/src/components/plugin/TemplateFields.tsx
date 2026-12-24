@@ -60,7 +60,9 @@ function FieldShell({ field, children }: Readonly<{ field: TemplateField; childr
     <div className="space-y-1.5">
       <Label htmlFor={field.id} className="text-sm flex items-center gap-1.5">
         {field.label}
-        {field.required === true && <span className="text-destructive ml-0.5">*</span>}
+        {field.required === true && (
+          <span className="text-destructive light:text-destructive-text ml-0.5">*</span>
+        )}
         {hasText(field.help) && <HelpTip help={field.help} />}
       </Label>
       {children}

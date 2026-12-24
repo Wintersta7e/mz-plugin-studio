@@ -138,19 +138,19 @@ function ValidationNote({
       {validation.status === 'valid' && (
         <>
           <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />
-          <span className="text-green-600">Valid JSON</span>
+          <span className="text-green-600 light:text-success-text">Valid JSON</span>
         </>
       )}
       {validation.status === 'warning' && (
         <>
           <AlertTriangle className="h-3.5 w-3.5 text-yellow-500" />
-          <span className="text-yellow-600">{validation.errors[0]}</span>
+          <span className="text-yellow-600 light:text-warning-text">{validation.errors[0]}</span>
         </>
       )}
       {validation.status === 'error' && (
         <>
           <XCircle className="h-3.5 w-3.5 text-red-500" />
-          <span className="text-red-600">{validation.errors[0]}</span>
+          <span className="text-destructive-text">{validation.errors[0]}</span>
         </>
       )}
     </div>

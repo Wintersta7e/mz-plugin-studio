@@ -1,6 +1,9 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
+/* In the light theme only. A colour that reads well on the dark theme gets its light counterpart. */
+@custom-variant light (&:is([data-theme='light'] *));
+
 @theme {
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
@@ -20,6 +23,7 @@
   --color-destructive-text: hsl(var(--destructive-text));
 
   --color-warning-text: hsl(var(--warning-text));
+  --color-success-text: hsl(var(--success-text));
 
   --color-muted: hsl(var(--muted));
   --color-muted-foreground: hsl(var(--muted-foreground));
@@ -101,6 +105,7 @@
     /* Text on a 10% tint of the background, AA contrast (4.5:1) */
     --destructive-text: 0 84% 68%;
     --warning-text: 45 93% 47%;
+    --success-text: 161 100% 42%;
 
     --border: 217 33% 20%;
     --input: 217 33% 20%;
@@ -126,7 +131,8 @@
     --secondary-foreground: 222 47% 11%;
 
     --muted: 210 40% 93%;
-    --muted-foreground: 215 20% 45%;
+    /* 4.5:1 also on the muted colour, where the tabs and the counts are */
+    --muted-foreground: 215 20% 43%;
 
     --accent: 210 40% 93%;
     --accent-foreground: 222 47% 11%;
@@ -134,8 +140,10 @@
     --destructive: 0 84% 50%;
     --destructive-foreground: 0 0% 100%;
 
+    /* 4.5:1 also on a 20% tint over a card */
     --destructive-text: 0 84% 40%;
     --warning-text: 41 96% 26%;
+    --success-text: 142 76% 25%;
 
     --border: 214 32% 85%;
     --input: 214 32% 85%;

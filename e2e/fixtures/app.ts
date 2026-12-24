@@ -28,6 +28,7 @@ import type {
 } from 'electron'
 import type { API } from '../../src/shared/ipc-types'
 import { APP_PAGE_URL } from '../../src/shared/app-origin'
+import type { PersistedKey } from '../../src/renderer/src/stores/persist'
 import { copyFixtureProject } from '../../tests/helpers/fixture-project'
 import {
   isRunning,
@@ -36,6 +37,7 @@ import {
   TEARDOWN_BOUND_MS,
   type TeardownOptions
 } from './teardown'
+import type { Theme } from '../visual/states'
 
 export { isWithin, TEARDOWN_BOUND_MS } from './teardown'
 
@@ -538,6 +540,39 @@ export async function flushSavedState(page: Page): Promise<void> {
       Reflect.deleteProperty(document, 'visibilityState')
     }
   })
+}
+
+const SETTINGS_KEY: PersistedKey = 'mz-plugin-studio-settings'
+
+/**
+Writes the light theme into the persisted settings and reloads the window
+*/
+async function useLightTheme({ app, page }: LaunchedApp): Promise<void> {
+  // A change the app still holds would be written over the light theme
+  await flushSavedState(page)
+  const stored = await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY)
+  // A fresh profile has stored no settings yet: the app reads absent fields as their defaults
+  const parsed: unknown = stored === null ? { state: {}, version: 0 } : JSON.parse(stored)
+  const settings = isRecord(parsed) ? parsed : {}
+  const state = field(settings, 'state')
+  const light = { ...settings, state: { ...(isRecord(state) && state), theme: 'light' } }
+  await page.evaluate(
+    ({ key, value }) => {
+      localStorage.setItem(key, value)
+    },
+    { key: SETTINGS_KEY, value: JSON.stringify(light) }
+  )
+  await allowUnload(app)
+  await page.reload()
+  await page.waitForLoadState('domcontentloaded')
+}
+
+/**
+Switches a fresh app, which starts dark, to `theme`
+*/
+export async function applyTheme(twin: LaunchedApp, theme: Theme): Promise<void> {
+  if (theme === 'light') await useLightTheme(twin)
+  await expect(twin.page.locator('html')).toHaveAttribute('data-theme', theme)
 }
 
 /**

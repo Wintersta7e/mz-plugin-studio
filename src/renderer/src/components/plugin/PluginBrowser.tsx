@@ -377,10 +377,16 @@ function RowStatus({ row }: Readonly<{ row: PluginRow }>) {
     <span className="flex items-center gap-1">
       {row.hasError && <AlertCircle className="h-3.5 w-3.5 text-red-500" aria-label="has errors" />}
       {!row.hasError && row.hasWarning && (
-        <AlertTriangle className="h-3.5 w-3.5 text-amber-500" aria-label="has warnings" />
+        <AlertTriangle
+          className="h-3.5 w-3.5 text-amber-500 light:text-warning-text"
+          aria-label="has warnings"
+        />
       )}
       {row.isDirty && (
-        <CircleDot className="h-3 w-3 text-orange-500" aria-label="unsaved changes" />
+        <CircleDot
+          className="h-3 w-3 text-orange-500 light:text-warning-text"
+          aria-label="unsaved changes"
+        />
       )}
     </span>
   )
@@ -472,7 +478,10 @@ function PluginList({ rows, isFiltered, projectPath }: PluginListProps) {
 // A plugins folder that could not be listed: why, and no list
 function ListingFailed({ reason }: Readonly<{ reason: string }>) {
   return (
-    <div role="alert" className="flex items-start gap-2 px-4 py-8 text-sm text-red-500">
+    <div
+      role="alert"
+      className="flex items-start gap-2 px-4 py-8 text-sm text-red-500 light:text-destructive-text"
+    >
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
       <p>The plugins folder could not be read: {reason}</p>
     </div>
@@ -538,8 +547,16 @@ export function PluginBrowser({ onClose }: PluginBrowserProps) {
 
       <footer className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
         {counts.total} total
-        {counts.dirty > 0 && <span className="ml-2 text-orange-400">• {counts.dirty} dirty</span>}
-        {counts.errors > 0 && <span className="ml-2 text-red-400">• {counts.errors} errors</span>}
+        {counts.dirty > 0 && (
+          <span className="ml-2 text-orange-400 light:text-warning-text">
+            • {counts.dirty} dirty
+          </span>
+        )}
+        {counts.errors > 0 && (
+          <span className="ml-2 text-red-400 light:text-destructive-text">
+            • {counts.errors} errors
+          </span>
+        )}
       </footer>
     </div>
   )

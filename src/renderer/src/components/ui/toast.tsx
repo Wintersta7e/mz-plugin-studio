@@ -12,11 +12,12 @@ const icons: Record<ToastType, typeof CheckCircle> = {
   warning: AlertTriangle
 }
 
+// A toast's button takes the text colour; the message itself does not
 const accentColors: Record<ToastType, string> = {
   success: 'border-l-green-500 text-green-400',
-  error: 'border-l-red-500 text-red-400',
+  error: 'border-l-red-500 text-red-400 light:text-destructive-text',
   info: 'border-l-blue-500 text-blue-400',
-  warning: 'border-l-yellow-500 text-yellow-400'
+  warning: 'border-l-yellow-500 text-yellow-400 light:text-warning-text'
 }
 
 const progressColors: Record<ToastType, string> = {

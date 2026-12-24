@@ -486,7 +486,7 @@ function ParamToolbar({
           void onBulkDelete()
         }}
         disabled={!hasSelection || readOnly}
-        className="text-xs text-destructive"
+        className="text-xs text-destructive light:text-destructive-text"
       >
         <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
       </Button>
@@ -1488,7 +1488,7 @@ function ParamCardBody({
         {showAdvanced ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
         {showAdvanced ? 'Hide details' : 'Show details'}
         {isFilled(param.desc) && !showAdvanced && (
-          <span className="text-muted-foreground/60">— has description</span>
+          <span className="text-muted-foreground">— has description</span>
         )}
       </button>
 
@@ -1518,7 +1518,9 @@ function ParamNameFields({
           placeholder="paramName"
           className={nameError === null ? '' : 'border-destructive'}
         />
-        {nameError !== null && <p className="text-xs text-destructive">{nameError}</p>}
+        {nameError !== null && (
+          <p className="text-xs text-destructive light:text-destructive-text">{nameError}</p>
+        )}
       </div>
       <div className="space-y-2">
         <Label htmlFor={`${id}-text`}>Display Label</Label>

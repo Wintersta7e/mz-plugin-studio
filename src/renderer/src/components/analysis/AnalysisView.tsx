@@ -94,7 +94,9 @@ function OverviewCard({
           <div
             className={cn(
               'text-2xl font-semibold',
-              conflictCount > 0 ? 'text-amber-500' : 'text-green-500'
+              conflictCount > 0
+                ? 'text-amber-500 light:text-warning-text'
+                : 'text-green-500 light:text-success-text'
             )}
           >
             {conflictCount}
@@ -105,7 +107,9 @@ function OverviewCard({
           <div
             className={cn(
               'text-2xl font-semibold',
-              dependencyIssueCount > 0 ? 'text-amber-500' : 'text-green-500'
+              dependencyIssueCount > 0
+                ? 'text-amber-500 light:text-warning-text'
+                : 'text-green-500 light:text-success-text'
             )}
           >
             {dependencyIssueCount}
@@ -168,7 +172,7 @@ function NoneAmongRead({ text }: Readonly<{ text: string }>) {
 // How many plugin files the conflict check could not cover, as the scan could not read them
 function NotReadNote({ count }: Readonly<{ count: number }>) {
   return (
-    <div className="flex items-center gap-2 pt-3 text-sm text-amber-500">
+    <div className="flex items-center gap-2 pt-3 text-sm text-amber-500 light:text-warning-text">
       <AlertTriangle className="h-4 w-4" />
       {notReadText(count)}
     </div>
@@ -204,8 +208,8 @@ function ConflictList({
               className={cn(
                 'rounded-full px-2 py-0.5 text-xs',
                 conflict.severity === 'warning'
-                  ? 'bg-amber-500/20 text-amber-500'
-                  : 'bg-blue-500/20 text-blue-500'
+                  ? 'bg-amber-500/20 text-amber-500 light:text-warning-text'
+                  : 'bg-blue-500/20 text-primary-text'
               )}
             >
               {conflict.severity}
@@ -243,8 +247,8 @@ function IssueList({
               className={cn(
                 'rounded-full px-2 py-0.5 text-xs',
                 issue.severity === 'error'
-                  ? 'bg-red-500/20 text-red-500'
-                  : 'bg-amber-500/20 text-amber-500'
+                  ? 'bg-red-500/20 text-destructive-text'
+                  : 'bg-amber-500/20 text-amber-500 light:text-warning-text'
               )}
             >
               {issue.severity}
@@ -268,14 +272,14 @@ function SkippedCard({ skipped }: Readonly<{ skipped: readonly SkippedPluginFile
       isOpen={isOpen}
       setIsOpen={setIsOpen}
       badge={
-        <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-500">
+        <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-500 light:text-warning-text">
           {skipped.length}
         </span>
       }
     >
       <ul className="space-y-1 pt-3 text-sm">
         {skipped.map((file) => (
-          <li key={file.filename} className="text-amber-500">
+          <li key={file.filename} className="text-amber-500 light:text-warning-text">
             {skippedText(file)}
           </li>
         ))}
@@ -289,7 +293,7 @@ function ScanFailed({ reason }: Readonly<{ reason: string }>) {
   return (
     <div
       role="alert"
-      className="mb-4 flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-500"
+      className="mb-4 flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-sm text-destructive-text"
     >
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
       <div>
@@ -340,7 +344,7 @@ function AnalysisReport({
         setIsOpen={setIsConflictsOpen}
         badge={
           conflictCount > 0 && (
-            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-500">
+            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-500 light:text-warning-text">
               {conflictCount}
             </span>
           )
@@ -358,8 +362,8 @@ function AnalysisReport({
               className={cn(
                 'rounded-full px-2 py-0.5 text-xs',
                 dependencyReport?.health === 'errors'
-                  ? 'bg-red-500/20 text-red-500'
-                  : 'bg-amber-500/20 text-amber-500'
+                  ? 'bg-red-500/20 text-destructive-text'
+                  : 'bg-amber-500/20 text-amber-500 light:text-warning-text'
               )}
             >
               {dependencyIssueCount}

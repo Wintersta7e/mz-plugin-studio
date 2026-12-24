@@ -5,7 +5,8 @@ import type { editor } from 'monaco-editor'
 export const DARK_EDITOR_THEME = 'studio-dark'
 
 // The comment green and the regex pink read at 4.2:1, the red of a bracket without a partner at
-// 3.1:1; that bracket gets the theme's own red for invalid code
+// 3.1:1; that bracket gets the theme's own red for invalid code. On Linux the editor dims the number
+// of an empty last line, to 1.8:1 in both themes: it gets the colour of the other line numbers
 export const darkEditorTheme: editor.IStandaloneThemeData = {
   base: 'vs-dark',
   inherit: true,
@@ -13,7 +14,10 @@ export const darkEditorTheme: editor.IStandaloneThemeData = {
     { token: 'comment', foreground: '649151' },
     { token: 'regexp', foreground: 'ba719c' }
   ],
-  colors: { 'editorBracketHighlight.unexpectedBracket.foreground': '#f44747' }
+  colors: {
+    'editorBracketHighlight.unexpectedBracket.foreground': '#f44747',
+    'editorLineNumber.dimmedForeground': '#858585'
+  }
 }
 
 export const LIGHT_EDITOR_THEME = 'studio-light'
@@ -26,7 +30,8 @@ export const lightEditorTheme: editor.IStandaloneThemeData = {
   rules: [],
   colors: {
     'editorBracketHighlight.foreground2': '#2b822b',
-    'editorBracketHighlight.unexpectedBracket.foreground': '#cd3131'
+    'editorBracketHighlight.unexpectedBracket.foreground': '#cd3131',
+    'editorLineNumber.dimmedForeground': '#237893'
   }
 }
 

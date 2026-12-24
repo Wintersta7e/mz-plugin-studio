@@ -5,11 +5,8 @@
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import {
-  allowUnload,
+  applyTheme,
   expect,
-  field,
-  flushSavedState,
-  isRecord,
   type LaunchedApp,
   loadFixtureProject,
   newPlugin,
@@ -19,9 +16,8 @@ import {
   test
 } from '../fixtures/app'
 import { expectReference, printCompared } from './pictures'
-import { snapshotName, STATES, type State, THEMES, type Theme } from './states'
+import { snapshotName, STATES, type State, THEMES } from './states'
 
-const SETTINGS_KEY = 'mz-plugin-studio-settings'
 // Set on every element whose own text or value holds a temp path
 const TEMP_MARK = 'data-e2e-temp-path'
 const MASKS = [
@@ -34,36 +30,6 @@ const MASKS = [
 // The read-only code preview highlights its active indent guide only once a cursor event reaches
 // the guide layer, which happens or not depending on timing: either frame is final
 const PREVIEW_GUIDES = '[data-testid="code-preview"] .core-guide'
-
-/**
-Writes the light theme into the persisted settings and reloads the window
-*/
-async function useLightTheme({ app, page }: LaunchedApp): Promise<void> {
-  // A change the app still holds would be written over the light theme
-  await flushSavedState(page)
-  const stored = await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY)
-  // A fresh profile has stored no settings yet: the app reads absent fields as their defaults
-  const parsed: unknown = stored === null ? { state: {}, version: 0 } : JSON.parse(stored)
-  const settings = isRecord(parsed) ? parsed : {}
-  const state = field(settings, 'state')
-  const light = { ...settings, state: { ...(isRecord(state) && state), theme: 'light' } }
-  await page.evaluate(
-    ({ key, value }) => {
-      localStorage.setItem(key, value)
-    },
-    { key: SETTINGS_KEY, value: JSON.stringify(light) }
-  )
-  await allowUnload(app)
-  await page.reload()
-  await page.waitForLoadState('domcontentloaded')
-}
-
-/**
-Switches a fresh app, which starts dark, to `theme`
-*/
-async function applyTheme(twin: LaunchedApp, theme: Theme): Promise<void> {
-  if (theme === 'light') await useLightTheme(twin)
-}
 
 // States showing a new plugin's generated code, each with a name the preview shows once its text
 // has caught up with the state's edits
@@ -189,7 +155,6 @@ for (const theme of THEMES) {
       )
       expect(sizes).toEqual([[1400, 900]])
       await applyTheme(twin, theme)
-      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
 
       const paths = [runRoot(), ...(await enter(twin, state))]
       await settle(page)
