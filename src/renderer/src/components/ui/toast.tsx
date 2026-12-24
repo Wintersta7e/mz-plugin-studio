@@ -16,7 +16,7 @@ const icons: Record<ToastType, typeof CheckCircle> = {
 const accentColors: Record<ToastType, string> = {
   success: 'border-l-green-500 text-green-400',
   error: 'border-l-red-500 text-red-400 light:text-destructive-text',
-  info: 'border-l-blue-500 text-blue-400',
+  info: 'border-l-blue-500 text-blue-400 light:text-primary-text',
   warning: 'border-l-yellow-500 text-yellow-400 light:text-warning-text'
 }
 

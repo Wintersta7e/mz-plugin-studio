@@ -30,6 +30,7 @@ import type { API } from '../../src/shared/ipc-types'
 import { APP_PAGE_URL } from '../../src/shared/app-origin'
 import type { PersistedKey } from '../../src/renderer/src/stores/persist'
 import { copyFixtureProject } from '../../tests/helpers/fixture-project'
+import { PERSISTED_KEYS, readPayloads } from '../../tests/helpers/persisted-payloads'
 import {
   isRunning,
   killTree,
@@ -573,6 +574,38 @@ Switches a fresh app, which starts dark, to `theme`
 export async function applyTheme(twin: LaunchedApp, theme: Theme): Promise<void> {
   if (theme === 'light') await useLightTheme(twin)
   await expect(twin.page.locator('html')).toHaveAttribute('data-theme', theme)
+}
+
+// The project path the captured profile names
+const CAPTURED_PROJECT = '/fixture/mz-project'
+
+/**
+Writes the entries `keys` names of the captured 1.6.0 profile, pointed at a fresh copy of the
+fixture project, and reloads into them. That release did not keep the text of the files its tabs
+were read from. Gives the project, which is not open yet.
+*/
+export async function restoreV160Profile(
+  { app, page }: LaunchedApp,
+  keys: readonly PersistedKey[] = PERSISTED_KEYS
+): Promise<string> {
+  const project = await fixtureProjectFor(app)
+  const payloads = readPayloads('v1.6.0')
+  const escaped = JSON.stringify(project).slice(1, -1)
+  const entries = keys.map((key) => {
+    const value = payloads[key]
+    if (value === undefined) throw new Error(`no captured value for ${key}`)
+    return [key, value.replaceAll(CAPTURED_PROJECT, () => escaped)] as const
+  })
+  expect(entries.filter(([, value]) => value.includes(escaped)).length).toBeGreaterThan(0)
+
+  // A change the app still holds would be written over the seed
+  await flushSavedState(page)
+  await page.evaluate((pairs) => {
+    for (const [key, value] of pairs) localStorage.setItem(key, value)
+  }, entries)
+  await allowUnload(app)
+  await page.reload()
+  return project
 }
 
 /**

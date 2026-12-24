@@ -26,6 +26,7 @@ import {
   pluginsDirectory,
   previewShows,
   queueDialog,
+  restoreV160Profile,
   test,
   type LaunchedApp
 } from '../fixtures/app'
@@ -520,6 +521,20 @@ const MESSAGE_STATES: readonly ViewState[] = [
       await expect(messages).toHaveCount(2)
       // The error goes after a while, but not from under the mouse
       await messages.last().hover()
+    }
+  },
+  {
+    view: 'offer to reload a plugin',
+    show: async (twin) => {
+      const { app, page } = twin
+      // The open tabs and their raw mode; the settings hold the theme under test
+      const project = await restoreV160Profile(twin, [
+        'mz-plugin-studio-plugin',
+        'mz-plugin-studio-ui'
+      ])
+      await openProject(app, page, project)
+      const button = page.getByTestId('toast-viewport').locator('button')
+      await expect(button.filter({ hasText: /^Reload .* from / })).toBeVisible()
     }
   }
 ]

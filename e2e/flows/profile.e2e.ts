@@ -6,21 +6,19 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { compileCheck } from '../../src/main/services/syntax-check'
 import { fixturePath } from '../../tests/helpers/fixture-project'
-import { PERSISTED_KEYS, readV160Payloads } from '../../tests/helpers/persist-v160'
+import { readV160Payloads } from '../../tests/helpers/persist-v160'
 import {
-  allowUnload,
   assertDialogsDrained,
   dialogCalls,
   expect,
   field,
-  fixtureProjectFor,
-  flushSavedState,
   isList,
   mtimeNs,
   only,
   openProject,
   pluginsDirectory,
   queueDialog,
+  restoreV160Profile,
   save,
   saveAndWaitForWrite,
   settle,
@@ -28,9 +26,6 @@ import {
   test,
   type LaunchedApp
 } from '../fixtures/app'
-
-// The project path the captured profile names
-const CAPTURED_PROJECT = '/fixture/mz-project'
 
 // The reload prompt of a tab with unsaved edits: [Cancel, Replace with file, Keep tab values]
 const REPLACE_WITH_FILE = 1
@@ -76,27 +71,13 @@ interface Restored {
 }
 
 /**
-Writes the captured profile, pointed at a fresh fixture copy, and reloads into it
+Restores the captured profile and opens its project
 */
-async function restoreCapturedProfile({ app, page, pageErrors }: LaunchedApp): Promise<Restored> {
-  const project = await fixtureProjectFor(app)
+async function restoreCapturedProfile(twin: LaunchedApp): Promise<Restored> {
+  const { app, page, pageErrors } = twin
+  const project = await restoreV160Profile(twin)
+
   const payloads = readV160Payloads()
-  const escaped = JSON.stringify(project).slice(1, -1)
-  const entries = PERSISTED_KEYS.map((key) => {
-    const value = payloads[key]
-    if (value === undefined) throw new Error(`no captured value for ${key}`)
-    return [key, value.replaceAll(CAPTURED_PROJECT, () => escaped)] as const
-  })
-  expect(entries.filter(([, value]) => value.includes(escaped)).length).toBeGreaterThan(0)
-
-  // A change the app still holds would be written over the seed
-  await flushSavedState(page)
-  await page.evaluate((pairs) => {
-    for (const [key, value] of pairs) localStorage.setItem(key, value)
-  }, entries)
-  await allowUnload(app)
-  await page.reload()
-
   const tabs = capturedState(payloads['mz-plugin-studio-plugin'])
   const rawModeByPluginId = field(
     capturedState(payloads['mz-plugin-studio-ui']),
