@@ -1,0 +1,191 @@
+// The check of a tool call's arguments against the schema published for the tool: each keyword of
+// JSON Schema the schemas use, then every tool's own schema with good and bad arguments.
+import { afterAll, describe, expect, it } from 'vitest'
+import { assertSubset, checkSchema } from '../../src/main/mcp/schema-check'
+import { MCP_TOOL_DESCRIPTORS, MCP_TOOLS, type McpSchema } from '../../src/shared/mcp-tools'
+import { SAMPLE_ARGUMENTS } from '../helpers/mcp-samples'
+
+const covered = { cases: 0 }
+
+/**
+A keyword, a schema that uses it, a value it lets through, one it refuses, and what it says of it
+*/
+const KEYWORDS: [string, McpSchema, unknown, unknown, string][] = [
+  ['type object', { type: 'object' }, {}, [], 'arguments must be an object'],
+  ['type array', { type: 'array' }, [], {}, 'arguments must be an array'],
+  ['type string', { type: 'string' }, '', 1, 'arguments must be a string'],
+  ['type number', { type: 'number' }, 0.5, '1', 'arguments must be a number'],
+  ['type number, finite', { type: 'number' }, -1, Infinity, 'arguments must be a number'],
+  ['type integer', { type: 'integer' }, 2, 2.5, 'arguments must be an integer'],
+  ['type boolean', { type: 'boolean' }, false, 0, 'arguments must be a boolean'],
+  [
+    'properties',
+    { properties: { a: { type: 'string' } } },
+    { a: 'x', b: 1 },
+    { a: 1 },
+    '/a must be a string'
+  ],
+  ['required', { required: ['a'] }, { a: undefined }, {}, '/a is required'],
+  [
+    'required, of a name every object has',
+    { required: ['constructor'] },
+    { constructor: 1 },
+    {},
+    '/constructor is required'
+  ],
+  [
+    'additionalProperties false',
+    { properties: { a: {} }, additionalProperties: false },
+    { a: 1 },
+    { a: 1, b: 1 },
+    '/b is not a field here'
+  ],
+  [
+    'additionalProperties false, for a name every object has',
+    { properties: {}, additionalProperties: false },
+    {},
+    JSON.parse('{"__proto__":1}'),
+    '/__proto__ is not a field here'
+  ],
+  [
+    'additionalProperties with a schema',
+    { additionalProperties: { type: 'string' } },
+    { ja: 'x' },
+    { ja: 1 },
+    '/ja must be a string'
+  ],
+  ['items', { items: { type: 'string' } }, ['a'], ['a', 1], '/1 must be a string'],
+  ['enum', { enum: ['a', 'b'] }, 'b', 'c', 'arguments must be one of a, b'],
+  ['const', { const: 'a' }, 'a', 'b', 'arguments must be a'],
+  ['minimum', { minimum: 1 }, 1, 0, 'arguments must be at least 1'],
+  ['maximum', { maximum: 9 }, 9, 10, 'arguments must be at most 9'],
+  ['minLength', { minLength: 1 }, 'a', '', 'arguments must be at least 1 characters long'],
+  [
+    'oneOf',
+    { oneOf: [{ type: 'string' }, { type: 'number' }] },
+    1,
+    true,
+    'arguments has none of the forms it may take'
+  ],
+  [
+    'oneOf, more than one',
+    { oneOf: [{ type: 'number' }, { type: 'integer' }] },
+    1.5,
+    1,
+    'arguments has none of the forms it may take'
+  ],
+  [
+    'oneOf, the form a const names',
+    {
+      oneOf: ['x', 'y'].map((op) => ({
+        properties: { op: { const: op }, [op]: { type: 'string' } },
+        required: ['op', op]
+      }))
+    },
+    { op: 'y', y: 'a' },
+    { op: 'y', y: 1 },
+    '/y must be a string'
+  ],
+  [
+    '$ref',
+    { items: { $ref: '#/$defs/name' }, $defs: { name: { type: 'string' } } },
+    ['a'],
+    [1],
+    '/0 must be a string'
+  ],
+  [
+    'a field whose name a pointer has to escape',
+    { additionalProperties: false },
+    {},
+    { 'a/b~c': 1 },
+    '/a~1b~0c is not a field here'
+  ],
+  [
+    'a field with a very long name',
+    { additionalProperties: false },
+    {},
+    { ['x'.repeat(5000)]: 1 },
+    `/${'x'.repeat(100)} is not a field here`
+  ]
+]
+
+const edits = (operation: object): object => ({ tabId: 't', operations: [operation] })
+const wrongType = (value: unknown): unknown => (typeof value === 'string' ? 7 : 'x')
+
+describe('check of a value against a schema', () => {
+  afterAll(() => {
+    process.stdout.write(`schema cases ${String(covered.cases)}\n`)
+  })
+
+  it.each(KEYWORDS)('reads %s', (_name, schema, good, bad, problem) => {
+    expect.assertions(3)
+
+    covered.cases += 1
+
+    expect(() => {
+      assertSubset(schema)
+    }).not.toThrow()
+    expect(checkSchema(schema, good)).toBeUndefined()
+    expect(checkSchema(schema, bad)).toBe(problem)
+  })
+
+  it('refuses a schema it could not check, wherever the part is', () => {
+    expect.assertions(3)
+
+    const pattern: McpSchema = Object.assign({ type: 'string' } as const, { pattern: '^a' })
+
+    expect(() => {
+      assertSubset(pattern)
+    }).toThrow('Unsupported schema keyword: pattern')
+    expect(() => {
+      assertSubset({ properties: { a: { items: { oneOf: [pattern] } } } })
+    }).toThrow('Unsupported schema keyword: pattern')
+    expect(() => {
+      assertSubset({ additionalProperties: { $ref: '#/$defs/gone' } })
+    }).toThrow('Unknown schema reference: #/$defs/gone')
+  })
+
+  it.each(MCP_TOOLS)(
+    "takes good arguments of %s by the tool's own schema, and no bad ones",
+    (tool) => {
+      expect.hasAssertions()
+
+      const { inputSchema } = MCP_TOOL_DESCRIPTORS[tool]
+      const sample: Record<string, unknown> = { ...SAMPLE_ARGUMENTS[tool] }
+
+      expect(checkSchema(inputSchema, sample)).toBeUndefined()
+      expect(checkSchema(inputSchema, { ...sample, extra: 1 })).toBe('/extra is not a field here')
+
+      // A field the sample leaves out would not be tried
+      expect(new Set(Object.keys(sample))).toStrictEqual(
+        new Set(Object.keys(inputSchema.properties))
+      )
+
+      for (const name of inputSchema.required) {
+        const rest = Object.fromEntries(Object.entries(sample).filter(([key]) => key !== name))
+
+        expect(checkSchema(inputSchema, rest)).toBe(`/${name} is required`)
+      }
+      for (const [name, value] of Object.entries(sample)) {
+        covered.cases += 1
+
+        expect(checkSchema(inputSchema, { ...sample, [name]: wrongType(value) })).toMatch(
+          new RegExp(`^/${name} must be `)
+        )
+      }
+    }
+  )
+
+  it('names the operation and the field that is wrong in a list of edits', () => {
+    expect.assertions(2)
+
+    const { inputSchema } = MCP_TOOL_DESCRIPTORS.edit_plugin
+
+    expect(checkSchema(inputSchema, edits({ op: 'removeCommand' }))).toBe(
+      '/operations/0/commandId is required'
+    )
+    expect(checkSchema(inputSchema, edits({ op: 'formatDisk' }))).toBe(
+      '/operations/0 has none of the forms it may take'
+    )
+  })
+})

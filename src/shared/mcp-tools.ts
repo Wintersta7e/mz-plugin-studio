@@ -178,8 +178,14 @@ interface McpToolArgs {
 }
 
 /**
+A call with the arguments its tool takes
+*/
+export type McpToolRequest = {
+  [T in McpToolName]: { tool: T; args: McpToolArgs[T] }
+}[McpToolName]
+
+/**
 The part of JSON Schema 2020-12 the tools' schemas use
-@internal exported for tests
 */
 export interface McpSchema {
   readonly description?: string

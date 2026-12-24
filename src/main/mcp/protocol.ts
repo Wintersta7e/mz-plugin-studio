@@ -7,13 +7,18 @@ import {
   MCP_TOOL_DESCRIPTORS,
   type McpProtocolVersion,
   type McpToolName,
+  type McpToolRequest,
   type TransportRefusalKind
 } from '../../shared/mcp-tools'
+import { assertSubset, checkSchema, isRecord } from './schema-check'
+
+// A schema that asks for more than the check reads would let anything through in silence
+for (const tool of MCP_TOOLS) assertSubset(MCP_TOOL_DESCRIPTORS[tool].inputSchema)
 
 /**
 A call as the client sent it: a known tool, and arguments nobody has checked yet
 */
-interface McpToolRequest {
+interface UncheckedRequest {
   tool: McpToolName
   args: Record<string, unknown>
 }
@@ -64,10 +69,6 @@ const NOT_JSON = 'The body is not JSON in UTF-8'
 
 const [DEFAULT_VERSION] = MCP_PROTOCOL_VERSIONS
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 const isRequestId = (value: unknown): value is RequestId =>
   typeof value === 'string' || typeof value === 'number'
 
@@ -109,6 +110,29 @@ function callResult(answer: McpCallAnswer): object {
   }
 }
 
+/**
+Whether a call's arguments are what its tool's published schema allows; `refuse` gets why not
+*/
+function isAllowed(
+  request: UncheckedRequest,
+  refuse: (reason: string) => void
+): request is McpToolRequest {
+  const problem = checkSchema(MCP_TOOL_DESCRIPTORS[request.tool].inputSchema, request.args)
+  if (problem !== undefined) refuse(problem)
+  return problem === undefined
+}
+
+async function answerCall(
+  request: UncheckedRequest,
+  dependencies: ProtocolDependencies
+): Promise<McpCallAnswer> {
+  let message = ''
+  const isRun = isAllowed(request, (reason) => {
+    message = reason
+  })
+  return isRun ? dependencies.onCall(request) : { ok: false, kind: 'invalid-arguments', message }
+}
+
 async function answerRequest(
   id: RequestId,
   method: string,
@@ -136,7 +160,7 @@ async function answerRequest(
       if (tool === undefined) return errorBody(INVALID_PARAMS, 'Unknown tool', id)
       const args = params['arguments'] ?? {}
       if (!isRecord(args)) return errorBody(INVALID_PARAMS, 'arguments must be an object', id)
-      const answer = await dependencies.onCall({ tool, args })
+      const answer = await answerCall({ tool, args }, dependencies)
       dependencies.log.info(`[mcp] ${tool}: ${answer.ok ? 'ok' : answer.kind}`)
       return result(callResult(answer))
     }

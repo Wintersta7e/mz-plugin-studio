@@ -381,6 +381,22 @@ describe('protocol of the MCP server: calls', () => {
     expect(onCall.mock.calls).toStrictEqual([[{ tool: 'list_project_plugins', args: {} }]])
   })
 
+  it('refuses arguments the published schema does not allow, and tells no tool', async () => {
+    expect.assertions(3)
+
+    const args = { tabId: 'my-tab', operations: [{ op: 'setCustomCode', code: 7 }] }
+    const refusal = {
+      kind: 'invalid-arguments',
+      message: '/operations/0/code must be a string'
+    }
+
+    await expect(
+      ask('tools/call', { name: 'edit_plugin', arguments: args })
+    ).resolves.toMatchObject({ id: 7, result: { isError: true, structuredContent: refusal } })
+    expect(onCall).not.toHaveBeenCalled()
+    expect(lines).toStrictEqual(['[mcp] edit_plugin: invalid-arguments'])
+  })
+
   it('talks to the official client', async () => {
     expect.assertions(3)
 
