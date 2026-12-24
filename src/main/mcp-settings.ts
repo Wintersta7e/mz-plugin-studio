@@ -1,0 +1,66 @@
+// The MCP server's settings file in the app's user data folder: whether the server is on, its
+// port and its access key. Only main reads or writes it.
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { MCP_SETTINGS_FILE } from '../shared/mcp-tools'
+import { replaceFile } from './atomic-write'
+import { isFileNotFound } from './file-access'
+import { isRecord } from './ipc/arguments'
+
+export interface McpSettings {
+  enabled: boolean
+  /**
+  The port the server keeps across starts; none before its first
+  */
+  port?: number
+  key: string
+}
+
+/**
+An absent file and one that cannot be read are kept apart: the second may hold a key in use, so
+nothing may write over it
+*/
+type McpSettingsRead =
+  | { kind: 'absent' }
+  | { kind: 'unreadable'; reason: string }
+  | { kind: 'invalid' }
+  | { kind: 'ok'; settings: McpSettings }
+
+const KEY = /^[0-9a-f]{64}$/
+const FIELDS: ReadonlySet<string> = new Set(['enabled', 'port', 'key'])
+
+const isPort = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 65_535
+
+function checkSettings(value: unknown): McpSettings | undefined {
+  if (!isRecord(value) || Object.keys(value).some((field) => !FIELDS.has(field))) return undefined
+  const { enabled, port, key } = value
+  if (typeof enabled !== 'boolean' || typeof key !== 'string' || !KEY.test(key)) return undefined
+  if (port === undefined) return { enabled, key }
+  return isPort(port) ? { enabled, port, key } : undefined
+}
+
+export async function readMcpSettings(directory: string): Promise<McpSettingsRead> {
+  let text: string
+  try {
+    text = await readFile(path.join(directory, MCP_SETTINGS_FILE), 'utf8')
+  } catch (error) {
+    if (isFileNotFound(error)) return { kind: 'absent' }
+    return { kind: 'unreadable', reason: error instanceof Error ? error.message : String(error) }
+  }
+  try {
+    const settings = checkSettings(JSON.parse(text))
+    return settings === undefined ? { kind: 'invalid' } : { kind: 'ok', settings }
+  } catch {
+    // The parser's message quotes the text, which may hold a key
+    return { kind: 'invalid' }
+  }
+}
+
+/**
+Writes over the settings file a read found
+*/
+export async function rewriteMcpSettings(directory: string, settings: McpSettings): Promise<void> {
+  const bytes = Buffer.from(`${JSON.stringify(settings, undefined, 2)}\n`)
+  await replaceFile(path.join(directory, MCP_SETTINGS_FILE), bytes, true)
+}

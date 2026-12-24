@@ -1,0 +1,378 @@
+// The MCP endpoint over real loopback connections: who its front door turns away, what it answers,
+// and the official client reading its tools. Every key here is made up at run time.
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  createMcpServer,
+  type McpServer,
+  type McpServerDependencies
+} from '../../src/main/mcp/server'
+import { MCP_MAX_REQUEST_BYTES, MCP_TOOLS } from '../../src/shared/mcp-tools'
+
+const KEY = 'a1'.repeat(32)
+const LATEST = '2025-11-25'
+const NOT_READY = { kind: 'not-ready', message: 'No window yet' } as const
+
+const lines: string[] = []
+const log = {
+  info: (line: string): void => {
+    lines.push(line)
+  },
+  warn: (line: string): void => {
+    lines.push(line)
+  }
+}
+const onCall = vi.fn<McpServerDependencies['onCall']>()
+
+const current: { server?: McpServer; port: number } = { port: 0 }
+const covered = { door: 0, protocol: 0 }
+
+interface Sent {
+  method?: string
+  path?: string
+  headers?: Record<string, string | undefined>
+  body?: string | Buffer
+}
+
+interface Received {
+  status: number | undefined
+  headers: IncomingHttpHeaders
+  body: string
+}
+
+/**
+Sends a request that is right in every way but those named; a header set to undefined is left out
+*/
+async function send({
+  method = 'POST',
+  path = '/mcp',
+  headers,
+  body = ''
+}: Sent): Promise<Received> {
+  const all: Record<string, string | undefined> = {
+    Host: `127.0.0.1:${String(current.port)}`,
+    Authorization: `Bearer ${KEY}`,
+    'Content-Type': 'application/json',
+    'MCP-Protocol-Version': LATEST,
+    ...headers
+  }
+  return new Promise((resolve, reject) => {
+    const outgoing = httpRequest(
+      { host: '127.0.0.1', port: current.port, method, path },
+      (response) => {
+        const chunks: Buffer[] = []
+        response.on('data', (chunk: Buffer) => {
+          chunks.push(chunk)
+        })
+        response.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8')
+          resolve({ status: response.statusCode, headers: response.headers, body: text })
+        })
+      }
+    )
+    outgoing.on('error', reject)
+    for (const [name, value] of Object.entries(all)) {
+      if (value !== undefined) outgoing.setHeader(name, value)
+    }
+    outgoing.end(body)
+  })
+}
+
+const message = (method: string, params?: object): string =>
+  JSON.stringify({ jsonrpc: '2.0', id: 7, method, params })
+const PING = message('ping')
+
+/**
+The JSON-RPC message a request is answered with
+*/
+async function ask(method: string, params?: object): Promise<unknown> {
+  const { body } = await send({ body: message(method, params) })
+  return JSON.parse(body)
+}
+
+async function startServer(): Promise<void> {
+  lines.length = 0
+  onCall.mockReset().mockReturnValue({ ok: false, ...NOT_READY })
+  current.server = createMcpServer({ getKey: () => KEY, appVersion: '1.2.3', onCall, log })
+  current.port = await current.server.listen(0)
+}
+
+async function stopServer(): Promise<void> {
+  await current.server?.close()
+}
+
+/**
+Requests the front door turns away: what is wrong, the status, and the request
+*/
+const REFUSED: [string, number, Sent][] = [
+  ['another host name', 403, { headers: { Host: 'evil.example' } }],
+  ['another port in Host', 403, { headers: { Host: '127.0.0.1:1' } }],
+  ['the origin of a web page', 403, { headers: { Origin: 'https://evil.example' } }],
+  ['its own origin', 403, { headers: { Origin: 'http://127.0.0.1' } }],
+  ['another path', 404, { path: '/x' }],
+  ['GET', 405, { method: 'GET', body: '' }],
+  ['no key', 401, { headers: { Authorization: undefined } }],
+  [
+    'a wrong key of the right length',
+    401,
+    { headers: { Authorization: `Bearer ${'b2'.repeat(32)}` } }
+  ],
+  ['a longer key', 401, { headers: { Authorization: `Bearer ${KEY}0` } }],
+  ['the key in another scheme', 401, { headers: { Authorization: `Basic ${KEY}` } }],
+  ['another content type', 415, { headers: { 'Content-Type': 'text/plain' } }],
+  ['a body over the limit', 413, { body: 'x'.repeat(MCP_MAX_REQUEST_BYTES + 1) }],
+  [
+    'a body over the limit that does not say so',
+    413,
+    { headers: { 'Transfer-Encoding': 'chunked' }, body: 'x'.repeat(MCP_MAX_REQUEST_BYTES + 1) }
+  ],
+  ['a body that is no JSON', 400, { body: '{' }],
+  ['a body that is not UTF-8', 400, { body: Buffer.from([0x22, 0xff, 0x22]) }],
+  ['a batch', 400, { body: `[${PING}]` }],
+  ['an object that is no JSON-RPC', 400, { body: '{}' }],
+  ['an id of null', 400, { body: '{"jsonrpc":"2.0","id":null,"method":"ping"}' }],
+  ['no protocol version', 400, { headers: { 'MCP-Protocol-Version': undefined } }],
+  ['an unsupported protocol version', 400, { headers: { 'MCP-Protocol-Version': '2025-03-26' } }]
+]
+
+describe('front door of the MCP server', () => {
+  beforeEach(startServer)
+
+  afterEach(stopServer)
+
+  afterAll(() => {
+    process.stdout.write(`front door cases ${String(covered.door)}\n`)
+  })
+
+  it.each(REFUSED)('refuses %s with %i', async (_name, status, sent) => {
+    expect.assertions(3)
+
+    covered.door += 1
+    const answer = await send({ body: PING, ...sent })
+
+    expect(answer.status).toBe(status)
+    expect(JSON.parse(answer.body)).toMatchObject({ jsonrpc: '2.0', error: {} })
+    expect(onCall).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, Sent]>([
+    ['localhost in capitals', { headers: { Host: 'LOCALHOST' } }],
+    [
+      'a content type with a charset',
+      { headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+    ],
+    ['the older protocol version', { headers: { 'MCP-Protocol-Version': '2025-06-18' } }],
+    ['a body at the limit', { body: PING.padEnd(MCP_MAX_REQUEST_BYTES) }]
+  ])('lets %s in', async (_name, sent) => {
+    expect.assertions(2)
+
+    covered.door += 1
+    const host = sent.headers?.['Host']
+    const headers = {
+      ...sent.headers,
+      ...(host !== undefined && { Host: `${host}:${String(current.port)}` })
+    }
+    const answer = await send({ body: PING, ...sent, headers })
+
+    expect(answer.status).toBe(200)
+    expect(answer.body).toBe('{"jsonrpc":"2.0","id":7,"result":{}}')
+  })
+})
+
+describe('front door of the MCP server: what it says', () => {
+  beforeEach(startServer)
+
+  afterEach(stopServer)
+
+  it('says which method and which kind of key it takes', async () => {
+    expect.assertions(2)
+
+    const get = await send({ method: 'GET' })
+    const keyless = await send({ headers: { Authorization: undefined } })
+
+    expect(get.headers.allow).toBe('POST')
+    expect(keyless.headers['www-authenticate']).toBe('Bearer')
+  })
+
+  it('leaves the id out of an error about a body it cannot read', async () => {
+    expect.assertions(2)
+
+    const broken = await send({ body: '{' })
+    const batch = await send({ body: '[]' })
+
+    expect(JSON.parse(broken.body)).toStrictEqual({
+      jsonrpc: '2.0',
+      error: { code: -32_700, message: 'The body is not JSON in UTF-8' }
+    })
+    expect(JSON.parse(batch.body)).toStrictEqual({
+      jsonrpc: '2.0',
+      error: { code: -32_600, message: 'The body is not one JSON-RPC 2.0 message' }
+    })
+  })
+
+  it('logs a reason once, and nothing a client sent', async () => {
+    expect.assertions(2)
+
+    const Authorization = `Bearer ${'c3'.repeat(32)}`
+    await send({ headers: { Authorization } })
+    await send({ headers: { Authorization } })
+    await send({ headers: { Authorization } })
+    await send({
+      body: message('tools/call', { name: 'save_plugin', arguments: { tabId: 'my-tab' } })
+    })
+    await send({ body: message('tools/call', { name: 'my-tool' }) })
+
+    expect(lines).toStrictEqual([
+      '[mcp] Refused a request: The access key is missing or wrong',
+      '[mcp] save_plugin: not-ready'
+    ])
+    expect(lines.join('\n')).not.toMatch(/a1a1|c3c3|my-/)
+  })
+
+  it('drops the connection when a call fails, and keeps listening', async () => {
+    expect.assertions(3)
+
+    onCall.mockRejectedValueOnce(new Error(`secret ${KEY}`))
+    const call = message('tools/call', { name: 'get_studio_state' })
+
+    await expect(send({ body: call })).rejects.toThrow('socket hang up')
+    await expect(send({ body: PING })).resolves.toMatchObject({ status: 200 })
+    expect(lines).toStrictEqual(['[mcp] Refused a request: It could not be answered'])
+  })
+
+  it('refuses a port that is taken, and frees its own when it closes', async () => {
+    expect.assertions(2)
+
+    const second = createMcpServer({ getKey: () => KEY, appVersion: '1.2.3', onCall, log })
+
+    await expect(second.listen(current.port)).rejects.toMatchObject({ code: 'EADDRINUSE' })
+
+    await stopServer()
+
+    await expect(send({ body: PING })).rejects.toMatchObject({ code: 'ECONNREFUSED' })
+  })
+})
+
+describe('protocol of the MCP server', () => {
+  beforeEach(startServer)
+
+  afterEach(async () => {
+    covered.protocol += 1
+    await stopServer()
+  })
+
+  afterAll(() => {
+    process.stdout.write(`protocol cases ${String(covered.protocol)}\n`)
+  })
+
+  it.each([
+    ['2025-11-25', '2025-11-25'],
+    ['2025-06-18', '2025-06-18'],
+    ['2024-11-05', LATEST]
+  ])('answers a client that starts with %s in %s', async (asked, answered) => {
+    expect.hasAssertions()
+
+    const { body } = await send({
+      headers: { 'MCP-Protocol-Version': undefined },
+      body: message('initialize', { protocolVersion: asked })
+    })
+
+    expect(JSON.parse(body)).toStrictEqual({
+      jsonrpc: '2.0',
+      id: 7,
+      result: {
+        protocolVersion: answered,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'mz-plugin-studio', version: '1.2.3' }
+      }
+    })
+  })
+
+  it.each([
+    ['a notification', { jsonrpc: '2.0', method: 'notifications/initialized' }],
+    ['a response', { jsonrpc: '2.0', id: 1, result: {} }]
+  ])('takes %s without a word', async (_name, sent) => {
+    expect.hasAssertions()
+
+    const answer = await send({ body: JSON.stringify(sent) })
+
+    expect({ status: answer.status, body: answer.body }).toStrictEqual({ status: 202, body: '' })
+  })
+
+  it('lists every tool in one line and one page', async () => {
+    expect.assertions(3)
+
+    const { body } = await send({ body: message('tools/list') })
+    const answer: unknown = JSON.parse(body)
+    const tools = MCP_TOOLS.map((name): unknown =>
+      expect.objectContaining({
+        name,
+        inputSchema: expect.objectContaining({ type: 'object' }) as unknown,
+        annotations: expect.objectContaining({ openWorldHint: false }) as unknown
+      })
+    )
+    process.stdout.write(`tools/list ${String(body.length)} characters\n`)
+
+    expect(body).not.toContain('\n')
+    expect(answer).toStrictEqual({ jsonrpc: '2.0', id: 7, result: { tools } })
+    expect(tools).toHaveLength(11)
+  })
+
+  it.each([
+    ['a method it does not have', 'resources/list', undefined, -32_601],
+    ['a tool it does not have', 'tools/call', { name: 'format_disk' }, -32_602],
+    ['arguments that are no object', 'tools/call', { name: 'get_plugin', arguments: [] }, -32_602]
+  ])('answers %s with an error', async (_name, method, params, code) => {
+    expect.assertions(2)
+
+    await expect(ask(method, params)).resolves.toMatchObject({ id: 7, error: { code } })
+    expect(onCall).not.toHaveBeenCalled()
+  })
+})
+
+describe('protocol of the MCP server: calls', () => {
+  beforeEach(startServer)
+
+  afterEach(stopServer)
+
+  it('answers a call with its value, as text and as an object', async () => {
+    expect.assertions(2)
+
+    onCall.mockResolvedValueOnce({ ok: true, value: { files: ['A.js'] } })
+
+    await expect(ask('tools/call', { name: 'list_project_plugins' })).resolves.toStrictEqual({
+      jsonrpc: '2.0',
+      id: 7,
+      result: {
+        content: [{ type: 'text', text: '{"files":["A.js"]}' }],
+        structuredContent: { files: ['A.js'] }
+      }
+    })
+    expect(onCall.mock.calls).toStrictEqual([[{ tool: 'list_project_plugins', args: {} }]])
+  })
+
+  it('talks to the official client', async () => {
+    expect.assertions(3)
+
+    const client = new Client({ name: 'test', version: '0.0.0' })
+    const url = new URL(`http://127.0.0.1:${String(current.port)}/mcp`)
+    await client.connect(
+      new StreamableHTTPClientTransport(url, {
+        requestInit: { headers: { Authorization: `Bearer ${KEY}` } }
+      })
+    )
+    const { tools } = await client.listTools()
+    const result = await client.callTool({ name: 'get_studio_state' })
+    await client.close()
+
+    expect(client.getServerVersion()).toStrictEqual({ name: 'mz-plugin-studio', version: '1.2.3' })
+    expect(tools.map(({ name }) => name)).toStrictEqual([...MCP_TOOLS])
+    expect(result).toStrictEqual({
+      content: [{ type: 'text', text: JSON.stringify(NOT_READY) }],
+      structuredContent: NOT_READY,
+      isError: true
+    })
+  })
+})

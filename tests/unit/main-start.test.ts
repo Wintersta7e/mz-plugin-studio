@@ -411,3 +411,39 @@ describe('main start: page load', () => {
     await expect(answerTo(APP_PAGE_URL)).resolves.toBe('Access denied: sender')
   })
 })
+
+async function isAnswered(url: string): Promise<boolean> {
+  try {
+    await fetch(url)
+    return true
+  } catch {
+    return false
+  }
+}
+
+describe('main start: MCP server', () => {
+  beforeEach(prepare)
+
+  afterEach(finish)
+
+  it('starts it after the window when it is turned on, and ends it with the app', async () => {
+    expect.assertions(4)
+
+    const settings = { enabled: true, key: 'a1'.repeat(32) }
+    writeFileSync(profile('mcp-server.json'), JSON.stringify(settings))
+    await startMain()
+    const listeningLine = (): string =>
+      fake.calls.find((call) => call.startsWith('log [mcp] Listening on 127.0.0.1:')) ?? ''
+    await expect.poll(listeningLine).not.toBe('')
+    const line = listeningLine()
+    const url = `http://127.0.0.1:${line.split(':').at(-1) ?? ''}/mcp`
+
+    expect(fake.calls.indexOf('log Main window created')).toBeLessThan(fake.calls.indexOf(line))
+    // Without the key it is turned away, which also shows it is there
+    await expect(fetch(url)).resolves.toMatchObject({ status: 405 })
+
+    fake.appListeners.get('will-quit')?.()
+
+    await expect.poll(async () => isAnswered(url)).toBe(false)
+  })
+})

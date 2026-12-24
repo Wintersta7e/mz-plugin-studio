@@ -1,0 +1,198 @@
+// The JSON-RPC layer of the MCP endpoint: one message in, the HTTP status and the message out. It
+// answers five methods and holds nothing between two messages.
+import { isUtf8 } from 'node:buffer'
+import {
+  MCP_PROTOCOL_VERSIONS,
+  MCP_TOOLS,
+  MCP_TOOL_DESCRIPTORS,
+  type McpProtocolVersion,
+  type McpToolName,
+  type TransportRefusalKind
+} from '../../shared/mcp-tools'
+
+/**
+A call as the client sent it: a known tool, and arguments nobody has checked yet
+*/
+interface McpToolRequest {
+  tool: McpToolName
+  args: Record<string, unknown>
+}
+
+/**
+The outcome of a call: the tool's value, or why there is none
+*/
+type McpCallAnswer =
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false; kind: TransportRefusalKind; message: string }
+
+/**
+Where the endpoint writes its log lines: never the key, a header, a body or an argument
+*/
+export interface McpLog {
+  info(line: string): void
+  warn(line: string): void
+}
+
+export interface ProtocolDependencies {
+  appVersion: string
+  onCall(request: McpToolRequest): McpCallAnswer | Promise<McpCallAnswer>
+  log: McpLog
+}
+
+type RequestId = string | number
+
+/**
+A message's answer: its HTTP status, the JSON-RPC message to send if any, and, for a refused
+message, the reason to log
+*/
+interface MessageAnswer {
+  status: 200 | 202 | 400
+  body?: object
+  refusal?: string
+}
+
+const PARSE_ERROR = -32_700
+const INVALID_REQUEST = -32_600
+const METHOD_NOT_FOUND = -32_601
+const INVALID_PARAMS = -32_602
+/**
+The code of a request refused before its message was read
+*/
+const REFUSED = -32_000
+
+const NOT_JSON = 'The body is not JSON in UTF-8'
+
+const [DEFAULT_VERSION] = MCP_PROTOCOL_VERSIONS
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const isRequestId = (value: unknown): value is RequestId =>
+  typeof value === 'string' || typeof value === 'number'
+
+const isSupported = (version: unknown): version is McpProtocolVersion =>
+  MCP_PROTOCOL_VERSIONS.some((supported) => supported === version)
+
+const toolNamed = (name: unknown): McpToolName | undefined =>
+  MCP_TOOLS.find((tool) => tool === name)
+
+/**
+A JSON-RPC error; one that answers no readable request leaves `id` out
+*/
+const errorBody = (code: number, message: string, id?: RequestId): object => ({
+  jsonrpc: '2.0',
+  ...(id !== undefined && { id }),
+  error: { code, message }
+})
+
+/**
+The body of a request the server refuses before it reads a message
+*/
+export const refusalBody = (message: string): object => errorBody(REFUSED, message)
+
+const refused = (code: number, reason: string, id?: RequestId): MessageAnswer => ({
+  status: 400,
+  body: errorBody(code, reason, id),
+  refusal: reason
+})
+
+/**
+The answer to a tool call: its value, or its refusal, once as text and once as an object
+*/
+function callResult(answer: McpCallAnswer): object {
+  const value = answer.ok ? answer.value : { kind: answer.kind, message: answer.message }
+  return {
+    content: [{ type: 'text', text: JSON.stringify(value) }],
+    structuredContent: value,
+    ...(!answer.ok && { isError: true })
+  }
+}
+
+async function answerRequest(
+  id: RequestId,
+  method: string,
+  params: Record<string, unknown>,
+  dependencies: ProtocolDependencies
+): Promise<object> {
+  const result = (value: object): object => ({ jsonrpc: '2.0', id, result: value })
+  switch (method) {
+    case 'initialize': {
+      const { protocolVersion } = params
+      return result({
+        protocolVersion: isSupported(protocolVersion) ? protocolVersion : DEFAULT_VERSION,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'mz-plugin-studio', version: dependencies.appVersion }
+      })
+    }
+    case 'ping': {
+      return result({})
+    }
+    case 'tools/list': {
+      return result({ tools: MCP_TOOLS.map((name) => ({ name, ...MCP_TOOL_DESCRIPTORS[name] })) })
+    }
+    case 'tools/call': {
+      const tool = toolNamed(params['name'])
+      if (tool === undefined) return errorBody(INVALID_PARAMS, 'Unknown tool', id)
+      const args = params['arguments'] ?? {}
+      if (!isRecord(args)) return errorBody(INVALID_PARAMS, 'arguments must be an object', id)
+      const answer = await dependencies.onCall({ tool, args })
+      dependencies.log.info(`[mcp] ${tool}: ${answer.ok ? 'ok' : answer.kind}`)
+      return result(callResult(answer))
+    }
+    default: {
+      return errorBody(METHOD_NOT_FOUND, 'Method not found', id)
+    }
+  }
+}
+
+/**
+A message the endpoint reads: a request has an id and a method, a notification no id, and a
+response, which it never waits for, no method
+*/
+interface Message {
+  id?: RequestId
+  method?: string
+  params: Record<string, unknown>
+}
+
+function checkMessage(value: unknown): Message | undefined {
+  if (!isRecord(value) || value['jsonrpc'] !== '2.0') return undefined
+  const { id, method, params = {} } = value
+  if (!isRecord(params) || (id !== undefined && !isRequestId(id))) return undefined
+  const named = { params, ...(id !== undefined && { id }) }
+  if (typeof method === 'string') return { ...named, method }
+  const isResponse = method === undefined && ('result' in value || 'error' in value)
+  return isResponse ? named : undefined
+}
+
+/**
+Answers the body of one POST; `version` is its `MCP-Protocol-Version` header
+*/
+export async function answerMessage(
+  body: Buffer,
+  version: string | undefined,
+  dependencies: ProtocolDependencies
+): Promise<MessageAnswer> {
+  let value: unknown
+  try {
+    // Decoding would put a replacement character into someone's code for each byte it cannot read
+    if (!isUtf8(body)) return refused(PARSE_ERROR, NOT_JSON)
+    value = JSON.parse(body.toString('utf8'))
+  } catch {
+    return refused(PARSE_ERROR, NOT_JSON)
+  }
+  const message = checkMessage(value)
+  if (message === undefined) {
+    return refused(INVALID_REQUEST, 'The body is not one JSON-RPC 2.0 message')
+  }
+  const { id, method, params } = message
+  if (method !== 'initialize' && !isSupported(version)) {
+    const supported = MCP_PROTOCOL_VERSIONS.join(', ')
+    return refused(INVALID_REQUEST, `MCP-Protocol-Version must be one of ${supported}`, id)
+  }
+  // A notification or a response is taken, and gets no answer
+  return id === undefined || method === undefined
+    ? { status: 202 }
+    : { status: 200, body: await answerRequest(id, method, params, dependencies) }
+}

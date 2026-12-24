@@ -583,14 +583,26 @@ describe('package.json scripts: mutation testing', () => {
   })
 })
 
+/**
+The packages the grouped minor and patch updates leave out, as the file names them
+*/
+function ungrouped(): string[] {
+  const config = readFileSync(path.join(ROOT, '.github/dependabot.yml'), 'utf8')
+  const group = config.slice(config.indexOf('npm-minor-patch:'), config.indexOf('ignore:'))
+  const excluded = /exclude-patterns:\s*\[(?<names>[^\]]*)\]/v.exec(group)?.groups?.['names'] ?? ''
+  return excluded.split(',').map((name) => name.trim().replaceAll("'", ''))
+}
+
 // A native module's update changes the file the app ships outside its archive, so it is read alone
 describe('dependabot: the native module', () => {
   it('leaves classic-level out of the grouped minor and patch updates', () => {
-    const config = readFileSync(path.join(ROOT, '.github/dependabot.yml'), 'utf8')
-    const group = config.slice(config.indexOf('npm-minor-patch:'), config.indexOf('ignore:'))
-    const excluded =
-      /exclude-patterns:\s*\[(?<names>[^\]]*)\]/v.exec(group)?.groups?.['names'] ?? ''
+    expect(ungrouped()).toContain('classic-level')
+  })
+})
 
-    expect(excluded.split(',').map((name) => name.trim())).toContain('classic-level')
+// Its client is what the MCP server is tested against, so its update can change what a test proves
+describe('dependabot: the MCP client', () => {
+  it('leaves the MCP SDK out of the grouped minor and patch updates', () => {
+    expect(ungrouped()).toContain('@modelcontextprotocol/sdk')
   })
 })

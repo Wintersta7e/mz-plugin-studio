@@ -20,6 +20,7 @@ import { createWindowOpenHandler } from './window-open'
 import { DEV_SERVER_CSP, PRODUCTION_CSP, installFileRequestFilter } from './csp'
 import { bundledFiles, createAppHandler, registerAppScheme } from './app-protocol'
 import { carryStorage, isHandoverPending, startHandoverRead } from './storage-handover'
+import { createMcpController } from './mcp-controller'
 import { DEFAULT_WINDOW_SIZE } from './window-size'
 import { APP_PAGE_URL, APP_SCHEME, HANDOVER_APP_URL } from '../shared/app-origin'
 import { IPC_CHANNELS } from '../shared/ipc-types'
@@ -194,6 +195,25 @@ async function start(): Promise<void> {
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+
+  startMcp()
+}
+
+/**
+Starts the MCP server if the user turned it on. Last, and nothing waits for it: the window comes
+up the same whether the server does or not.
+*/
+function startMcp(): void {
+  const controller = createMcpController({
+    userData: app.getPath('userData'),
+    appVersion: app.getVersion(),
+    log
+  })
+  void controller.start()
+  // Not 'before-quit': the close prompt can still call that quit off, and the app then runs on
+  app.on('will-quit', () => {
+    void controller.stop()
   })
 }
 

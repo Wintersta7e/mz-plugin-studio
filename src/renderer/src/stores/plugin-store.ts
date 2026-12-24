@@ -369,7 +369,11 @@ function checkMeta(
 const idOf = (value: Record<string, unknown>): string =>
   typeof value['id'] === 'string' ? value['id'] : crypto.randomUUID()
 
-const checkCommand: FieldCheck<PluginCommand> = (value, drop) => {
+/**
+A saved command as the editors read it; each field left out is named through `drop`
+@internal exported for tests
+*/
+export const checkCommand: FieldCheck<PluginCommand> = (value, drop) => {
   if (!isRecord(value) || typeof value['name'] !== 'string') return
   const args = checkParameters(value['args'], (path) => {
     drop([{ key: 'args' }, ...path])
@@ -385,7 +389,11 @@ const checkCommand: FieldCheck<PluginCommand> = (value, drop) => {
   }
 }
 
-const checkStruct: FieldCheck<PluginStruct> = (value, drop) => {
+/**
+A saved struct as the editors read it; each field left out is named through `drop`
+@internal exported for tests
+*/
+export const checkStruct: FieldCheck<PluginStruct> = (value, drop) => {
   if (!isRecord(value) || typeof value['name'] !== 'string') return
   const parameters = checkParameters(value['parameters'], (path) => {
     drop([{ key: 'parameters' }, ...path])

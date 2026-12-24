@@ -76,6 +76,22 @@ export default {
       }
     },
     {
+      // A client on the network reaches files only as the app's own page does, through the checked
+      // IPC channels, so nothing the MCP endpoint imports, however far away, may touch the disk.
+      name: 'mcp-through-wrapper',
+      severity: 'error',
+      from: { path: '^src/main/mcp/' },
+      to: {
+        reachable: true,
+        path: [
+          '^src/main/ipc/',
+          String.raw`^src/main/(?:file-access|atomic-write)\.ts$`,
+          '^src/main/services/',
+          '^(?:node:)?(?:fs|fs/promises|child_process)$'
+        ]
+      }
+    },
+    {
       name: 'no-orphans',
       severity: 'error',
       from: { orphan: true, pathNot: String.raw`\.d\.ts$` },

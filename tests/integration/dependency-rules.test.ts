@@ -111,4 +111,38 @@ describe('dependency rules', () => {
       `generator-is-process-neutral: from matches ${String(matched.length)} modules`
     ).toBeGreaterThan(0)
   })
+
+  it('mcp-through-wrapper refuses every way from the MCP endpoint to a file', async () => {
+    expect.hasAssertions()
+
+    const { modules, violations } = await violationsIn('mcp')
+    const targets = [
+      'child_process',
+      'fs',
+      'fs/promises',
+      'src/main/atomic-write.ts',
+      'src/main/file-access.ts',
+      'src/main/ipc/plugin.ts',
+      'src/main/services/plugin-parser.ts'
+    ]
+    const refused = (module: string): string[] =>
+      targets.map((target) => `mcp-through-wrapper: src/main/mcp/${module} -> ${target}`)
+
+    expect(modules, `modules cruised: ${String(modules)}`).toBeGreaterThan(0)
+    expect(
+      violations
+        .filter((violation) => violation.startsWith('mcp-through-wrapper: '))
+        .toSorted((a, b) => a.localeCompare(b))
+    ).toStrictEqual([...refused('direct.ts'), ...refused('indirect.ts')])
+  })
+
+  it('mcp-through-wrapper names real endpoint modules', async () => {
+    expect.hasAssertions()
+
+    const from = await rulePath('mcp-through-wrapper', 'from')
+    const matched = sourceModules().filter((file) => from.test(file))
+    process.stdout.write(`mcp modules: ${String(matched.length)}\n`)
+
+    expect(matched.length, `mcp modules: ${String(matched.length)}`).toBeGreaterThan(0)
+  })
 })
