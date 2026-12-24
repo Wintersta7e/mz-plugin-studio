@@ -1,4 +1,4 @@
-import { parse, type ecmaVersion, type Program } from 'acorn'
+import { parse, type AnyNode, type ecmaVersion, type Program } from 'acorn'
 
 export type {
   AnyNode,
@@ -22,3 +22,16 @@ parser takes a leading `#!` line for a later edition's, though the engine skips 
 */
 export const parseScript = (code: string): Program =>
   parse(code, { ecmaVersion: ECMA_LEVEL, sourceType: 'script', allowHashBang: true })
+
+const isNode = (value: unknown): value is AnyNode =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as { type?: unknown }).type === 'string'
+
+/**
+The nodes directly below `node` in the syntax tree.
+*/
+export function childNodes(node: AnyNode): AnyNode[] {
+  const values: unknown[] = Object.values(node)
+  return values.flat().filter(isNode)
+}

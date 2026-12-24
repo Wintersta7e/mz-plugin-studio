@@ -4,6 +4,7 @@ import { generateAccessorParser, quotedAnnotationName, registrationLines } from 
 import { camelCase } from './naming'
 import { ownNameDeclaration } from './own-name'
 import {
+  childNodes,
   parseScript,
   type AnyNode,
   type ArrowFunctionExpression,
@@ -36,16 +37,6 @@ export class RawModeParseError extends Error {
     this.parseError = parseError
     this.name = 'RawModeParseError'
   }
-}
-
-const isNode = (value: unknown): value is AnyNode =>
-  typeof value === 'object' &&
-  value !== null &&
-  typeof (value as { type?: unknown }).type === 'string'
-
-function childNodes(node: AnyNode): AnyNode[] {
-  const values: unknown[] = Object.values(node)
-  return values.flat().filter(isNode)
 }
 
 /**
