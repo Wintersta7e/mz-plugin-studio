@@ -34,7 +34,7 @@ Shows or hides the code preview, from its buttons, its key and its menu item ali
 could not see that happen, it says why and leaves the saved choice alone.
 */
 export function toggleCodePreview(): void {
-  if (usePluginStore.getState().openPlugins.length === 0) return
+  if (usePluginStore.getState().activePluginId === null) return
   const message = refusal()
   if (message === undefined) {
     useUIStore.getState().togglePreview(isPreviewFocused())

@@ -20,8 +20,16 @@ import { unstubGlobals } from './support/load-persisted'
 import { LOAD_PREVIEW_TIMEOUT_MS, loadPreview } from './support/load-preview'
 import { resetStores } from './support/reset-stores'
 
-const EVERYTHING_OPEN: CommandContext = { hasPlugin: true, hasProject: true }
-const NOTHING_OPEN: CommandContext = { hasPlugin: false, hasProject: false }
+const EVERYTHING_OPEN: CommandContext = {
+  hasPlugin: true,
+  hasShownPlugin: true,
+  hasProject: true
+}
+const NOTHING_OPEN: CommandContext = {
+  hasPlugin: false,
+  hasShownPlugin: false,
+  hasProject: false
+}
 
 const row = (): HTMLElement => screen.getByRole('menubar', { name: 'Application menu' })
 const triggers = (): HTMLElement[] => within(row()).getAllByRole('menuitem')
@@ -86,6 +94,16 @@ async function listItems(user: UserEvent): Promise<ListedItem[]> {
 
 const IN_MENUS = COMMAND_CATEGORIES.flatMap((category) => menuCommands(category))
 
+/**
+The ids of the commands the menus let run
+*/
+async function offeredIds(user: UserEvent): Promise<string[]> {
+  const listed = await listItems(user)
+  return IN_MENUS.filter((_command, index) => listed[index]?.isDisabled === false).map(
+    ({ id }) => id
+  )
+}
+
 describe('the menus', () => {
   it('there is one per category of the command list, each on a button that says so', async () => {
     expect.hasAssertions()
@@ -130,10 +148,9 @@ describe('the menus', () => {
     expect.hasAssertions()
 
     const { user, onCommand } = renderRow(NOTHING_OPEN)
-    const listed = await listItems(user)
-    const offered = IN_MENUS.filter((_command, index) => listed[index]?.isDisabled === false)
+    const offered = await offeredIds(user)
 
-    expect(offered.map(({ id }) => id)).toStrictEqual([
+    expect(offered).toStrictEqual([
       'new-plugin',
       'new-from-template',
       'open-project',
@@ -154,6 +171,27 @@ describe('the menus', () => {
 
     expect(trigger('Edit')).toHaveFocus()
     expect(onCommand).not.toHaveBeenCalled()
+  })
+})
+
+describe('the menu row with a plugin open and none shown', () => {
+  it('offers to save all, and nothing that acts on the plugin shown', async () => {
+    expect.assertions(1)
+
+    const { user } = renderRow({ ...NOTHING_OPEN, hasPlugin: true })
+    const offered = await offeredIds(user)
+
+    expect(offered).toStrictEqual([
+      'new-plugin',
+      'new-from-template',
+      'open-project',
+      'save-all',
+      'open-settings',
+      'zoom-in',
+      'zoom-out',
+      'zoom-reset',
+      'show-shortcuts'
+    ])
   })
 })
 

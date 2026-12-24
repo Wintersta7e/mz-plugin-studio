@@ -19,6 +19,7 @@ import { useProjectStore, usePluginStore, useToastStore } from '../../stores'
 import { NOTICE_MS } from '../../stores/toast-store'
 import type { DependencyIssue } from '../../lib/dependency-analyzer'
 import { closeTabAsking } from '../../lib/close-tab'
+import { openProjectFile } from '../../lib/open-project-file'
 import { tabOfFile } from '../../lib/raw-mode'
 import { cn, userMessage } from '../../lib/utilities'
 import log from 'electron-log/renderer'
@@ -243,15 +244,13 @@ function countRows(rows: PluginRow[]): RowCounts {
 
 // Switches to an open plugin, or opens it from the project folder
 async function openRow(row: PluginRow, projectPath: string | undefined): Promise<void> {
-  const { openPlugin, setActivePlugin } = usePluginStore.getState()
   if (row.openId !== null) {
-    setActivePlugin(row.openId)
+    usePluginStore.getState().setActivePlugin(row.openId)
     return
   }
   if (projectPath === undefined) return
   try {
-    const loaded = await globalThis.api.plugin.load(projectPath, row.filename)
-    openPlugin(loaded.plugin, { path: loaded.path, sha256: loaded.sha256 })
+    await openProjectFile(projectPath, row.filename)
   } catch (error) {
     log.error(`PluginBrowser: failed to load ${row.filename}`, error)
     // Main's message names the file and says why it was not opened

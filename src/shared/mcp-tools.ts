@@ -80,7 +80,7 @@ export type TransportRefusalKind = 'not-ready' | 'timeout' | 'server-off' | 'inv
 /**
 Why the window did not do what a call asked for
 */
-export const RENDERER_REFUSAL_KINDS = ['failed'] as const
+export const RENDERER_REFUSAL_KINDS = ['failed', 'no-project', 'not-found'] as const
 
 type RendererRefusalKind = (typeof RENDERER_REFUSAL_KINDS)[number]
 

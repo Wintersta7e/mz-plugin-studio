@@ -15,6 +15,7 @@ import {
   useUIStore
 } from '../../stores'
 import { userMessage } from '../utilities'
+import { createPlugin, openProjectPlugin } from './edit-tools'
 import { getStudioState } from './read-tools'
 
 type Executor<T extends McpToolName> = (
@@ -40,8 +41,8 @@ export const MCP_EXECUTORS: { [T in McpToolName]: Executor<T> } = {
   list_templates: notYet('list_templates'),
   generate_code: notYet('generate_code'),
   validate_plugin: notYet('validate_plugin'),
-  create_plugin: notYet('create_plugin'),
-  open_project_plugin: notYet('open_project_plugin'),
+  create_plugin: createPlugin,
+  open_project_plugin: openProjectPlugin,
   edit_plugin: notYet('edit_plugin'),
   save_plugin: notYet('save_plugin')
 }

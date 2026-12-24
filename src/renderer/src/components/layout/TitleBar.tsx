@@ -26,6 +26,7 @@ export function TitleBar({ onCommand }: { readonly onCommand: (id: CommandId) =>
   const [isMaximized, setIsMaximized] = useState(false)
   const project = useProjectStore((s) => s.project)
   const hasPlugin = usePluginStore((s) => s.openPlugins.length > 0)
+  const hasShownPlugin = usePluginStore((s) => s.activePluginId !== null)
 
   useEffect(() => {
     void readMaximized(setIsMaximized)
@@ -39,7 +40,10 @@ export function TitleBar({ onCommand }: { readonly onCommand: (id: CommandId) =>
           <span className="text-xs font-bold text-primary-text">MZ</span>
         </div>
         <span className="whitespace-nowrap text-sm font-medium text-foreground">Plugin Studio</span>
-        <MenuRow onCommand={onCommand} context={{ hasPlugin, hasProject: project !== null }} />
+        <MenuRow
+          onCommand={onCommand}
+          context={{ hasPlugin, hasShownPlugin, hasProject: project !== null }}
+        />
         {project && (
           <span className="truncate text-sm text-muted-foreground">- {project.gameTitle}</span>
         )}

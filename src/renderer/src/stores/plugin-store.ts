@@ -75,8 +75,8 @@ interface PluginState {
   updateStructParam: (structId: string, paramId: string, param: Partial<PluginParameter>) => void
   removeStructParam: (structId: string, paramId: string) => void
 
-  // Multi-plugin; `base` is the file the tab was read from
-  openPlugin: (plugin: PluginDefinition, base?: FileBase) => void
+  // Multi-plugin
+  openPlugin: (plugin: PluginDefinition, options?: OpenOptions) => void
   closePlugin: (id: string) => void
   setActivePlugin: (id: string) => void
 
@@ -94,6 +94,21 @@ interface PluginState {
 
   // State
   setDirty: (isDirty: boolean) => void
+}
+
+interface OpenOptions {
+  /**
+  The file the tab was read from
+  */
+  base?: FileBase
+  /**
+  `false` leaves the plugin shown as it is, or none shown; for a plugin that is not open yet
+  */
+  activate?: boolean
+  /**
+  Marks the tab as one whose closing would lose something
+  */
+  unsaved?: boolean
 }
 
 // The active plugin, its unsaved mark and its saved path are its tab's, so they are not stored
@@ -784,13 +799,16 @@ function tabActions(
   get: GetPluginState
 ): Pick<PluginState, 'openPlugin' | 'closePlugin' | 'setActivePlugin'> {
   return {
-    openPlugin: (plugin, base) => {
+    openPlugin: (plugin, { base, activate = true, unsaved = false } = {}) => {
       set((state) => {
         const shouldRecordBaseline =
           isImported(plugin) &&
           plugin.rawSource !== undefined &&
           plugin.rawSource !== '' &&
           !Object.hasOwn(state.baselineByPluginId, plugin.id)
+        const dirtyByPluginId = unsaved
+          ? markPluginDirty(state.dirtyByPluginId, plugin.id, true)
+          : state.dirtyByPluginId
         return {
           ...(shouldRecordBaseline && {
             baselineByPluginId: { ...state.baselineByPluginId, [plugin.id]: toBaseline(plugin) }
@@ -799,10 +817,13 @@ function tabActions(
             baseByPluginId: { ...state.baseByPluginId, [plugin.id]: base }
           }),
           openPlugins: upsertOpenPlugin(state.openPlugins, plugin),
-          activePluginId: plugin.id,
-          plugin,
-          isDirty: isPluginDirty(state.dirtyByPluginId, plugin.id),
-          savedPath: getPluginSavedPath(state.savedPathsByPluginId, plugin.id)
+          dirtyByPluginId,
+          ...(activate && {
+            activePluginId: plugin.id,
+            plugin,
+            isDirty: isPluginDirty(dirtyByPluginId, plugin.id),
+            savedPath: getPluginSavedPath(state.savedPathsByPluginId, plugin.id)
+          })
         }
       })
     },

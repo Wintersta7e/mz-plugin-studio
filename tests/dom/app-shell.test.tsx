@@ -667,6 +667,64 @@ describe('app shell: keys that act on a plugin with none open', APP_TIMEOUT, () 
 const showButton = (): HTMLElement => screen.getByRole('button', { name: 'Show code preview' })
 const isCollapsed = (): boolean => useUIStore.getState().previewCollapsed
 
+// Opens a new plugin and shows none
+function openInBackground(): void {
+  act(() => {
+    usePluginStore.getState().openPlugin(createEmptyPlugin(), { activate: false })
+  })
+}
+
+describe('app shell: a plugin opened in the background with none shown', APP_TIMEOUT, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(shellSetUp)
+
+  afterEach(tearDown)
+
+  it('keeps the start screen, and no key acts on a plugin nobody made', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    render(<App />)
+    openInBackground()
+    await user.keyboard('{Control>}s{/Control}{Control>}b{/Control}{Control>}w{/Control}')
+
+    expect(screen.queryByTestId('plugin-view')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Load an existing MZ project/ })).toBeInTheDocument()
+    expect(globalThis.api.dialog.saveFile).not.toHaveBeenCalled()
+    expect(isCollapsed()).toBe(false)
+    expect(openNames()).toStrictEqual(['NewPlugin'])
+  })
+
+  it('offers no menu command for a plugin that is not shown', async () => {
+    expect.hasAssertions()
+
+    openInBackground()
+    render(<App />)
+    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'File' }))
+    const save = await screen.findByRole('menuitem', { name: /^Save \/ Export/ })
+
+    expect(save).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('with a project it asks for a plugin until the tab is chosen', async () => {
+    expect.hasAssertions()
+
+    act(() => {
+      useProjectStore.getState().setProject(sampleProject())
+    })
+    openInBackground()
+    render(<App />)
+
+    expect(screen.getByText('No plugin open')).toBeInTheDocument()
+
+    await userEvent.setup().click(pluginTab('NewPlugin'))
+    const name = await screen.findByTestId('meta-name')
+
+    expect(name).toHaveValue('NewPlugin')
+  })
+})
+
 describe('app shell: the buttons of the code preview', APP_TIMEOUT, () => {
   beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
 

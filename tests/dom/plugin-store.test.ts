@@ -787,7 +787,7 @@ describe('pluginStore file text of an imported plugin: opening and closing', () 
 
   it('openPlugin records the file a tab was read from; closing the tab drops it', () => {
     const alpha = importedAlpha()
-    usePluginStore.getState().openPlugin(alpha, { path: '/p/Alpha.js', sha256: 'aa' })
+    usePluginStore.getState().openPlugin(alpha, { base: { path: '/p/Alpha.js', sha256: 'aa' } })
 
     expect(usePluginStore.getState().baseByPluginId).toStrictEqual({
       [alpha.id]: { path: '/p/Alpha.js', sha256: 'aa' }

@@ -657,7 +657,7 @@ describe('code preview diff: a plugin not saved since it was opened', () => {
     const readByPath = vi.fn<ReadFile>().mockResolvedValue('// on disk')
     vi.stubGlobal('api', createFakeApi({ plugin: { readByPath } }))
     const opened = { ...createEmptyPlugin(), importedFrom: 'Alpha.js', rawSource: '// raw' }
-    usePluginStore.getState().openPlugin(opened, { path: SAVED, sha256: null })
+    usePluginStore.getState().openPlugin(opened, { base: { path: SAVED, sha256: null } })
     render(<CodePreview />)
     clickDiff()
     const left = await screen.findByTestId('monaco-diff-original')

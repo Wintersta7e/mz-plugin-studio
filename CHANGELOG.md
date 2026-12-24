@@ -57,6 +57,7 @@
 - **Open Project** finds the project when you pick a folder inside it, such as `js/plugins`: the picked folder or one up to two folders above it. A picked folder with no project there opens nothing and says so, without checking the folder as a project.
 - The analysis view and the status bar name every plugin file the scan could not read and why, and a scan that fails says so, instead of reporting no conflicts for files that were never read.
 - The Plugin Browser says when the project's plugins folder cannot be read, instead of showing an empty list.
+- A fast second click on a file in the Plugin Browser no longer opens the file in a second tab.
 - Starting the app while it is already open brings the open window to the front. Before, a second copy started beside the first, and each could overwrite the app state the other had saved.
 - The template dialog's category list scrolls. Before, on a smaller window the last categories could not be reached with the mouse, and moving the keyboard onto one pushed the dialog's search box and panes out of view.
 - The code preview's header keeps its title and each error and warning count on one line at any preview width; when the row is too narrow, the preview buttons move below the title. Before, at the default width the title broke over two lines, and in a narrower preview some buttons were cut off.

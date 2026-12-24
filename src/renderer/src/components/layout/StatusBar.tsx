@@ -219,8 +219,8 @@ export function StatusBar({ onOpenMcpSettings }: Readonly<{ onOpenMcpSettings: (
   const project = useProjectStore((s) => s.project)
   const isDirty = usePluginStore((s) => s.isDirty)
   const savedPath = usePluginStore((s) => s.savedPath)
-  // With no tab open the store holds an empty plugin, which is not one to name
-  const pluginName = usePluginStore((s) => (s.openPlugins.length > 0 ? s.plugin.meta.name : ''))
+  // With no plugin shown the store holds an empty one, which is not one to name
+  const pluginName = usePluginStore((s) => (s.activePluginId === null ? '' : s.plugin.meta.name))
   const dependencyReport = useProjectStore((s) => s.dependencyReport)
   const scanSkipped = useProjectStore((s) => s.scanSkipped)
 

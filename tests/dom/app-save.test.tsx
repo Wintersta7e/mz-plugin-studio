@@ -161,7 +161,7 @@ async function openFromProject(project: string, file: string): Promise<string> {
   act(() => {
     usePluginStore
       .getState()
-      .openPlugin(loaded.plugin, { path: loaded.path, sha256: loaded.sha256 })
+      .openPlugin(loaded.plugin, { base: { path: loaded.path, sha256: loaded.sha256 } })
   })
   return loaded.plugin.id
 }
@@ -931,7 +931,9 @@ describe(
       const loaded = await globalThis.api.plugin.load(project, FILE)
       const { id } = loaded.plugin
       act(() => {
-        usePluginStore.getState().openPlugin(loaded.plugin, { path: loaded.path, sha256: null })
+        usePluginStore
+          .getState()
+          .openPlugin(loaded.plugin, { base: { path: loaded.path, sha256: null } })
       })
       editMeta({ description: 'Edited' })
 

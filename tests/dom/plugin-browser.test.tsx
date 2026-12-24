@@ -569,7 +569,10 @@ describe('plugin browser: rows of tabs from other files', () => {
     act(() => {
       usePluginStore
         .getState()
-        .openPlugin({ ...createdAlpha(), importedFrom: 'Alpha.js' }, { path: other, sha256: '0' })
+        .openPlugin(
+          { ...createdAlpha(), importedFrom: 'Alpha.js' },
+          { base: { path: other, sha256: '0' } }
+        )
     })
     renderBrowser()
     await screen.findByRole('button', { name: 'Beta' })
@@ -594,6 +597,33 @@ describe('plugin browser: rows of tabs from other files', () => {
       tabs: usePluginStore.getState().openPlugins.length,
       loads: vi.mocked(globalThis.api.plugin.load).mock.calls.length
     }).toStrictEqual({ tabs, loads: 1 })
+  })
+})
+
+describe('plugin browser: a file opened twice at once', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('two clicks on a row before the file is read open one tab, shown', async () => {
+    expect.hasAssertions()
+
+    await listAlphaAndBeta()
+    renderBrowser()
+    const file = await screen.findByTitle('Alpha.js')
+    fireEvent.click(file)
+    fireEvent.click(file)
+    const load = vi.mocked(globalThis.api.plugin.load)
+    await waitFor(() => {
+      expect(load.mock.settledResults.map(({ type }) => type)).toStrictEqual([
+        'fulfilled',
+        'fulfilled'
+      ])
+    })
+    const { openPlugins, activePluginId } = usePluginStore.getState()
+
+    expect(openPlugins.map(({ meta }) => meta.name)).toStrictEqual(['Alpha'])
+    expect(activePluginId).toBe(openPlugins[0]?.id)
   })
 })
 

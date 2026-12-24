@@ -240,6 +240,19 @@ describe('status bar: with no plugin open', () => {
   })
 })
 
+describe('status bar: with a plugin open and none shown', () => {
+  beforeEach(setUp)
+
+  afterEach(unstubGlobals)
+
+  it('names no plugin', () => {
+    usePluginStore.getState().openPlugin(createEmptyPlugin(), { activate: false })
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
+
+    expect(screen.queryByText(/^Plugin:/)).not.toBeInTheDocument()
+  })
+})
+
 describe('status bar: the plugin files the scan could not read', () => {
   beforeEach(setUp)
 

@@ -475,13 +475,13 @@ function restoreFromHistory(snapshot: Omit<PluginDefinition, 'rawSource'> | null
     )
 }
 
-// The plugin open in the editor; an empty one while none is open
+// The plugin shown in the editor; an empty one while none is
 function currentPlugin(): PluginDefinition {
   return usePluginStore.getState().plugin
 }
 
-function hasOpenPlugin(): boolean {
-  return usePluginStore.getState().openPlugins.length > 0
+function hasShownPlugin(): boolean {
+  return usePluginStore.getState().activePluginId !== null
 }
 
 // Runs one save at a time: a save asked for while one runs is dropped
@@ -514,7 +514,7 @@ function fileActions({
 }: ShortcutHandlers): Pick<CommandActions, FileCommand> {
   return {
     save: () => {
-      if (!hasOpenPlugin()) return
+      if (!hasShownPlugin()) return
       runSave(isSavingRef, async () => {
         await savePlugin(currentPlugin().id, 'save')
       })
@@ -565,7 +565,7 @@ function shortcutActions(handlers: ShortcutHandlers): CommandActions {
       restoreFromHistory(useHistoryStore.getState().redo(currentPlugin()))
     },
     'regenerate-preview': () => {
-      if (hasOpenPlugin()) usePluginStore.getState().setPlugin({ ...currentPlugin() })
+      if (hasShownPlugin()) usePluginStore.getState().setPlugin({ ...currentPlugin() })
     },
     'open-settings': () => {
       handlers.openSettings('editor')
@@ -767,14 +767,14 @@ interface MainContentProps {
   readonly resize: PreviewResize
 }
 
-// The welcome screen with nothing open, a hint with a project but no plugin, else the editor
+// The welcome screen with nothing shown, a hint with a project but no plugin, else the editor
 function MainContent({ onCommand, onOpenRecentProject, resize }: MainContentProps): ReactElement {
   const project = useProjectStore((s) => s.project)
   const recentProjects = useProjectStore((s) => s.recentProjects)
-  // Whether any tab is open, not the tabs: every edit replaces the list of tabs
-  const hasNoTabs = usePluginStore((s) => s.openPlugins.length === 0)
+  // A tab opened in the background is not shown until the user chooses it
+  const isNoneShown = usePluginStore((s) => s.activePluginId === null)
 
-  if (!project && hasNoTabs) {
+  if (!project && isNoneShown) {
     return (
       <WelcomeScreen
         onCommand={onCommand}
@@ -783,7 +783,7 @@ function MainContent({ onCommand, onOpenRecentProject, resize }: MainContentProp
       />
     )
   }
-  if (hasNoTabs) return <NoPluginScreen />
+  if (isNoneShown) return <NoPluginScreen />
   return <PluginWorkspace resize={resize} />
 }
 

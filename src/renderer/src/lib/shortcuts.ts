@@ -31,7 +31,11 @@ export type CommandId =
 What is open in the app, which decides what the menus offer
 */
 export interface CommandContext {
+  /**
+  Whether any plugin is open, shown or in the background
+  */
   readonly hasPlugin: boolean
+  readonly hasShownPlugin: boolean
   readonly hasProject: boolean
 }
 
@@ -65,6 +69,7 @@ export interface ShortcutDefinition {
 type KeyedCommand = ShortcutDefinition & { readonly key: string }
 
 const hasOpenPlugin = ({ hasPlugin }: CommandContext): boolean => hasPlugin
+const isPluginShown = ({ hasShownPlugin }: CommandContext): boolean => hasShownPlugin
 const hasOpenProject = ({ hasProject }: CommandContext): boolean => hasProject
 
 /**
@@ -78,7 +83,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Save / Export plugin',
     category: 'File',
     overridesEditor: true,
-    isEnabled: hasOpenPlugin
+    isEnabled: isPluginShown
   },
   {
     id: 'new-plugin',
@@ -115,7 +120,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Close plugin',
     category: 'File',
     overridesEditor: true,
-    isEnabled: hasOpenPlugin
+    isEnabled: isPluginShown
   },
 
   // Edit
@@ -125,7 +130,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Undo',
     category: 'Edit',
     overridesEditor: false,
-    isEnabled: hasOpenPlugin
+    isEnabled: isPluginShown
   },
   {
     id: 'redo',
@@ -133,7 +138,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Redo',
     category: 'Edit',
     overridesEditor: false,
-    isEnabled: hasOpenPlugin
+    isEnabled: isPluginShown
   },
 
   // View
@@ -143,7 +148,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Regenerate preview',
     category: 'View',
     overridesEditor: false,
-    isEnabled: hasOpenPlugin
+    isEnabled: isPluginShown
   },
   {
     id: 'open-settings',
@@ -158,7 +163,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Toggle code preview',
     category: 'View',
     overridesEditor: true,
-    isEnabled: hasOpenPlugin
+    isEnabled: isPluginShown
   },
   {
     id: 'toggle-plugin-browser',
@@ -201,7 +206,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Switch to Meta tab',
     category: 'Navigation',
     overridesEditor: false,
-    isEnabled: hasOpenPlugin
+    isEnabled: isPluginShown
   },
   {
     id: 'tab-parameters',
@@ -209,7 +214,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Switch to Parameters tab',
     category: 'Navigation',
     overridesEditor: false,
-    isEnabled: hasOpenPlugin
+    isEnabled: isPluginShown
   },
   {
     id: 'tab-commands',
@@ -217,7 +222,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Switch to Commands tab',
     category: 'Navigation',
     overridesEditor: false,
-    isEnabled: hasOpenPlugin
+    isEnabled: isPluginShown
   },
   {
     id: 'tab-structs',
@@ -225,7 +230,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Switch to Structs tab',
     category: 'Navigation',
     overridesEditor: false,
-    isEnabled: hasOpenPlugin
+    isEnabled: isPluginShown
   },
   {
     id: 'tab-code',
@@ -233,7 +238,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Switch to Code tab',
     category: 'Navigation',
     overridesEditor: false,
-    isEnabled: hasOpenPlugin
+    isEnabled: isPluginShown
   },
 
   // Help

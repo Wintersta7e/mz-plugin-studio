@@ -112,7 +112,9 @@ describe('downgrade to v1.6.0', () => {
     const file = 'Fixture_HandWritten.js'
     const text = readFileSync(fixturePath('js', 'plugins', file), 'utf8')
     const opened = { ...PluginParser.parsePlugin(text, file), importedFrom: file }
-    plugin.getState().openPlugin(opened, { path: fixturePath('js', 'plugins', file), sha256: 'ab' })
+    plugin
+      .getState()
+      .openPlugin(opened, { base: { path: fixturePath('js', 'plugins', file), sha256: 'ab' } })
 
     expect(Object.keys(plugin.getState().savedPathsByPluginId)).toHaveLength(2)
 
