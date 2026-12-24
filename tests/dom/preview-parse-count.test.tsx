@@ -116,7 +116,9 @@ describe('code preview: parses of the generated code', () => {
     const count = parsesOf(previewCode())
     fireEvent.click(screen.getByRole('button', { name: /^1 error\b/u }))
 
-    expect(screen.getByText(/^The generated code is not valid JavaScript/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/^The generated code is not valid JavaScript for RPG Maker MZ/)
+    ).toBeInTheDocument()
     expect(count, 'parses of the generated code').toBe(1)
     expect(parsesOf(previewCode()), 'parses once its error is listed').toBe(1)
   })
@@ -135,7 +137,9 @@ describe('code preview: parses of the generated code', () => {
 
     expect(count, 'parses of the generated code').toBe(1)
     expect(problem).not.toBe('parses')
-    expect(document.body).toHaveTextContent(`is not valid JavaScript (${problem})`)
+    expect(document.body).toHaveTextContent(
+      `is not valid JavaScript for RPG Maker MZ (${problem}), so the game cannot run it.`
+    )
   })
 
   it('checks an unchanged file once, on its first generation only', () => {
@@ -263,7 +267,7 @@ describe('code preview: very large imported files', () => {
     })
 
     expect(whileTyping, 'refusal shown while typing').not.toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('is not valid JavaScript')
+    expect(screen.getByRole('alert')).toHaveTextContent('is not valid JavaScript for RPG Maker MZ')
   })
 })
 

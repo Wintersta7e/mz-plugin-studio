@@ -156,7 +156,7 @@ export function generatePluginOutput(
     return {
       ok: false,
       refusal: 'unparsable-source',
-      message: `Not saved: ${saveFileName(plugin)} is not valid JavaScript (${error.parseError}), so raw mode cannot place added parameters, commands or structs in it. Undo those additions, or turn raw mode off to save regenerated code.`
+      message: `Not saved: ${saveFileName(plugin)} is not valid JavaScript for RPG Maker MZ (${error.parseError}), so raw mode cannot place added parameters, commands or structs in it. Undo those additions, or turn raw mode off to save regenerated code.`
     }
   }
   // The file written back unchanged: raw mode's own read of it says whether it parses
@@ -168,7 +168,7 @@ export function generatePluginOutput(
     return {
       ok: false,
       refusal: 'invalid-output',
-      message: `Not saved: the code raw mode built for ${saveFileName(plugin)} is not valid JavaScript (${parsed.error}), so the game could not load it. Undo the last edits, or turn raw mode off to save regenerated code.`
+      message: `Not saved: the code raw mode built for ${saveFileName(plugin)} is not valid JavaScript for RPG Maker MZ (${parsed.error}), so the game cannot run it. Undo the last edits, or turn raw mode off to save regenerated code.`
     }
   }
   return { ok: true, code, parseError: parsed.error }

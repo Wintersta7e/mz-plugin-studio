@@ -1007,7 +1007,7 @@ const importedAlpha = (): PluginDefinition => {
   return { ...empty, meta: { ...empty.meta, name: 'Alpha' }, importedFrom: 'Alpha.js' }
 }
 
-const notValid = /^The generated code is not valid JavaScript \(/
+const notValid = /^The generated code is not valid JavaScript for RPG Maker MZ \(/
 
 describe('code preview panel: raw mode', () => {
   beforeEach(setUp)
@@ -1164,7 +1164,7 @@ describe('code preview panel: code that does not parse', () => {
     await user.click(await screen.findByRole('button', { name: /^1 error\b/u }))
 
     expect(screen.getByText(notValid)).toHaveTextContent(
-      /^The generated code is not valid JavaScript \(.+ \(\d+:\d+\)\), so the game could not load the plugin\.$/
+      /^The generated code is not valid JavaScript for RPG Maker MZ \(.+ \(\d+:\d+\)\), so the game cannot run it\.$/
     )
 
     editCode('function fine() {}')
@@ -1173,6 +1173,20 @@ describe('code preview panel: code that does not parse', () => {
     })
 
     expect(screen.queryByRole('button', { name: /\berrors?\b/u })).not.toBeInTheDocument()
+  })
+
+  it('names code that is newer than the game engine as code the game cannot run', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    vi.stubGlobal('api', createFakeApi())
+    editCode('const letters = () => /[a-z]/v;')
+    render(<CodePreview />)
+    await user.click(await screen.findByRole('button', { name: /^1 error\b/u }))
+
+    expect(screen.getByText(/^The generated code/)).toHaveTextContent(
+      /^The generated code is not valid JavaScript for RPG Maker MZ \(Invalid regular expression flag \(\d+:\d+\)\), so the game cannot run it\.$/
+    )
   })
 
   it('names it for an opened file that did not parse to begin with', async () => {

@@ -157,9 +157,9 @@ describe('raw mode on hand-written plugins', () => {
       ok: false,
       refusal: 'unparsable-source',
       message:
-        'Not saved: Broken.js is not valid JavaScript (Unexpected token (5:0)), so raw mode ' +
-        'cannot place added parameters, commands or structs in it. Undo those additions, or ' +
-        'turn raw mode off to save regenerated code.'
+        'Not saved: Broken.js is not valid JavaScript for RPG Maker MZ (Unexpected token (5:0)), ' +
+        'so raw mode cannot place added parameters, commands or structs in it. Undo those ' +
+        'additions, or turn raw mode off to save regenerated code.'
     })
   })
 

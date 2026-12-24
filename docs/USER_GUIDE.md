@@ -891,8 +891,8 @@ Raw mode does not write a file it cannot keep intact. The code preview shows why
 
 - **The file text is not loaded** — the tab was opened in an older version of the app, or the app's copy of the file as last read is missing. The banner offers **Reload from project** (below).
 - **Header changes to a file without a main block** — the file has no `/*:` or `/*:en` annotation block to rewrite. Undo the header changes. For such a file the Meta fields outside the language tabs, the English description and help, and the Parameters, Commands and Structs tabs are read-only in raw mode, with a notice saying why, so header edits cannot be made in the first place. Parameters can still be selected, one at a time with the checkbox on each row or all together with **Select All**, and the Parameters toolbar still offers **Export** and **Save Selection as Preset**, so the selected parameters can be copied out.
-- **Additions to a file that is not valid JavaScript** — new parameters, commands or struct blocks need the file's structure. Edits to existing annotations still save.
-- **A result that would not be valid JavaScript** — the game could not load it, so the edit is refused. Undo the last edits.
+- **Additions to a file that is not valid JavaScript for RPG Maker MZ** — new parameters, commands or struct blocks need the file's structure. Edits to existing annotations still save.
+- **A result that would not be valid JavaScript for RPG Maker MZ** — the game could not run it, so the edit is refused. Undo the last edits.
 
 Turning raw mode off saves regenerated code instead, after asking.
 
@@ -979,7 +979,7 @@ Before exporting, the studio validates your plugin:
 - Two arguments of one command whose names make the same variable name in the code
 - Two structs with the same name (in raw mode, such a save is refused)
 - Parameters referencing a nonexistent parent
-- Generated code that is not valid JavaScript, for example because of an unfinished line in the **Code** tab: the game could not load the plugin. The message says what is wrong and gives the line and column in the preview. You can still save such a plugin; the app warns you, and asks first when the save would replace a file that works
+- Generated code that is not valid JavaScript for RPG Maker MZ, for example because of an unfinished line in the **Code** tab, or syntax newer than the game's engine: the game cannot run it. The message says what is wrong and gives the line and column in the preview. You can still save such a plugin; the app warns you, and asks first when the save would replace a file that works
 
 **Warnings** (review recommended)
 

@@ -85,6 +85,7 @@
 - Warnings, errors, the "Dependencies OK" and "Saved" notes and the unsaved marks are readable in the light theme: in the status bar and the lists it opens, the Analysis view, the Plugin Browser, struct defaults, the template dialog and the buttons of messages, the offer to reload a plugin among them. Before, they had the pale colours made for the dark theme, amber on white at 1.6:1, where text needs 4.5:1. Grey text on a grey field in the light theme is darker too.
 - In both themes, the red and blue marks of the Analysis view, its message about a failed scan, the error under a struct default, the note that a parameter has a description, and the text of a coloured button under the mouse have enough contrast to read.
 - A screen reader reads the status bar's dependency entry as the words it shows, "Dependencies OK". Before, it had a name of its own that voice control could not match to them.
+- The app checks a plugin's code at the language level RPG Maker MZ's engine reaches, the 2022 edition of JavaScript. Code with newer syntax, such as a `using` declaration or the `v` flag of a regular expression, counts as an error in the code preview, with its line and column. Before, any edition passed, so nothing told you that the game cannot run such code. The plugin can still be saved as before, except that raw mode cannot add parameters, commands or structs to an opened file with such code, as with any file it cannot read.
 
 ### Security
 

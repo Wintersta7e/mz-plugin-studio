@@ -165,7 +165,7 @@ function useValidation(deferredPlugin: PluginDefinition, output: PluginOutput): 
     }
   }, [deferredPlugin])
   if (parseError === null) return validation
-  const message = `The generated code is not valid JavaScript (${parseError}), so the game could not load the plugin.`
+  const message = `The generated code is not valid JavaScript for RPG Maker MZ (${parseError}), so the game cannot run it.`
   return { ...validation, valid: false, errors: [...validation.errors, message] }
 }
 
