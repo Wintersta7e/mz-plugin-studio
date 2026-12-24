@@ -13,6 +13,7 @@
 - The title bar has menus: **File**, **Edit**, **View**, **Navigation** and **Help** list every command that has a key, with the key beside it. F10 goes to them from the keyboard, and the arrow keys, Enter and Esc work as in other programs. The game's name in the title bar is cut off when it does not fit, and the window can be dragged by it.
 - **Export report** in the Analysis view saves what the view shows as a Markdown file: the conflicts, the dependency issues, and each plugin file the scan could not read, with why. When a file could not be read, the report never says that nothing is wrong. It names the project's folder but not where that folder is, so you can pass the file on.
 - **New from template**, on the welcome screen and in the **File** menu, starts a new plugin from a code template: pick one, and the plugin opens with the code in it and its name ready to type. Leaving the dialog creates nothing.
+- A button in the code preview's header, **Hide code preview**, gives the editor the whole width, and **Show code preview** at the right edge brings it back. Ctrl+B still does both. Where it could change nothing you see, because the window has no room for the preview or the Analysis view is open, it now says so and keeps your choice. Before, it switched the preview unseen, and you found it hidden or shown later.
 
 ### Changed
 

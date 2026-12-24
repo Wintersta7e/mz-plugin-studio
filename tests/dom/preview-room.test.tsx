@@ -47,13 +47,12 @@ function showApp(): (room: number) => void {
     useUIStore.getState().setPreviewWidth(CHOSEN)
   })
   render(<App />)
+  const [row] = reports.keys().filter((target) => target.contains(divider()))
+  const taken = EDITOR_WIDTH_MIN + dividerWidth()
   return (room) => {
-    const [report] = reports
-      .entries()
-      .filter(([target]) => target.contains(divider()))
-      .map(([, own]) => own)
+    const report = row && reports.get(row)
     if (report === undefined) throw new Error('nothing watches the row')
-    const width = EDITOR_WIDTH_MIN + dividerWidth() + room
+    const width = taken + room
     act(() => {
       report([{ contentRect: { width } }])
     })
@@ -194,5 +193,100 @@ describe('a code preview without room', { timeout: 30_000 }, () => {
 
     expect(screen.getByTestId('monaco-diff-original')).toHaveTextContent('on disk')
     expect(useToastStore.getState().toasts.map(({ message }) => message)).toStrictEqual(toasts)
+  })
+})
+
+const NO_ROOM =
+  'This window has no room for the code preview. Close a side panel, make the window wider or zoom out first.'
+
+// Each way to the command; the buttons are gone from sight then, but still in the page
+const WAYS: Record<string, () => Promise<void>> = {
+  'the key': async () => {
+    await userEvent.setup().keyboard('{Control>}b{/Control}')
+  },
+  'the menu item': async () => {
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('menuitem', { name: 'View' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Toggle code preview' }))
+  },
+  'the button': async () => {
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: /^(?:Show|Hide) code preview$/ }))
+  }
+}
+
+describe('showing and hiding a code preview without room', { timeout: 30_000 }, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(setUp)
+
+  afterEach(() => {
+    act(() => {
+      useToastStore.getState().dismissAll()
+    })
+    vi.restoreAllMocks()
+    unstubGlobals()
+  })
+
+  it.each(
+    Object.keys(WAYS).flatMap((way) => [
+      { way, isCollapsed: true },
+      { way, isCollapsed: false }
+    ])
+  )('$way says so and keeps the choice, collapsed: $isCollapsed', async ({ way, isCollapsed }) => {
+    expect.assertions(2)
+
+    showApp()
+    act(() => {
+      useUIStore.getState().setPreviewCollapsed(isCollapsed)
+    })
+    vi.spyOn(Element.prototype, 'checkVisibility').mockReturnValue(false)
+    await WAYS[way]?.()
+
+    expect(useUIStore.getState().previewCollapsed).toBe(isCollapsed)
+    expect(useToastStore.getState().toasts.map(({ message }) => message)).toStrictEqual([NO_ROOM])
+  })
+
+  it('a message still on screen is not shown a second time', async () => {
+    expect.assertions(1)
+
+    showApp()
+    vi.spyOn(Element.prototype, 'checkVisibility').mockReturnValue(false)
+    await userEvent.setup().keyboard('{Control>}bbb{/Control}')
+
+    expect(useToastStore.getState().toasts).toHaveLength(1)
+  })
+
+  it('the stylesheet hides the Show button where the preview would not fit', () => {
+    expect.assertions(1)
+
+    showApp()
+    const least = EDITOR_WIDTH_MIN + dividerWidth() + PREVIEW_WIDTH_MIN
+    act(() => {
+      useUIStore.getState().setPreviewCollapsed(true)
+    })
+
+    expect(screen.getByTestId('collapsed-preview')).toHaveClass(`@max-[${String(least)}px]:hidden`)
+  })
+
+  it('a Show button that makes way hands the focus to the editor', () => {
+    expect.assertions(2)
+
+    const giveRoom = showApp()
+    act(() => {
+      useUIStore.getState().setPreviewCollapsed(true)
+    })
+    const button = screen.getByRole('button', { name: 'Show code preview' })
+    act(() => {
+      button.focus()
+    })
+    giveRoom(PREVIEW_WIDTH_MIN)
+
+    expect(button).toHaveFocus()
+
+    giveRoom(PREVIEW_WIDTH_MIN - 1)
+
+    expect(screen.getByTestId('editor-tab-meta')).toHaveFocus()
   })
 })

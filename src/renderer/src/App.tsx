@@ -25,6 +25,7 @@ import { AnalysisView } from './components/analysis/AnalysisView'
 import { ProjectBrowser } from './components/project/ProjectBrowser'
 import { PluginBrowser } from './components/plugin/PluginBrowser'
 import { QuickCreate } from './components/plugin/QuickCreate'
+import { PreviewToggle } from './components/preview/PreviewToggle'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs'
 import {
   useProjectStore,
@@ -49,6 +50,7 @@ import { ShortcutsDialog } from './components/settings/ShortcutsDialog'
 import { ToastContainer } from './components/ui/toast'
 import { closeTabAsking } from './lib/close-tab'
 import { exportText } from './lib/export-text'
+import { isPreviewFocused, PREVIEW_PLACE, toggleCodePreview } from './lib/preview-toggle'
 import { shortcutToHandle, type CommandId } from './lib/shortcuts'
 import { createEmptyPlugin, type PluginDefinition } from './types/plugin'
 import type { MZProject } from './types/mz'
@@ -550,9 +552,7 @@ function shortcutActions(handlers: ShortcutHandlers): CommandActions {
     'open-settings': () => {
       handlers.openSettings('editor')
     },
-    'toggle-preview': () => {
-      useUIStore.getState().togglePreview()
-    },
+    'toggle-preview': toggleCodePreview,
     'toggle-plugin-browser': () => {
       handlers.setPluginBrowserOpen((isOpen) => !isOpen)
     },
@@ -872,7 +872,7 @@ function PluginWorkspace({ resize }: { readonly resize: PreviewResize }): ReactE
               className="@container flex flex-1 overflow-hidden"
             >
               <EditorTabs />
-              {!isPreviewCollapsed && <PreviewPanel resize={resize} />}
+              {isPreviewCollapsed ? <CollapsedPreview /> : <PreviewPanel resize={resize} />}
             </motion.div>
           )}
         </AnimatePresence>
@@ -984,36 +984,50 @@ function EditorTabs(): ReactElement {
 }
 
 const DIVIDER_WIDTH = 6
-// Hides the divider and the preview where the editor's least width, the divider and the preview's
-// least width do not fit side by side; the stylesheet needs their sum written out
+// Hides the divider and the preview, or the button that shows them, where the editor's least width,
+// the divider and the preview's least width do not fit side by side; the stylesheet needs their sum
+// written out
 const HIDDEN_WITHOUT_ROOM = '@max-[626px]:hidden'
 
 // How wide the preview can be beside the editor, for what the divider says and does; the layout
-// itself is the stylesheet's. A divider that goes with the preview for want of room hands the focus
-// either of them holds to the chosen editor tab.
-function usePreviewRoom(dividerRef: RefObject<HTMLDivElement | null>): number {
+// itself is the stylesheet's. `placeRef` is the divider, or what stands in the preview's place: when
+// it goes for want of room, the focus held there goes to the chosen editor tab.
+function usePreviewRoom(placeRef: RefObject<HTMLDivElement | null>): number {
   const [room, setRoom] = useState(PREVIEW_WIDTH_MAX)
 
   useEffect(() => {
-    const divider = dividerRef.current
-    const row = divider?.parentElement
-    if (!divider || !row) return
+    const row = placeRef.current?.parentElement
+    if (!row) return
     const observer = new ResizeObserver(([entry]) => {
       if (entry === undefined) return
       const next = Math.floor(entry.contentRect.width) - EDITOR_WIDTH_MIN - DIVIDER_WIDTH
       setRoom(Math.max(PREVIEW_WIDTH_MIN, next))
-      const focused = document.activeElement
-      const isHeldByPreview =
-        focused === divider || divider.nextElementSibling?.contains(focused) === true
-      if (isHeldByPreview && next < PREVIEW_WIDTH_MIN) focusChosenTab(row)
+      if (next < PREVIEW_WIDTH_MIN && isPreviewFocused()) focusChosenTab(row)
     })
     observer.observe(row)
     return () => {
       observer.disconnect()
     }
-  }, [dividerRef])
+  }, [placeRef])
 
   return room
+}
+
+// What a hidden preview leaves in its place: the button that shows it again
+function CollapsedPreview(): ReactElement {
+  const placeRef = useRef<HTMLDivElement>(null)
+  usePreviewRoom(placeRef)
+
+  return (
+    <div
+      {...PREVIEW_PLACE}
+      ref={placeRef}
+      data-testid="collapsed-preview"
+      className={cn('shrink-0 px-2 py-4', HIDDEN_WITHOUT_ROOM)}
+    >
+      <PreviewToggle />
+    </div>
+  )
 }
 
 // The resize handle and the code preview
@@ -1027,6 +1041,7 @@ function PreviewPanel({ resize }: { readonly resize: PreviewResize }): ReactElem
       {/* Resize handle: its value is how far the divider sits right of its
           leftmost position, so the arrow keys move it the way they point */}
       <div
+        {...PREVIEW_PLACE}
         ref={dividerRef}
         role="slider"
         tabIndex={0}
@@ -1052,6 +1067,7 @@ function PreviewPanel({ resize }: { readonly resize: PreviewResize }): ReactElem
 
       {/* Code preview: gives up its chosen width before the editor falls under its least one */}
       <div
+        {...PREVIEW_PLACE}
         className={cn(
           'overflow-hidden transition-shadow duration-300 focus-within:shadow-[inset_0_0_20px_hsl(var(--primary)/0.04)]',
           HIDDEN_WITHOUT_ROOM

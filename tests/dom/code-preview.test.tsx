@@ -1079,6 +1079,21 @@ describe('code preview panel: raw mode', () => {
   })
 })
 
+describe('code preview panel: hiding it', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('hide code preview collapses it', async () => {
+    expect.hasAssertions()
+
+    render(<CodePreview />)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Hide code preview' }))
+
+    expect(useUIStore.getState().previewCollapsed).toBe(true)
+  })
+})
+
 describe('code preview panel: copy and errors', () => {
   beforeEach(setUp)
 

@@ -36,6 +36,9 @@ interface UIState {
   // A plugin whose name field takes the focus next (not persisted)
   nameFocusPluginId: string | null
   previewCollapsed: boolean
+  // The preview or the button in its place went with the focus, and what comes next takes it
+  // (not persisted)
+  isPreviewFocusOwed: boolean
   lastTemplateCategory: string
 
   setSidebarWidth: (width: number) => void
@@ -47,7 +50,8 @@ interface UIState {
   setMainView: (view: UIState['mainView']) => void
   setLastTemplateCategory: (cat: string) => void
   setPreviewCollapsed: (isCollapsed: boolean) => void
-  togglePreview: () => void
+  togglePreview: (isFocusOwed: boolean) => void
+  clearPreviewFocus: () => void
   setRawModeForPlugin: (pluginId: string, isEnabled: boolean) => void
   clearRawModeForPlugin: (pluginId: string) => void
   confirmStructuralSave: (pluginId: string) => void
@@ -140,6 +144,7 @@ export const useUIStore = create<UIState>()(
       diffRequestLeft: null,
       nameFocusPluginId: null,
       previewCollapsed: false,
+      isPreviewFocusOwed: false,
       lastTemplateCategory: 'method-alias',
 
       setSidebarWidth: (sidebarWidth) => set({ sidebarWidth }),
@@ -154,7 +159,9 @@ export const useUIStore = create<UIState>()(
       setMainView: (mainView) => set({ mainView }),
       setLastTemplateCategory: (lastTemplateCategory) => set({ lastTemplateCategory }),
       setPreviewCollapsed: (previewCollapsed) => set({ previewCollapsed }),
-      togglePreview: () => set((state) => ({ previewCollapsed: !state.previewCollapsed })),
+      togglePreview: (isPreviewFocusOwed) =>
+        set((state) => ({ previewCollapsed: !state.previewCollapsed, isPreviewFocusOwed })),
+      clearPreviewFocus: () => set({ isPreviewFocusOwed: false }),
       setRawModeForPlugin: (pluginId, isEnabled) =>
         set((state) => {
           const next: Partial<UIState> = {}

@@ -285,6 +285,16 @@ export function ariaKeyShortcuts(key: string): string {
   return keyLabel(key).replace(/^Ctrl/, 'Control')
 }
 
+/**
+The keys of the command `id` for `aria-keyshortcuts`; empty for a command with no key
+*/
+export function ariaKeysOf(id: CommandId): string {
+  return keyedCommands()
+    .filter((command) => command.id === id)
+    .map(({ key }) => ariaKeyShortcuts(key))
+    .join(' ')
+}
+
 // Whether `event` presses `key`, named by its place on a US keyboard
 function isPressed(key: string, event: KeyboardEvent): boolean {
   const parts = new Set(key.split('+'))

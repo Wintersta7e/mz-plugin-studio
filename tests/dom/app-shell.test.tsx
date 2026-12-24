@@ -9,7 +9,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock }
 import App from '../../src/renderer/src/App'
 import { PluginParser } from '../../src/main/services/plugin-parser'
 import * as generator from '../../src/renderer/src/lib/generator'
-import { usePluginStore, useProjectStore, useToastStore } from '../../src/renderer/src/stores'
+import {
+  usePluginStore,
+  useProjectStore,
+  useToastStore,
+  useUIStore
+} from '../../src/renderer/src/stores'
 import { createEmptyPlugin, type PluginDefinition } from '../../src/renderer/src/types/plugin'
 import { IPC_CHANNELS, PROJECT_OPEN_CANCELLED, accessDenied } from '../../src/shared/ipc-types'
 import { createFakeApi, sampleProject, type FakeApiOverrides } from '../helpers/fake-api'
@@ -600,6 +605,133 @@ describe('app shell: keyboard shortcuts', APP_TIMEOUT, () => {
 
     expect(after).not.toBe(before)
     expect(after).toStrictEqual(before)
+  })
+})
+
+const showButton = (): HTMLElement => screen.getByRole('button', { name: 'Show code preview' })
+const isCollapsed = (): boolean => useUIStore.getState().previewCollapsed
+
+describe('app shell: the buttons of the code preview', APP_TIMEOUT, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(shellSetUp)
+
+  afterEach(tearDown)
+
+  it('a hidden preview leaves a button that shows it', async () => {
+    expect.hasAssertions()
+
+    useUIStore.getState().setPreviewCollapsed(true)
+    const user = await newPlugin()
+
+    expect(showButton()).toHaveAttribute('aria-expanded', 'false')
+    expect(showButton()).toHaveAttribute('aria-keyshortcuts', 'Control+B')
+
+    await user.click(showButton())
+    const hideButton = await screen.findByRole('button', { name: 'Hide code preview' })
+
+    expect(hideButton).toHaveAttribute('aria-expanded', 'true')
+    expect(hideButton).toHaveAttribute('aria-keyshortcuts', 'Control+B')
+    expect(screen.queryByRole('button', { name: 'Show code preview' })).not.toBeInTheDocument()
+  })
+
+  it('the focus goes from each button to the one that takes its place', async () => {
+    expect.hasAssertions()
+
+    useUIStore.getState().setPreviewCollapsed(true)
+    const user = await newPlugin()
+    showButton().focus()
+    await user.keyboard('{Enter}')
+    const hideButton = await screen.findByRole('button', { name: 'Hide code preview' })
+
+    expect(hideButton).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+
+    expect(showButton()).toHaveFocus()
+  })
+
+  it('ctrl+B takes the focus along from inside the preview and from nowhere else', async () => {
+    expect.hasAssertions()
+
+    const user = await newPlugin()
+    const name = screen.getByTestId('meta-name')
+    act(() => {
+      name.focus()
+    })
+    await user.keyboard('{Control>}b{/Control}')
+
+    expect(showButton()).toBeInTheDocument()
+    expect(name).toHaveFocus()
+
+    await user.keyboard('{Control>}b{/Control}')
+
+    expect(name).toHaveFocus()
+
+    act(() => {
+      screen.getByTestId('export-plugin').focus()
+    })
+    await user.keyboard('{Control>}b{/Control}')
+
+    expect(showButton()).toHaveFocus()
+  })
+})
+
+describe('app shell: the focus after the code preview hides', APP_TIMEOUT, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(shellSetUp)
+
+  afterEach(tearDown)
+
+  it('the button leaves a focus that is somewhere else by then where it is', async () => {
+    expect.hasAssertions()
+
+    await newPlugin()
+    const name = screen.getByTestId('meta-name')
+    act(() => {
+      name.focus()
+      useUIStore.getState().togglePreview(true)
+    })
+
+    expect(showButton()).toBeInTheDocument()
+    expect(name).toHaveFocus()
+    expect(useUIStore.getState().isPreviewFocusOwed).toBe(false)
+  })
+})
+
+describe('app shell: Ctrl+B where no code preview can show', APP_TIMEOUT, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(shellSetUp)
+
+  afterEach(tearDown)
+
+  it('in the Analysis view it says where the preview is and leaves the setting alone', async () => {
+    expect.hasAssertions()
+
+    act(() => {
+      useProjectStore.getState().setProject(sampleProject())
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    openSaved('Alpha')
+    await user.click(await screen.findByTestId('main-view-analysis'))
+    await user.keyboard('{Control>}b{/Control}')
+
+    expect(isCollapsed()).toBe(false)
+    expect(useToastStore.getState().toasts.map(({ message }) => message)).toStrictEqual([
+      'The code preview shows beside the editor. Click Editor to go back there first.'
+    ])
+  })
+
+  it('with no plugin open it leaves the setting alone', async () => {
+    expect.hasAssertions()
+
+    render(<App />)
+    await userEvent.setup().keyboard('{Control>}b{/Control}')
+
+    expect(isCollapsed()).toBe(false)
   })
 })
 

@@ -40,6 +40,7 @@ import { ViewPresenceContext } from '../../lib/view-presence'
 import { NOTICE_MS } from '../../stores/toast-store'
 import { DiffView } from './DiffView'
 import { ExportMenu } from './ExportMenu'
+import { PreviewToggle } from './PreviewToggle'
 import { cn, refusalReason, userMessage } from '../../lib/utilities'
 import type { PluginBaseline, PluginDefinition } from '../../types/plugin'
 import log from 'electron-log/renderer'
@@ -619,7 +620,7 @@ function CopyButton() {
   )
 }
 
-// Raw, Diff, Copy, Export and the other formats
+// Raw, Diff, Copy, Export, the other formats and Hide
 function PreviewToolbar({
   plugin,
   isShowingDiff,
@@ -687,6 +688,8 @@ function PreviewToolbar({
       </Button>
 
       <ExportMenu plugin={plugin} />
+
+      <PreviewToggle />
     </div>
   )
 }

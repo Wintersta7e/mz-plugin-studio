@@ -223,6 +223,44 @@ test('a preview that makes way hands the focus to the editor', async ({ twin }) 
   await cdp.detach()
 })
 
+test('without room nothing offers the preview, and Ctrl+B says so and changes nothing', async ({
+  twin
+}) => {
+  const { app, page } = twin
+  const cdp = await openNarrow(app, page)
+  const preview = page.getByTestId('code-preview')
+  const show = page.locator('main button[aria-label="Show code preview"]')
+  const toasts = page.getByTestId('toast-viewport').locator(':scope > *')
+  await animationsSettled(page)
+  const before = await toasts.count()
+
+  await toggle(page, 'plugin-browser')
+  await toggle(page, 'project-data')
+  await expect(preview).toBeHidden()
+  await page.keyboard.press('Control+b')
+  await expect(toasts).toHaveCount(before + 1)
+  await expect(toasts.last()).toContainText('no room for the code preview')
+  await toggle(page, 'project-data')
+  await expect(preview, 'still the choice to show it').toBeVisible()
+
+  await page.keyboard.press('Control+b')
+  await expect(show).toBeVisible()
+  await show.focus()
+  await page.keyboard.press('Control+Shift+e')
+  await page.getByTestId('plugin-browser-panel').waitFor({ state: 'detached' })
+  await toggle(page, 'project-data')
+  await expect(show, 'room beside one panel').toBeVisible()
+  await show.focus()
+  await page.keyboard.press('Control+Shift+e')
+  await expect(show).toBeHidden()
+  await expect(chosenTab(page)).toBeFocused()
+  await page.keyboard.press('Control+b')
+  await toggle(page, 'project-data')
+  await expect(show, 'still the choice to hide it').toBeVisible()
+  await expect(preview).toHaveCount(0)
+  await cdp.detach()
+})
+
 interface Layout {
   line: string
   isWrong: boolean

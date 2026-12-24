@@ -127,6 +127,7 @@ test('the preview header keeps each label on one line at every width', async ({ 
   const controls = layouts.at(-1)?.controls ?? []
   expect(controls.length, 'buttons in the header').toBeGreaterThan(1)
   expect(controls, 'a name for each button').not.toContain('')
+  expect(controls, 'the button that hides the preview').toContain('Hide code preview')
   expect(layouts.map((layout, index) => ({ ...layout, width: PREVIEW_WIDTHS[index] }))).toEqual(
     PREVIEW_WIDTHS.map((width) => ({ width, wrapped: [], outside: [], overflow: 0, controls }))
   )

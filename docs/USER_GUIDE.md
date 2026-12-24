@@ -70,8 +70,9 @@ Tabs for different aspects of your plugin:
 - **Diff** button - Compare generated output against saved file
 - **Copy** and **Export** buttons
 - **Export dropdown** (chevron) - Export as README.md, .d.ts, or plugins.json entry
+- **Hide code preview** (the last button of its header) - Gives the editor the whole width. The button that then stands at the right edge, **Show code preview**, brings the preview back at the width it had. **Ctrl+B** and **Toggle code preview** in the **View** menu do the same
 - **Divider** - Drag the bar between the editor and the preview to resize it, or double-click it to go back to the default width. From the keyboard, press **Tab** until the bar is highlighted: **Left** and **Right** move it in small steps, **Home** makes the preview as wide as it can be and **End** as narrow
-- **Narrow window** - The editor keeps at least 320 pixels. The preview gets narrower first, down to 300 pixels, and is hidden when even that does not fit, for example in a small window with both the Plugin Browser and Project Data open. Close a side panel, make the window wider or zoom out, and it comes back at the width you chose. **Ctrl+B** cannot show it while there is no room. Where the editor is narrower than its row of tabs, scroll the row to reach the others. In the smallest window with both side panels open, zooming in leaves the editor less than 320 pixels, and at 150% almost nothing: close a panel or zoom out
+- **Narrow window** - The editor keeps at least 320 pixels. The preview gets narrower first, down to 300 pixels, and is hidden when even that does not fit, for example in a small window with both the Plugin Browser and Project Data open. Close a side panel, make the window wider or zoom out, and it comes back at the width you chose. While there is no room, no button offers it, and **Ctrl+B** says so and leaves your choice to show or hide it as it was. Where the editor is narrower than its row of tabs, scroll the row to reach the others. In the smallest window with both side panels open, zooming in leaves the editor less than 320 pixels, and at 150% almost nothing: close a panel or zoom out
 
 ---
 
