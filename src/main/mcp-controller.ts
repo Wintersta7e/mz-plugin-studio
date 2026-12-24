@@ -186,14 +186,15 @@ async function takeNewKey(mcp: Running, settings: McpSettings): Promise<McpStatu
 }
 
 async function takeNewPort(mcp: Running, settings: McpSettings): Promise<McpStatus> {
-  const { enabled, key } = settings
-  const moved = await listen(mcp, { enabled, key })
+  // Programs still call the old port, and send the key to whatever other program holds it
+  const moved = await listen(mcp, { enabled: settings.enabled, key: createMcpKey() })
   try {
     await writeMcpSettings(mcp.userData, moved, true)
   } catch (error) {
     await listen(mcp, settings)
     return refused(mcp, reasonOf(error))
   }
+  mcp.log.info('[mcp] New access key')
   logListening(mcp, moved.port)
   return mcp.status
 }

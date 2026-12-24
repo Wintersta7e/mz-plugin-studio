@@ -406,6 +406,7 @@ describe('changing the MCP server while it is on', () => {
 
     const port = await takenPort()
     await prepare({ enabled: true, port, key: KEY })
+    seen.keys.add(KEY)
 
     await expect(invoke('mcp:status')).resolves.toStrictEqual({ state: 'port-in-use' })
     await expect(configure({ newPort: true })).resolves.toMatchObject({ state: 'listening' })
@@ -415,10 +416,16 @@ describe('changing the MCP server while it is on', () => {
     expect({ ...settings, isOldPort: settings.port === port }).toStrictEqual({
       enabled: true,
       port: expect.any(Number) as unknown,
-      key: KEY,
+      key: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
       isOldPort: false
     })
-    await expect(pingStatus(await address(), KEY)).resolves.toBe(200)
+
+    // Whoever holds the old port was sent the old key by every program that still calls there
+    const url = await address()
+
+    await expect(
+      Promise.all([pingStatus(url, KEY), pingStatus(url, settings.key)])
+    ).resolves.toStrictEqual([401, 200])
   })
 
   it('keeps going and says what is wrong when its settings file is gone', async () => {

@@ -221,7 +221,8 @@ export type OpenFolderResult =
   { kind: 'project'; root: string } | { kind: 'not-project'; picked: string; reason: string }
 
 /**
-A change to the MCP server. No message about it carries the access key, either way.
+A change to the MCP server; a new port comes with a new key. No message about it carries the access
+key, either way.
 */
 export type McpConfigureChange = { enabled: boolean } | { newKey: true } | { newPort: true }
 

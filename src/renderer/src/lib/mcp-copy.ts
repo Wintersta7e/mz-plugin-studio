@@ -17,6 +17,8 @@ export const MCP_COPY = {
     'Copy Connection puts the address and the access key on the clipboard, to paste into the program. Treat the key like a password. New Key makes the old key useless, so every program needs the new connection.',
   copied: 'Connection copied. It holds the access key, so paste it only where you need it.',
   keyMade: 'New access key made. Copy the connection again for each program that uses it.',
+  portMade:
+    'The server has a new port and a new access key. Copy the connection again for each program that uses it.',
   failed: 'The MCP server did not do that:'
 } as const
 
@@ -29,7 +31,7 @@ export function mcpStatusText({ state, url = '', error = '' }: McpStatus): strin
     off: 'Off.',
     listening: `On, at ${url}`,
     'port-in-use':
-      'Not running: its port is not available. Another program uses it, or the system keeps it for itself. Choose New Port, then copy the connection again for each program that uses it.'
+      'Not running: its port is not available. Another program uses it, or the system keeps it for itself. Choose New Port to get a new port and a new access key, then copy the connection again for each program that uses it.'
   }
   return error === '' ? texts[state] : `${texts[state]}\nYour last change was not made: ${error}`
 }

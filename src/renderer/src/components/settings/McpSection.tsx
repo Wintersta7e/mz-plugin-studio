@@ -6,6 +6,7 @@ import { Switch } from '../ui/switch'
 import { useMcpStatusStore, useToastStore } from '../../stores'
 import { MCP_COPY, mcpStatusText } from '../../lib/mcp-copy'
 import { userMessage } from '../../lib/utilities'
+import type { McpConfigureChange } from '../../../../shared/ipc-types'
 
 /**
 Runs one request to main at a time: main may be asking the user, and a second click would only
@@ -53,17 +54,14 @@ export function McpSection() {
       addToast({ type: 'success', message: MCP_COPY.copied })
     })
   }
-  const handleNewKey = (): void => {
+  const renewing = (change: McpConfigureChange, made: string) => (): void => {
     request(async () => {
-      const { error } = await configure({ newKey: true })
-      if (error === undefined) addToast({ type: 'success', message: MCP_COPY.keyMade })
+      const { state: next, error } = await configure(change)
+      if (next === 'listening' && error === undefined) addToast({ type: 'success', message: made })
     })
   }
-  const handleNewPort = (): void => {
-    request(async () => {
-      await configure({ newPort: true })
-    })
-  }
+  const handleNewKey = renewing({ newKey: true }, MCP_COPY.keyMade)
+  const handleNewPort = renewing({ newPort: true }, MCP_COPY.portMade)
 
   return (
     <div className="space-y-4">

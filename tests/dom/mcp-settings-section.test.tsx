@@ -189,6 +189,33 @@ describe('settings of the MCP server: its buttons', () => {
     expect(buttonNames()).toStrictEqual([MCP_COPY.copyConnection, MCP_COPY.newKey])
   })
 
+  it('says before and after a new port that the key is new too', async () => {
+    expect.hasAssertions()
+
+    const user = await open(PORT_IN_USE)
+
+    expect(region()).toHaveTextContent(/new port and a new access key/)
+
+    api.configure.mockResolvedValueOnce(LISTENING)
+    await user.click(button(MCP_COPY.newPort))
+
+    expect(toasts()).toStrictEqual([expect.stringMatching(/new port and a new access key/)])
+  })
+
+  it.each<McpStatus>([
+    { ...PORT_IN_USE, error: 'disk full' },
+    { state: 'error', error: 'no port' }
+  ])('does not claim a new port when main answers %j', async (status) => {
+    expect.hasAssertions()
+
+    const user = await open(PORT_IN_USE)
+    api.configure.mockResolvedValueOnce(status)
+    await user.click(button(MCP_COPY.newPort))
+
+    expect(toasts()).toStrictEqual([])
+    expect(region()).toHaveTextContent(status.error ?? '')
+  })
+
   it('says so when main refuses a request', async () => {
     expect.hasAssertions()
 
