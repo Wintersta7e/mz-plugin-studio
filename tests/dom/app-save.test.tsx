@@ -24,7 +24,7 @@ import { RENAME_RETRY_MS } from '../../src/main/atomic-write'
 import { createDialogHandlers, type DialogPort } from '../../src/main/ipc/dialog'
 import { savePluginFile } from '../../src/main/ipc/plugin'
 import { generatePlugin } from '../../src/renderer/src/lib/generator'
-import { didReloadFromProject, type SaveRefusal } from '../../src/renderer/src/lib/raw-mode'
+import { didReloadFromProject } from '../../src/renderer/src/lib/raw-mode'
 import {
   useHistoryStore,
   usePluginStore,
@@ -46,6 +46,7 @@ import {
   type MessageDialogOptions,
   type SaveConflict
 } from '../../src/shared/ipc-types'
+import type { SaveRefusal } from '../../src/shared/save-refusal'
 import { afterAllTests } from '../helpers/after-all-tests'
 import { copyFixtureProject } from '../helpers/fixture-project'
 import { readBytes, readText } from './support/disk'

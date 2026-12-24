@@ -3,7 +3,8 @@ import { usePluginStore, type SaveRecord } from '../stores/plugin-store'
 import { useProjectStore } from '../stores/project-store'
 import { NOTICE_MS, useToastStore } from '../stores/toast-store'
 import type { PluginDefinition } from '../types/plugin'
-import type { SaveConflict, SaveGuard, SaveResult } from '../../../shared/ipc-types'
+import type { SaveGuard, SaveResult } from '../../../shared/ipc-types'
+import type { NotSavedKind, SaveRefusal } from '../../../shared/save-refusal'
 import {
   fileNameMismatch,
   fileNameOf,
@@ -11,13 +12,7 @@ import {
   type ParseFindings,
   saveFileName
 } from './plugin-output'
-import {
-  didReloadFromProject,
-  isSameFile,
-  prepareSave,
-  type SaveRefusal,
-  showDiff
-} from './raw-mode'
+import { didReloadFromProject, isSameFile, prepareSave, showDiff } from './raw-mode'
 import { userMessage } from './utilities'
 
 /**
@@ -28,11 +23,11 @@ export type SaveMode = 'save' | 'export'
 type Written = Extract<SaveResult, { success: true }>
 type Refused = Extract<SaveResult, { success: false }>
 
-// A refused save of a tab that cannot tell whether the file changed since it was read or saved
-type NotSavedKind = SaveRefusal | SaveConflict | 'unconfirmed' | 'cancelled' | 'comparing'
+// Why Save All left a tab unsaved: the save was refused, or the user's answer to a prompt ended it
+type LeftUnsaved = NotSavedKind | 'cancelled' | 'comparing'
 
 // Save All's reason for each kind of tab it did not save, shared by every tab of that kind
-const NOT_SAVED: Record<NotSavedKind, string> = {
+const NOT_SAVED: Record<LeftUnsaved, string> = {
   'source-missing': 'file text not loaded (reload it from the project)',
   'header-without-main-block': 'header changes in a file with no main annotation block',
   'unparsable-source':
@@ -375,7 +370,7 @@ interface SaveAllOutcome {
   records: SaveRecord[]
   // Saved tabs whose code the game cannot run, each with what is wrong with it
   unrunnable: string[]
-  notSaved: Map<NotSavedKind, string[]>
+  notSaved: Map<LeftUnsaved, string[]>
   failed: string[]
   // Tabs left untried because the user chose Show Diff for the one before them
   notReached: string[]
@@ -384,7 +379,7 @@ interface SaveAllOutcome {
 function skip(
   outcome: SaveAllOutcome,
   plugin: PluginDefinition,
-  kind: NotSavedKind,
+  kind: LeftUnsaved,
   label: string
 ): void {
   log.warn('[save] refused', nameOf(plugin), kind)

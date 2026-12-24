@@ -1,5 +1,6 @@
 import log from 'electron-log/renderer'
 import { useMemo } from 'react'
+import type { SaveRefusal } from '../../../shared/save-refusal'
 import { usePluginStore } from '../stores/plugin-store'
 import { useProjectStore } from '../stores/project-store'
 import { NOTICE_MS, useToastStore } from '../stores/toast-store'
@@ -10,7 +11,6 @@ import {
   generatePluginOutput,
   isRawMode,
   loadedSource,
-  type OutputRefusal,
   type ParseFindings,
   type PluginOutput
 } from './plugin-output'
@@ -22,11 +22,6 @@ export const RAW_MODE_READ_ONLY_NOTICE =
 
 export const RAW_MODE_HEADER_READ_ONLY_NOTICE =
   'This file has no main annotation block (/*: or /*:en), so raw mode cannot save changes to its header and it is read-only here. Turn raw mode off in the preview to edit it.'
-
-/**
-Why a save is refused: raw mode cannot build the file, or a regenerating save is unconfirmed
-*/
-export type SaveRefusal = OutputRefusal | 'needs-confirmation'
 
 export type SavePreparation =
   | ({ status: 'ready'; code: string; plugin: PluginDefinition } & ParseFindings)

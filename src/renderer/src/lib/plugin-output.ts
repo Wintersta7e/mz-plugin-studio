@@ -1,3 +1,4 @@
+import type { OutputRefusal } from '../../../shared/save-refusal'
 import type { PluginBaseline, PluginDefinition } from '../types/plugin'
 import {
   RawModeParseError,
@@ -13,13 +14,6 @@ import { escapeJSDoubleQuote, escapeJSString } from './generator/escape'
 import { withoutOwnName } from './generator/own-name'
 import { residualFormsIn } from './generator/engine-residual'
 import { parseScript } from './generator/parse'
-
-export type OutputRefusal =
-  | 'source-missing'
-  | 'header-without-main-block'
-  | 'unparsable-source'
-  | 'invalid-output'
-  | 'duplicate-struct'
 
 /**
 What the one parse of a code tells: why it does not parse as a classic script (null when it does),

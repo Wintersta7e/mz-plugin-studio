@@ -66,6 +66,7 @@ const PROGRAM_OVERLAPS: { glob: string; programs: string[] }[] = [
     programs: ['node', 'web', 'test', 'e2e']
   },
   { glob: 'src/shared/app-origin.ts', programs: ['node', 'web', 'test', 'e2e'] },
+  { glob: 'src/shared/save-refusal.ts', programs: ['node', 'web', 'test', 'e2e'] },
   { glob: 'src/shared/**', programs: ['node', 'web', 'test'] },
   { glob: 'src/preload/**', programs: ['node', 'test'] },
   { glob: 'src/renderer/src/stores/{persist,toast-store}.ts', programs: ['web', 'test', 'e2e'] },
