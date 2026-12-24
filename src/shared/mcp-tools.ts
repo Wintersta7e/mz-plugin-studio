@@ -6,6 +6,7 @@ import {
   ALL_PARAM_TYPES,
   type LocalizedContent,
   type NoteParam,
+  type OptionalKey,
   type PluginCommand,
   type PluginMeta,
   type PluginParameter,
@@ -91,6 +92,8 @@ Why the window did not do what a call asked for
 */
 export const RENDERER_REFUSAL_KINDS = [
   'failed',
+  'invalid-arguments',
+  'read-only',
   'no-project',
   'not-found',
   'no-such-tab',
@@ -153,44 +156,58 @@ An item to add: it may leave out its id, and then gets a new one
 type Added<T extends { id: string }> = Omit<T, 'id'> & { id?: string }
 
 /**
+A command or struct as a client sends it: its arguments or fields may leave out their ids too
+*/
+type SentCommand = Omit<Added<PluginCommand>, 'args'> & { args: Added<PluginParameter>[] }
+type SentStruct = Omit<Added<PluginStruct>, 'parameters'> & { parameters: Added<PluginParameter>[] }
+
+/**
 The fields to change of an item, which keeps its id
 */
 type Changes<T extends { id: string }> = Partial<Omit<T, 'id'>>
 
 /**
+Changes that can also take a field away, as leaving it out of them keeps it
+*/
+type Clearable<T, C> = C & { clear?: OptionalKey<T>[] }
+
+export type ParameterChanges = Clearable<PluginParameter, Changes<PluginParameter>>
+type MetaChanges = Clearable<PluginMeta, Partial<PluginMeta>>
+
+/**
+The arguments of each step of an edit
+*/
+interface McpEditArguments {
+  updateMeta: { changes: MetaChanges }
+  addParameter: { parameter: Added<PluginParameter> }
+  updateParameter: { parameterId: string; changes: ParameterChanges }
+  removeParameter: { parameterId: string }
+  removeParameters: { parameterIds: string[] }
+  reorderParameters: { fromIndex: number; toIndex: number }
+  addCommand: { command: SentCommand }
+  updateCommand: { commandId: string; changes: Partial<Omit<SentCommand, 'id'>> }
+  removeCommand: { commandId: string }
+  addCommandArg: { commandId: string; arg: Added<PluginParameter> }
+  updateCommandArg: { commandId: string; argId: string; changes: ParameterChanges }
+  removeCommandArg: { commandId: string; argId: string }
+  addStruct: { struct: SentStruct }
+  updateStruct: { structId: string; changes: Partial<Omit<SentStruct, 'id'>> }
+  removeStruct: { structId: string }
+  addStructParam: { structId: string; parameter: Added<PluginParameter> }
+  updateStructParam: { structId: string; paramId: string; changes: ParameterChanges }
+  removeStructParam: { structId: string; paramId: string }
+  setCustomCode: { code: string }
+  insertTemplate: { templateId: string; values: Record<string, unknown> }
+}
+
+export type McpEditName = keyof McpEditArguments
+
+/**
 One step of an edit, named after what the editor does
 */
-type McpEditOperation =
-  | { op: 'updateMeta'; changes: Partial<PluginMeta> }
-  | { op: 'addParameter'; parameter: Added<PluginParameter> }
-  | { op: 'updateParameter'; parameterId: string; changes: Changes<PluginParameter> }
-  | { op: 'removeParameter'; parameterId: string }
-  | { op: 'removeParameters'; parameterIds: string[] }
-  | { op: 'reorderParameters'; fromIndex: number; toIndex: number }
-  | { op: 'addCommand'; command: Added<PluginCommand> }
-  | { op: 'updateCommand'; commandId: string; changes: Changes<PluginCommand> }
-  | { op: 'removeCommand'; commandId: string }
-  | { op: 'addCommandArg'; commandId: string; arg: Added<PluginParameter> }
-  | {
-      op: 'updateCommandArg'
-      commandId: string
-      argId: string
-      changes: Changes<PluginParameter>
-    }
-  | { op: 'removeCommandArg'; commandId: string; argId: string }
-  | { op: 'addStruct'; struct: Added<PluginStruct> }
-  | { op: 'updateStruct'; structId: string; changes: Changes<PluginStruct> }
-  | { op: 'removeStruct'; structId: string }
-  | { op: 'addStructParam'; structId: string; parameter: Added<PluginParameter> }
-  | {
-      op: 'updateStructParam'
-      structId: string
-      paramId: string
-      changes: Changes<PluginParameter>
-    }
-  | { op: 'removeStructParam'; structId: string; paramId: string }
-  | { op: 'setCustomCode'; code: string }
-  | { op: 'insertTemplate'; templateId: string; values: Record<string, unknown> }
+export type McpEditOperation<K extends McpEditName = McpEditName> = {
+  [P in K]: { op: P } & McpEditArguments[P]
+}[K]
 
 type NoArguments = Record<string, never>
 
@@ -344,6 +361,11 @@ const offset: McpSchema = {
   ...count,
   description: 'Where the page starts: the nextOffset of the page before it'
 }
+const newId: McpSchema = {
+  ...nonEmptyText,
+  description:
+    'Leave it out for a new id, or give one that a later operation of the same list can name'
+}
 const paramType: McpSchema = { type: 'string', enum: [...ALL_PARAM_TYPES] }
 const lineWindow: McpObjectSchema<LineWindow>['properties'] = {
   fromLine: { type: 'integer', minimum: 1 },
@@ -382,41 +404,44 @@ const structFields: McpObjectSchema<Changes<PluginStruct>>['properties'] = {
   parameters: listOf({ $ref: '#/$defs/parameter' })
 }
 
-const metaChanges = objectOf<Partial<PluginMeta>>(
-  {
-    name: { type: 'string', description: 'The plugin name, which is also its file name' },
-    version: text,
-    author: text,
-    description: text,
-    help: text,
-    url: text,
-    target: text,
-    dependencies: listOf(text),
-    orderAfter: listOf(text),
-    orderBefore: listOf(text),
-    noteParams: listOf(
-      objectOf<NoteParam>(
-        { name: text, type: text, dir: text, data: text, require: flag },
-        { name: true, type: true }
-      )
-    ),
-    requiredAssets: listOf(text),
-    localizations: {
-      type: 'object',
-      description: 'Texts by language code, such as ja',
-      additionalProperties: objectOf<LocalizedContent>({ description: text, help: text }, {})
-    }
-  },
-  {}
-)
+const metaFields: McpObjectSchema<Partial<PluginMeta>>['properties'] = {
+  name: { type: 'string', description: 'The plugin name, which is also its file name' },
+  version: text,
+  author: text,
+  description: text,
+  help: text,
+  url: text,
+  target: text,
+  dependencies: listOf(text),
+  orderAfter: listOf(text),
+  orderBefore: listOf(text),
+  noteParams: listOf(
+    objectOf<NoteParam>(
+      { name: text, type: text, dir: text, data: text, require: flag },
+      { name: true, type: true }
+    )
+  ),
+  requiredAssets: listOf(text),
+  localizations: {
+    type: 'object',
+    description: 'Texts by language code, such as ja',
+    additionalProperties: objectOf<LocalizedContent>({ description: text, help: text }, {})
+  }
+}
 
-type OperationName = McpEditOperation['op']
+/**
+The schema of `clear`: the names of the fields that can be missing
+*/
+const clearOf = <T>(fields: Readonly<Record<OptionalKey<T>, true>>): McpSchema => ({
+  ...listOf({ type: 'string', enum: Object.keys(fields) }),
+  description: 'Fields to take away; one named here cannot be in the changes too'
+})
 
 /**
 The fields of each operation beside `op`
 */
 const OPERATION_FIELDS: {
-  readonly [O in OperationName]: McpObjectSchema<Omit<Extract<McpEditOperation, { op: O }>, 'op'>>
+  readonly [O in McpEditName]: McpObjectSchema<McpEditArguments[O]>
 } = {
   updateMeta: objectOf({ changes: { $ref: '#/$defs/metaChanges' } }, { changes: true }),
   addParameter: objectOf({ parameter: { $ref: '#/$defs/parameter' } }, { parameter: true }),
@@ -471,27 +496,70 @@ const OPERATION_FIELDS: {
 }
 
 /**
+What a client could not tell from an operation's name and fields
+*/
+const OPERATION_NOTES: Readonly<Record<string, string>> = {
+  updateCommand:
+    'A new name also replaces the old one where the custom code registers the command in the form the studio writes.',
+  addCommand:
+    "Adds the command to the header only. Its code goes into the custom code: PluginManager.registerCommand(PLUGIN_NAME, 'name', args => { ... })",
+  setCustomCode: 'Replaces all of the custom code.'
+} satisfies Partial<Record<McpEditName, string>>
+
+/**
 The shapes the tools' schemas share, each written once
 */
 const SCHEMA_DEFS = {
   parameter: objectOf<Added<PluginParameter>>(
-    { id: text, ...parameterFields },
+    { id: newId, ...parameterFields },
     { name: true, text: true, desc: true, type: true, default: true }
   ),
-  parameterChanges: objectOf<Changes<PluginParameter>>(parameterFields, {}),
+  parameterChanges: objectOf<ParameterChanges>(
+    {
+      ...parameterFields,
+      clear: clearOf<PluginParameter>({
+        min: true,
+        max: true,
+        decimals: true,
+        options: true,
+        structType: true,
+        arrayType: true,
+        dir: true,
+        require: true,
+        parent: true,
+        rawType: true,
+        onLabel: true,
+        offLabel: true
+      })
+    },
+    {}
+  ),
   command: objectOf<Added<PluginCommand>>(
-    { id: text, ...commandFields },
+    { id: newId, ...commandFields },
     { name: true, text: true, desc: true, args: true }
   ),
   commandChanges: objectOf<Changes<PluginCommand>>(commandFields, {}),
   struct: objectOf<Added<PluginStruct>>(
-    { id: text, ...structFields },
+    { id: newId, ...structFields },
     { name: true, parameters: true }
   ),
   structChanges: objectOf<Changes<PluginStruct>>(structFields, {}),
-  metaChanges,
+  metaChanges: objectOf<MetaChanges>(
+    {
+      ...metaFields,
+      clear: clearOf<PluginMeta>({
+        orderAfter: true,
+        orderBefore: true,
+        noteParams: true,
+        requiredAssets: true,
+        localizations: true
+      })
+    },
+    {}
+  ),
   operation: {
     oneOf: Object.entries<McpObjectSchema<unknown>>(OPERATION_FIELDS).map(([op, fields]) => ({
+      ...(Object.hasOwn(OPERATION_NOTES, op) && { description: OPERATION_NOTES[op] }),
       ...fields,
       properties: { op: { const: op }, ...fields.properties },
       required: ['op', ...fields.required]
@@ -588,7 +656,7 @@ export const MCP_TOOL_DESCRIPTORS: {
     description: 'Opens a new plugin in a background tab. Nothing is written until save_plugin.',
     inputSchema: {
       ...objectOf<McpToolArgs['create_plugin']>({ meta: { $ref: '#/$defs/metaChanges' } }, {}),
-      $defs: { metaChanges }
+      $defs: { metaChanges: objectOf<Partial<PluginMeta>>(metaFields, {}) }
     },
     annotations: EDITS
   },
@@ -600,7 +668,7 @@ export const MCP_TOOL_DESCRIPTORS: {
   },
   edit_plugin: {
     description:
-      'Applies a list of operations to an open plugin as one step the user can undo: all of them, or none. Nothing is written until save_plugin.',
+      'Applies a list of operations to an open plugin, in their order, as one step the user can undo: all of them, or none. createdIds has the id of each item added, in the order of the list; createdIdsLeftOut is how many more there are than fit into the answer. Nothing is written until save_plugin.',
     inputSchema: {
       ...objectOf<McpToolArgs['edit_plugin']>(
         { tabId, operations: listOf({ $ref: '#/$defs/operation' }) },

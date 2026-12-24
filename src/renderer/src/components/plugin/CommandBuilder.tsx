@@ -5,6 +5,7 @@ import { Input } from '../ui/input'
 import { GroupLabel, Label } from '../ui/label'
 import { ScrollArea } from '../ui/scroll-area'
 import { usePluginStore } from '../../stores'
+import { codeWithRename } from '../../stores/plugin-edits'
 import {
   createEmptyCommand,
   createEmptyParameter,
@@ -12,7 +13,7 @@ import {
   type PluginParameter
 } from '../../types/plugin'
 import { generateCommandSkeleton } from '../../lib/generator'
-import { renameCommandInCode, type RenamedCode } from '../../lib/generator/rename-command'
+import type { RenamedCode } from '../../lib/generator/rename-command'
 import { RAW_MODE_HEADER_READ_ONLY_NOTICE, useIsHeaderReadOnly } from '../../lib/raw-mode'
 import {
   ExpandableCard,
@@ -58,16 +59,7 @@ function useUpdateCommand(command: PluginCommand): (updates: Partial<PluginComma
     const { plugin, updateCommand, setCustomCode } = usePluginStore.getState()
     updateCommand(command.id, updates)
     if (updates.name === undefined || updates.name === command.name) return
-    const renamed = renameCommandInCode(
-      plugin.customCode ?? '',
-      {
-        command,
-        name: updates.name,
-        pluginName: plugin.meta.name,
-        namesakes: plugin.commands.filter(({ name }) => name === command.name)
-      },
-      lastRenameRef.current
-    )
+    const renamed = codeWithRename(plugin, command, updates.name, lastRenameRef.current)
     lastRenameRef.current = renamed
     if (renamed !== undefined) setCustomCode(renamed.code)
   }

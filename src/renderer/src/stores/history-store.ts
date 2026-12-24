@@ -61,7 +61,7 @@ const definedKeys = (value: Record<string, unknown>): string[] =>
 Whether two values hold the same state: shared parts are the same at once, a key whose value is
 `undefined` counts as absent, and key order does not matter.
 */
-function isSameValue(a: unknown, b: unknown): boolean {
+export function isSameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true
   if (isList(a) || isList(b)) {
     return (

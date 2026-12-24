@@ -23,10 +23,10 @@
       },
       "src/renderer/src/stores": {
         "lines": 97,
-        "branches": 91
+        "branches": 92
       },
       "src/renderer/src/lib": {
-        "lines": 97,
+        "lines": 98,
         "branches": 94
       },
       "src/renderer/src/lib/generator": {
@@ -60,7 +60,7 @@
         "src/renderer/src/lib/generator/naming.ts": 100,
         "src/renderer/src/lib/generator/own-name.ts": 100,
         "src/renderer/src/lib/generator/custom-code.ts": 0,
-        "src/renderer/src/lib/generator/rename-command.ts": 0,
+        "src/renderer/src/lib/generator/rename-command.ts": 2,
         "src/renderer/src/lib/generator/templates/index.ts": 100,
         "src/renderer/src/lib/generator/templates/types.ts": 100,
         "src/renderer/src/lib/generator/templates/actor-party.ts": 100,

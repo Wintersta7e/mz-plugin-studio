@@ -1,6 +1,8 @@
 // What each edit does to a plugin, as pure functions with one entry per edit action of the plugin
 // store. An edit that names an item the plugin does not hold is refused, not passed over.
+import { renameCommandInCode, type RenamedCode } from '../lib/generator/rename-command'
 import type {
+  OptionalKey,
   PluginCommand,
   PluginDefinition,
   PluginMeta,
@@ -8,27 +10,39 @@ import type {
   PluginStruct
 } from '../types/plugin'
 
+interface ParameterChanges {
+  changes: Partial<PluginParameter>
+  /**
+  The fields to take away
+  */
+  clear?: readonly OptionalKey<PluginParameter>[]
+}
+
 /**
 The arguments of each edit
 */
 interface EditArguments {
-  updateMeta: { changes: Partial<PluginMeta> }
+  updateMeta: { changes: Partial<PluginMeta>; clear?: readonly OptionalKey<PluginMeta>[] }
   addParameter: { parameter: PluginParameter }
-  updateParameter: { parameterId: string; changes: Partial<PluginParameter> }
+  updateParameter: { parameterId: string } & ParameterChanges
   removeParameter: { parameterId: string }
   removeParameters: { parameterIds: readonly string[] }
   reorderParameters: { fromIndex: number; toIndex: number }
   addCommand: { command: PluginCommand }
   updateCommand: { commandId: string; changes: Partial<PluginCommand> }
+  /**
+  `updateCommand`, with a new name also where the custom code registers the command
+  */
+  updateCommandAndCode: { commandId: string; changes: Partial<PluginCommand> }
   removeCommand: { commandId: string }
   addCommandArg: { commandId: string; arg: PluginParameter }
-  updateCommandArg: { commandId: string; argId: string; changes: Partial<PluginParameter> }
+  updateCommandArg: { commandId: string; argId: string } & ParameterChanges
   removeCommandArg: { commandId: string; argId: string }
   addStruct: { struct: PluginStruct }
   updateStruct: { structId: string; changes: Partial<PluginStruct> }
   removeStruct: { structId: string }
   addStructParam: { structId: string; parameter: PluginParameter }
-  updateStructParam: { structId: string; paramId: string; changes: Partial<PluginParameter> }
+  updateStructParam: { structId: string; paramId: string } & ParameterChanges
   removeStructParam: { structId: string; paramId: string }
   setCustomCode: { code: string }
 }
@@ -43,9 +57,10 @@ export type PluginEditOperation<K extends EditName = EditName> = {
 }[K]
 
 /**
-Why an edit was not made
+Why an edit was not made: it names an item the plugin does not hold, or adds one whose id its list
+has already
 */
-export type EditRefusal = 'unknown-target'
+export type EditRefusal = 'unknown-target' | 'taken-id'
 
 interface Item {
   id: string
@@ -93,32 +108,97 @@ const withStruct = (
 Applies an edit to a parameter or argument. A changed type drops the `@type` text it was
 imported with, so the generated `@type` follows the edit.
 */
-function editParameter(param: PluginParameter, edit: Partial<PluginParameter>): PluginParameter {
+function editParameter(
+  param: PluginParameter,
+  { changes, clear = [] }: ParameterChanges
+): PluginParameter {
+  let edited: PluginParameter = { ...param, ...changes }
+  for (const field of clear) {
+    const { [field]: value, ...others } = edited
+    if (value !== undefined) edited = others
+  }
   const isRetyped = (['type', 'arrayType', 'structType'] as const).some(
-    (key) => Object.hasOwn(edit, key) && edit[key] !== param[key]
+    (key) => edited[key] !== param[key]
   )
-  return isRetyped ? { ...param, rawType: undefined, ...edit } : { ...param, ...edit }
+  return isRetyped && !Object.hasOwn(changes, 'rawType')
+    ? { ...edited, rawType: undefined }
+    : edited
 }
 
-type EditUpdaters = {
-  readonly [K in EditName]: (
-    plugin: PluginDefinition,
-    edit: EditArguments[K]
-  ) => PluginDefinition | EditRefusal
+function editMeta(
+  meta: PluginMeta,
+  { changes, clear = [] }: EditArguments['updateMeta']
+): PluginMeta {
+  let edited: PluginMeta = { ...meta, ...changes }
+  for (const field of clear) {
+    const { [field]: value, ...others } = edited
+    if (value !== undefined) edited = others
+  }
+  return edited
 }
 
-const EDIT_UPDATERS: EditUpdaters = {
-  updateMeta: (plugin, { changes }) => ({ ...plugin, meta: { ...plugin.meta, ...changes } }),
+/**
+The custom code with `name` in each place that registers `command`, as `renameCommandInCode` finds
+them; undefined when there is none
+*/
+export const codeWithRename = (
+  plugin: PluginDefinition,
+  command: PluginCommand,
+  name: string,
+  last?: RenamedCode
+): RenamedCode | undefined =>
+  renameCommandInCode(
+    plugin.customCode ?? '',
+    {
+      command,
+      name,
+      pluginName: plugin.meta.name,
+      namesakes: plugin.commands.filter((other) => other.name === command.name)
+    },
+    last
+  )
 
-  addParameter: (plugin, { parameter }) => ({
-    ...plugin,
-    parameters: [...plugin.parameters, parameter]
-  }),
-  updateParameter: (plugin, { parameterId, changes }) =>
+function renamedInCode(
+  plugin: PluginDefinition,
+  commandId: string,
+  name: string | undefined
+): PluginDefinition {
+  const command = plugin.commands.find((c) => c.id === commandId)
+  if (command === undefined || name === undefined) return plugin
+  const renamed = codeWithRename(plugin, command, name)
+  return renamed === undefined ? plugin : { ...plugin, customCode: renamed.code }
+}
+
+/**
+Why an argument or field cannot be added to `items`, the list of a command or struct if there is one
+*/
+function additionRefusal(items: readonly Item[] | undefined, added: Item): EditRefusal | undefined {
+  if (items === undefined) return 'unknown-target'
+  return hasItem(items, added.id) ? 'taken-id' : undefined
+}
+
+type EditUpdater<K extends EditName> = (
+  plugin: PluginDefinition,
+  edit: EditArguments[K]
+) => PluginDefinition | EditRefusal
+
+const updateCommand: EditUpdater<'updateCommand'> = (plugin, { commandId, changes }) =>
+  hasItem(plugin.commands, commandId)
+    ? withCommand(plugin, commandId, (c) => ({ ...c, ...changes }))
+    : 'unknown-target'
+
+const EDIT_UPDATERS: { readonly [K in EditName]: EditUpdater<K> } = {
+  updateMeta: (plugin, edit) => ({ ...plugin, meta: editMeta(plugin.meta, edit) }),
+
+  addParameter: (plugin, { parameter }) =>
+    hasItem(plugin.parameters, parameter.id)
+      ? 'taken-id'
+      : { ...plugin, parameters: [...plugin.parameters, parameter] },
+  updateParameter: (plugin, { parameterId, ...edit }) =>
     hasItem(plugin.parameters, parameterId)
       ? {
           ...plugin,
-          parameters: withItem(plugin.parameters, parameterId, (p) => editParameter(p, changes))
+          parameters: withItem(plugin.parameters, parameterId, (p) => editParameter(p, edit))
         }
       : 'unknown-target',
   removeParameter: (plugin, { parameterId }) =>
@@ -134,24 +214,25 @@ const EDIT_UPDATERS: EditUpdaters = {
       ? { ...plugin, parameters: moved(plugin.parameters, fromIndex, toIndex) }
       : 'unknown-target',
 
-  addCommand: (plugin, { command }) => ({ ...plugin, commands: [...plugin.commands, command] }),
-  updateCommand: (plugin, { commandId, changes }) =>
-    hasItem(plugin.commands, commandId)
-      ? withCommand(plugin, commandId, (c) => ({ ...c, ...changes }))
-      : 'unknown-target',
+  addCommand: (plugin, { command }) =>
+    hasItem(plugin.commands, command.id)
+      ? 'taken-id'
+      : { ...plugin, commands: [...plugin.commands, command] },
+  updateCommand,
+  updateCommandAndCode: (plugin, edit) =>
+    updateCommand(renamedInCode(plugin, edit.commandId, edit.changes.name), edit),
   removeCommand: (plugin, { commandId }) =>
     hasItem(plugin.commands, commandId)
       ? { ...plugin, commands: withoutItem(plugin.commands, commandId) }
       : 'unknown-target',
   addCommandArg: (plugin, { commandId, arg }) =>
-    hasItem(plugin.commands, commandId)
-      ? withCommand(plugin, commandId, (c) => ({ ...c, args: [...c.args, arg] }))
-      : 'unknown-target',
-  updateCommandArg: (plugin, { commandId, argId, changes }) =>
+    additionRefusal(argsOf(plugin, commandId), arg) ??
+    withCommand(plugin, commandId, (c) => ({ ...c, args: [...c.args, arg] })),
+  updateCommandArg: (plugin, { commandId, argId, ...edit }) =>
     hasItem(argsOf(plugin, commandId), argId)
       ? withCommand(plugin, commandId, (c) => ({
           ...c,
-          args: withItem(c.args, argId, (a) => editParameter(a, changes))
+          args: withItem(c.args, argId, (a) => editParameter(a, edit))
         }))
       : 'unknown-target',
   removeCommandArg: (plugin, { commandId, argId }) =>
@@ -159,7 +240,10 @@ const EDIT_UPDATERS: EditUpdaters = {
       ? withCommand(plugin, commandId, (c) => ({ ...c, args: withoutItem(c.args, argId) }))
       : 'unknown-target',
 
-  addStruct: (plugin, { struct }) => ({ ...plugin, structs: [...plugin.structs, struct] }),
+  addStruct: (plugin, { struct }) =>
+    hasItem(plugin.structs, struct.id)
+      ? 'taken-id'
+      : { ...plugin, structs: [...plugin.structs, struct] },
   updateStruct: (plugin, { structId, changes }) =>
     hasItem(plugin.structs, structId)
       ? withStruct(plugin, structId, (s) => ({ ...s, ...changes }))
@@ -169,14 +253,13 @@ const EDIT_UPDATERS: EditUpdaters = {
       ? { ...plugin, structs: withoutItem(plugin.structs, structId) }
       : 'unknown-target',
   addStructParam: (plugin, { structId, parameter }) =>
-    hasItem(plugin.structs, structId)
-      ? withStruct(plugin, structId, (s) => ({ ...s, parameters: [...s.parameters, parameter] }))
-      : 'unknown-target',
-  updateStructParam: (plugin, { structId, paramId, changes }) =>
+    additionRefusal(fieldsOf(plugin, structId), parameter) ??
+    withStruct(plugin, structId, (s) => ({ ...s, parameters: [...s.parameters, parameter] })),
+  updateStructParam: (plugin, { structId, paramId, ...edit }) =>
     hasItem(fieldsOf(plugin, structId), paramId)
       ? withStruct(plugin, structId, (s) => ({
           ...s,
-          parameters: withItem(s.parameters, paramId, (p) => editParameter(p, changes))
+          parameters: withItem(s.parameters, paramId, (p) => editParameter(p, edit))
         }))
       : 'unknown-target',
   removeStructParam: (plugin, { structId, paramId }) =>
@@ -198,3 +281,13 @@ export const editedPlugin = <K extends EditName>(
   plugin: PluginDefinition,
   edit: PluginEditOperation<K>
 ): PluginDefinition | EditRefusal => EDIT_UPDATERS[edit.op](plugin, edit)
+
+/**
+The id of the item an edit adds, if it adds one
+*/
+export function addedId(edit: PluginEditOperation): string | undefined {
+  if (edit.op === 'addParameter' || edit.op === 'addStructParam') return edit.parameter.id
+  if (edit.op === 'addCommand') return edit.command.id
+  if (edit.op === 'addCommandArg') return edit.arg.id
+  return edit.op === 'addStruct' ? edit.struct.id : undefined
+}

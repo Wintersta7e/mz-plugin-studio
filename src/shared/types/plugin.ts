@@ -102,6 +102,13 @@ export interface PluginMeta {
   localizations?: Record<string, LocalizedContent> // { 'ja': {...}, 'zh': {...} }
 }
 
+/**
+The names of the fields a `T` can be without
+*/
+export type OptionalKey<T> = {
+  [K in keyof T]-?: object extends Pick<T, K> ? K : never
+}[keyof T]
+
 export interface PluginDefinition {
   id: string
   meta: PluginMeta

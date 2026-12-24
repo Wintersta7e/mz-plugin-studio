@@ -1,14 +1,22 @@
 // The schemas the MCP server publishes for a parameter, a command and a struct name exactly the
 // fields the studio keeps of one: a field missing on either side would be lost without a word.
-import { describe, expect, it } from 'vitest'
-import { MCP_TOOL_DESCRIPTORS, MCP_TOOLS, type McpSchema } from '../../src/shared/mcp-tools'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import {
+  MCP_TOOL_DESCRIPTORS,
+  MCP_TOOLS,
+  type McpEditName,
+  type McpSchema
+} from '../../src/shared/mcp-tools'
 import {
   ALL_PARAM_TYPES,
+  type OptionalKey,
   type PluginCommand,
+  type PluginMeta,
   type PluginParameter,
   type PluginStruct
 } from '../../src/shared/types/plugin'
 import { checkSavedParameter } from '../../src/renderer/src/lib/param-io'
+import type { PluginEditOperation } from '../../src/renderer/src/stores/plugin-edits'
 import { checkCommand, checkStruct } from '../../src/renderer/src/stores/plugin-store'
 
 const PARAMETER: Required<PluginParameter> = {
@@ -55,6 +63,9 @@ function schemasIn(schema: McpSchema): McpSchema[] {
   return [schema, ...inner.flatMap((part) => schemasIn(part))]
 }
 
+const clearable = (schema: McpSchema | undefined): readonly string[] | undefined =>
+  schema?.properties?.['clear']?.items?.enum
+
 describe('schemas of the MCP tools', () => {
   it.each([
     ['parameter', PARAMETER, checkSavedParameter],
@@ -74,6 +85,35 @@ describe('schemas of the MCP tools', () => {
     expect(dropped).toStrictEqual([])
     expect(kept).toStrictEqual(value)
     expect(Object.keys(kept ?? {}).toSorted((a, b) => a.localeCompare(b))).toStrictEqual(published)
+  })
+
+  it('lets an edit clear the fields that can be missing, and create_plugin none', () => {
+    expect.assertions(4)
+
+    const created = MCP_TOOL_DESCRIPTORS.create_plugin.inputSchema.$defs?.['metaChanges']
+    // A command and a struct have no field to clear
+    const typeChecks = [
+      expectTypeOf<OptionalKey<PluginCommand>>().toBeNever(),
+      expectTypeOf<OptionalKey<PluginStruct>>().toBeNever(),
+      expectTypeOf<OptionalKey<PluginMeta>>().not.toBeNever()
+    ]
+    const required = new Set(definitions['parameter']?.required)
+
+    expect(clearable(definitions['parameterChanges'])).toStrictEqual(
+      Object.keys(PARAMETER).filter((field) => field !== 'id' && !required.has(field))
+    )
+    expect(clearable(definitions['metaChanges'])).toContain('localizations')
+    expect(clearable(created)).toBeUndefined()
+    expect(typeChecks).toHaveLength(3)
+  })
+
+  it('has an operation for every edit of the editor', () => {
+    const isSame =
+      expectTypeOf<Exclude<PluginEditOperation['op'], 'updateCommandAndCode'>>().toEqualTypeOf<
+        Exclude<McpEditName, 'insertTemplate'>
+      >()
+
+    expect(isSame).toBe(true)
   })
 
   it('publishes the parameter types the studio knows', () => {

@@ -91,7 +91,6 @@ export function isRegenerationUnconfirmed(tab: PluginDefinition): boolean {
 /**
 Whether the header of the tab with this id is read-only, as `useIsHeaderReadOnly` tells for the
 active one; false when no such tab is open.
-@internal exported for tests
 */
 export function isTabHeaderReadOnly(tabId: string): boolean {
   return isTabRawMode(tabId) && isMissingMainBlock(findTab(tabId)?.rawSource)

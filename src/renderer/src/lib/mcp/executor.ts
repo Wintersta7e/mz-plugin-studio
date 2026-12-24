@@ -15,7 +15,7 @@ import {
   useUIStore
 } from '../../stores'
 import { userMessage } from '../utilities'
-import { createPlugin, openProjectPlugin } from './edit-tools'
+import { createPlugin, editPlugin, openProjectPlugin } from './edit-tools'
 import {
   generateCode,
   getPlugin,
@@ -49,7 +49,7 @@ export const MCP_EXECUTORS: { [T in McpToolName]: Executor<T> } = {
   validate_plugin: validateOpenPlugin,
   create_plugin: createPlugin,
   open_project_plugin: openProjectPlugin,
-  edit_plugin: notYet('edit_plugin'),
+  edit_plugin: editPlugin,
   save_plugin: notYet('save_plugin')
 }
 

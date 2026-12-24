@@ -1,5 +1,6 @@
 // Re-export from shared location (canonical source is src/shared/types/plugin.ts)
 export {
+  type OptionalKey,
   type ParamType,
   type SelectOption,
   type PluginParameter,

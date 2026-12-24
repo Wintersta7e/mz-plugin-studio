@@ -1,12 +1,19 @@
 // The tools of the MCP server that open a plugin or change one. None shows the user another tab.
 import log from 'electron-log/renderer'
-import type { McpToolArgs, McpToolResult } from '../../../../shared/mcp-tools'
+import {
+  MCP_MAX_VALUE_CHARS,
+  type McpToolArgs,
+  type McpToolResult
+} from '../../../../shared/mcp-tools'
 import { createEmptyPlugin } from '../../../../shared/types/plugin'
 import { usePluginStore, useProjectStore, useSettingsStore } from '../../stores'
+import { applyTabOperations } from '../../stores/plugin-store'
 import { openProjectFile } from '../open-project-file'
-import { isSameFile, tabOfFile } from '../raw-mode'
+import { findTab, isSameFile, tabOfFile } from '../raw-mode'
 import { userMessage } from '../utilities'
-import { failed, noProject, refused } from './refusals'
+import { editsOf, notMade } from './edit-operations'
+import { failed, noProject, noSuchTab, refused } from './refusals'
+import { jsonLength, pageWithin } from './value-cap'
 
 /**
 A new plugin, as the user's New Plugin makes it, with the header fields given
@@ -45,5 +52,30 @@ export async function openProjectPlugin({
     return failed(
       `The file was not opened: ${userMessage(error)}. No tab was added. Tell the user; once that is put right, call open_project_plugin again.`
     )
+  }
+}
+
+/**
+Edits an open plugin, shown or not: all operations as one undo step of its tab, or none of them
+*/
+export function editPlugin({ tabId, operations }: McpToolArgs['edit_plugin']): McpToolResult {
+  if (findTab(tabId) === undefined) return noSuchTab()
+  const read = editsOf(tabId, operations)
+  if (!read.ok) return read
+  const result = applyTabOperations(tabId, read.edits)
+  if (!result.ok) {
+    return result.reason === 'unknown-tab'
+      ? noSuchTab()
+      : notMade(result.reason, result.index, operations)
+  }
+  const { createdIds } = result
+  const applied = operations.length
+  const room =
+    MCP_MAX_VALUE_CHARS - jsonLength({ applied, createdIds: 0, createdIdsLeftOut: applied })
+  const { items } = pageWithin(createdIds, 0, room)
+  const createdIdsLeftOut = createdIds.length - items.length
+  return {
+    ok: true,
+    value: { applied, createdIds: items, ...(createdIdsLeftOut > 0 && { createdIdsLeftOut }) }
   }
 }

@@ -29,11 +29,17 @@ import {
   type FieldPath,
   type MigrationStep
 } from './persist'
-import { editedPlugin, hasItem, type PluginEditOperation } from './plugin-edits'
+import {
+  addedId,
+  editedPlugin,
+  hasItem,
+  type EditRefusal,
+  type PluginEditOperation
+} from './plugin-edits'
 import { PLUGIN_ID_PATTERN, pluginStorage } from './plugin-storage'
 // None of these stores imports this one, so each is fully set up before this module runs.
 import { useUIStore } from './ui-store'
-import { commitPending, useHistoryStore } from './history-store'
+import { commitPending, isSameValue, useHistoryStore } from './history-store'
 import { useSettingsStore } from './settings-store'
 
 interface PluginState {
@@ -327,7 +333,7 @@ const checkLocalized: FieldCheck<LocalizedContent> = (value) =>
 `meta` as the editors read it: a field of the wrong type takes its default, or is left out when
 optional, and is named through `drop`. Saved keys keep their order; unknown keys are kept.
 */
-function checkMeta(
+export function checkMeta(
   meta: Record<string, unknown>,
   name: string,
   drop: (path: FieldPath) => void
@@ -387,7 +393,6 @@ const idOf = (value: Record<string, unknown>): string =>
 
 /**
 A saved command as the editors read it; each field left out is named through `drop`
-@internal exported for tests
 */
 export const checkCommand: FieldCheck<PluginCommand> = (value, drop) => {
   if (!isRecord(value) || typeof value['name'] !== 'string') return
@@ -407,7 +412,6 @@ export const checkCommand: FieldCheck<PluginCommand> = (value, drop) => {
 
 /**
 A saved struct as the editors read it; each field left out is named through `drop`
-@internal exported for tests
 */
 export const checkStruct: FieldCheck<PluginStruct> = (value, drop) => {
   if (!isRecord(value) || typeof value['name'] !== 'string') return
@@ -539,19 +543,21 @@ function withRawSource(
   }
 }
 
-function withActivePlugin(state: PluginState, plugin: PluginDefinition): Partial<PluginState> {
+/**
+An edited plugin in its tab, which now has something to save, and in the editor when shown there
+*/
+function withEditedPlugin(state: PluginState, plugin: PluginDefinition): Partial<PluginState> {
   return {
-    plugin,
     openPlugins: upsertOpenPlugin(state.openPlugins, plugin),
-    isDirty: true,
-    dirtyByPluginId: markPluginDirty(state.dirtyByPluginId, plugin.id, true)
+    dirtyByPluginId: markPluginDirty(state.dirtyByPluginId, plugin.id, true),
+    ...(state.plugin.id === plugin.id && { plugin, isDirty: true })
   }
 }
 
 type SetPluginState = (update: (state: PluginState) => Partial<PluginState>) => void
 type GetPluginState = () => PluginState
 
-type EditActions = Pick<PluginState, PluginEditOperation['op']>
+type EditActions = Pick<PluginState, Exclude<PluginEditOperation['op'], 'updateCommandAndCode'>>
 
 /**
 The edits of the active plugin. An edit whose target the plugin does not hold changes nothing: the
@@ -562,7 +568,7 @@ function editActions(set: SetPluginState, get: GetPluginState): EditActions {
     const { plugin } = get()
     const edited = editedPlugin(plugin, operation)
     if (typeof edited === 'string' || edited === plugin) return
-    set((state) => withActivePlugin(state, edited))
+    set((state) => withEditedPlugin(state, edited))
   }
   return {
     updateMeta: (changes) => {
@@ -891,6 +897,42 @@ export const usePluginStore = create<PluginState>()(
     PLUGIN_PERSIST
   )
 )
+
+/**
+What became of a list of edits: the id of each item added, in the order of the list, or the place in
+the list of the one that was not made and why
+*/
+type TabOperationsResult =
+  | { ok: true; createdIds: string[] }
+  | { ok: false; reason: 'unknown-tab' }
+  | { ok: false; index: number; reason: EditRefusal }
+
+/**
+Applies a list of edits to an open tab, shown or not: all of them in one update and as one undo
+step, or none. A list that leaves the plugin as it is changes nothing, so the tab stays clean.
+*/
+export function applyTabOperations(
+  id: string,
+  operations: readonly PluginEditOperation[]
+): TabOperationsResult {
+  const tab = usePluginStore.getState().openPlugins.find((p) => p.id === id)
+  if (tab === undefined) return { ok: false, reason: 'unknown-tab' }
+  let plugin = tab
+  for (const [index, operation] of operations.entries()) {
+    const edited = editedPlugin(plugin, operation)
+    if (typeof edited === 'string') return { ok: false, index, reason: edited }
+    plugin = edited
+  }
+  if (!isSameValue(tab, plugin)) {
+    const { push } = useHistoryStore.getState()
+    // Undo goes back to here: an edit still waiting to be recorded stays a step of its own
+    push(tab)
+    usePluginStore.setState((state) => withEditedPlugin(state, plugin))
+    push(plugin)
+  }
+  const createdIds = operations.flatMap((operation) => addedId(operation) ?? [])
+  return { ok: true, createdIds }
+}
 
 // The ui store keeps a raw-mode switch per tab; once the open tabs have loaded, drop the
 // switches of tabs no longer open. Nothing is saved when every switch belongs to an open tab.

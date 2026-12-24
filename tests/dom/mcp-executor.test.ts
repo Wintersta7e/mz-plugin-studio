@@ -97,7 +97,8 @@ const WORKING_TOOLS = new Set<McpToolName>([
   'generate_code',
   'validate_plugin',
   'create_plugin',
-  'open_project_plugin'
+  'open_project_plugin',
+  'edit_plugin'
 ])
 
 describe('tools of the MCP server in the window', () => {
