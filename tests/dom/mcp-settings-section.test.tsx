@@ -86,6 +86,15 @@ describe('settings of the MCP server', () => {
     expect(region()).toHaveTextContent(status.error ?? /\S/)
   })
 
+  it('does not say of a server that went off that nothing changed', async () => {
+    expect.assertions(2)
+
+    const error = 'It is off now, but that could not be saved: disk full'
+    await open({ ...OFF, error })
+
+    expect(region()).toHaveTextContent(`Off. ${error}`)
+  })
+
   it('goes on and off from the keyboard, and says so in a region that was there before', async () => {
     expect.hasAssertions()
 

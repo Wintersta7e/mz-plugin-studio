@@ -31,7 +31,8 @@ export interface McpController {
   status(): Promise<McpStatus>
   /**
   Makes one change and answers the state after it. A change that cannot be saved is not made: the
-  answer is then the state as it was, with why.
+  answer is then the state as it was, with why. Only turning off is made all the same, and the
+  answer says that it does not last.
   */
   configure(change: McpConfigureChange): Promise<McpStatus>
   /**
@@ -135,12 +136,15 @@ async function startSaved(mcp: Running): Promise<void> {
   }
 }
 
+const notTurnedOn = (mcp: Running, reason: string): McpStatus =>
+  refused(mcp, `The server was not turned on: ${reason}`)
+
 async function turnOn(mcp: Running, dialog: Pick<Dialog, 'showMessageBox'>): Promise<McpStatus> {
   const before = mcp.status
   const isAnswered = before.state === 'listening' || !(await isTurnOnConfirmed(dialog))
   if (isAnswered) return before
   const read = await readMcpSettings(mcp.userData)
-  if (read.kind === 'unreadable') return refused(mcp, read.reason)
+  if (read.kind === 'unreadable') return notTurnedOn(mcp, read.reason)
   const kept = read.kind === 'ok' ? read.settings : { key: createMcpKey() }
   const settings = await listen(mcp, { ...kept, enabled: true })
   try {
@@ -148,27 +152,42 @@ async function turnOn(mcp: Running, dialog: Pick<Dialog, 'showMessageBox'>): Pro
   } catch (error) {
     await mcp.server.close()
     mcp.status = before
-    return refused(mcp, reasonOf(error))
+    return notTurnedOn(mcp, reasonOf(error))
   }
   logListening(mcp, settings.port)
   return mcp.status
 }
 
-async function turnOff(mcp: Running): Promise<McpStatus> {
-  const read = await readMcpSettings(mcp.userData)
-  if (read.kind === 'unreadable') return refused(mcp, read.reason)
+/**
+Has the settings file say that the server is off; answers why it could not, or undefined
+*/
+async function saveOff(userData: string): Promise<string | undefined> {
+  const read = await readMcpSettings(userData)
+  if (read.kind === 'unreadable') return read.reason
+  // With no file, or a damaged one, the next start finds the server off anyway
+  if (read.kind !== 'ok') return undefined
   try {
-    // With no file, or a damaged one, the next start finds the server off anyway
-    if (read.kind === 'ok') {
-      await writeMcpSettings(mcp.userData, { ...read.settings, enabled: false }, true)
-    }
+    await writeMcpSettings(userData, { ...read.settings, enabled: false }, true)
+    return undefined
   } catch (error) {
-    return refused(mcp, reasonOf(error))
+    return reasonOf(error)
   }
+}
+
+async function turnOff(mcp: Running): Promise<McpStatus> {
+  // First of all, and whatever comes of the file: the user asked for a closed door
   await mcp.server.close()
   mcp.status = { state: 'off' }
-  mcp.log.info('[mcp] Off')
-  return mcp.status
+  const reason = await saveOff(mcp.userData)
+  if (reason === undefined) {
+    mcp.log.info('[mcp] Off')
+    return mcp.status
+  }
+  mcp.log.warn(`[mcp] Off until the next start, as that was not saved: ${reason}`)
+  return {
+    ...mcp.status,
+    error: `It is off now, but expect it to be on again the next time the studio starts, because its settings could not be changed: ${reason}`
+  }
 }
 
 async function takeNewKey(mcp: Running, settings: McpSettings): Promise<McpStatus> {

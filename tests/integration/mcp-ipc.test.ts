@@ -320,7 +320,10 @@ describe('turning the MCP server on: what gets in the way', () => {
     await prepare()
     const write = failNextSave()
 
-    await expect(turnOn()).resolves.toStrictEqual({ state: 'off', error: 'disk full' })
+    await expect(turnOn()).resolves.toStrictEqual({
+      state: 'off',
+      error: 'The server was not turned on: disk full'
+    })
     await expect(invoke('mcp:status')).resolves.toStrictEqual({ state: 'off' })
 
     const { port = 0 } = write.mock.lastCall?.[1] ?? {}
@@ -342,7 +345,7 @@ describe('turning the MCP server on: what gets in the way', () => {
 
     await expect(turnOn()).resolves.toStrictEqual({
       state: 'off',
-      error: expect.stringMatching(/\S/) as unknown
+      error: expect.stringMatching(/^The server was not turned on: \S/) as unknown
     })
     expect(statSync(file()).isDirectory()).toBe(true)
   })
@@ -450,7 +453,6 @@ describe('changes to the MCP server that are not made', () => {
   afterEach(finish)
 
   it.each([
-    ['turned off', { enabled: false }],
     ['given a new key', { newKey: true }],
     ['given a new port', { newPort: true }]
   ])('stays as it was, and says so, when it cannot be saved as %s', async (_name, change) => {
@@ -482,6 +484,51 @@ describe('changes to the MCP server that are not made', () => {
       expect(showMessageBox).not.toHaveBeenCalled()
     }
   )
+})
+
+/**
+Turns the server off, and checks that it is, and that the answer warns of the next start
+*/
+async function expectOffForNow(reason: RegExp): Promise<void> {
+  const url = await address()
+  const answer = await configure({ enabled: false })
+
+  expect(answer).toStrictEqual({ state: 'off', error: expect.stringMatching(reason) as unknown })
+  expect(answer).toMatchObject({
+    error: expect.stringMatching(/^It is off now.*on again.*next time the studio starts/) as unknown
+  })
+  await expect(invoke('mcp:status')).resolves.toStrictEqual({ state: 'off' })
+  await expect(isAnswered(url)).resolves.toBe(false)
+}
+
+describe('turning the MCP server off when that cannot be kept', () => {
+  beforeEach(clear)
+
+  afterEach(finish)
+
+  it('stops all the same when its settings cannot be saved', async () => {
+    expect.assertions(5)
+
+    await prepare({ enabled: true, key: KEY })
+    const before = saved()
+    failNextSave()
+    await expectOffForNow(/: disk full$/)
+
+    expect(saved()).toStrictEqual(before)
+  })
+
+  it('stops all the same when its settings cannot be read', async () => {
+    expect.assertions(5)
+
+    // A folder in its place fails the read on every system, for an administrator too
+    await prepare({ enabled: true, key: KEY })
+    saved()
+    rmSync(file())
+    mkdirSync(file())
+    await expectOffForNow(/: \S/)
+
+    expect(statSync(file()).isDirectory()).toBe(true)
+  })
 })
 
 describe('requests about the MCP server', () => {

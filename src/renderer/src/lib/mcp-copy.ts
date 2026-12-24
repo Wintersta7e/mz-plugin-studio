@@ -23,7 +23,8 @@ export const MCP_COPY = {
 } as const
 
 /**
-What the server is doing and, on a line of its own, why the last change was not made if it was not
+What the server is doing and, on a line of its own, what went wrong with the last change, if
+anything did
 */
 export function mcpStatusText({ state, url = '', error = '' }: McpStatus): string {
   if (state === 'error') return `Not running: ${error}`
@@ -33,5 +34,8 @@ export function mcpStatusText({ state, url = '', error = '' }: McpStatus): strin
     'port-in-use':
       'Not running: its port is not available. Another program uses it, or the system keeps it for itself. Choose New Port to get a new port and a new access key, then copy the connection again for each program that uses it.'
   }
-  return error === '' ? texts[state] : `${texts[state]}\nYour last change was not made: ${error}`
+  if (error === '') return texts[state]
+  // A server that is off may be so by that very change; main then says what became of it
+  const outcome = state === 'off' ? error : `Your last change was not made: ${error}`
+  return `${texts[state]}\n${outcome}`
 }

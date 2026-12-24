@@ -43,7 +43,8 @@ const MAX_WINDOW_LINES = 400
 
 /**
 What the server is doing. `url` is there while it listens; `error` says why it could not, or, beside
-any other state, why the change asked for was not made
+any other state, why the change asked for was not made. Beside `off` it is a text of its own, as a
+server that was to be turned off is off even when that could not be saved.
 */
 export interface McpStatus {
   state: 'off' | 'listening' | 'port-in-use' | 'error'
