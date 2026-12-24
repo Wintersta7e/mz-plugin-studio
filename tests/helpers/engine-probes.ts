@@ -1,6 +1,6 @@
 // One syntax probe per form each ECMAScript edition added, so an engine's JavaScript level can be
-// read off which probes it compiles. A probe's source is a function body: an engine compiles it
-// with `new Function(source)` and never calls it.
+// read off which probes it accepts. A probe's source is a function body that is safe to call: an
+// engine may check a regular expression's pattern only when the line holding it runs.
 import { LINE_SEPARATOR } from './characters'
 
 export interface EditionForm {

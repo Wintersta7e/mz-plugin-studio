@@ -1,6 +1,6 @@
 // The NW.js level: the engine MZ playtests with, started once per boot on the copy the browser
-// level serves. It records which syntax forms the engine compiles beside the browser's figure,
-// boots every case, and shows that a form only the browser compiles fails in the engine.
+// level serves. It records which syntax forms the engine accepts beside the browser's figure,
+// boots every case, and shows that a form only the browser accepts fails in the engine.
 import path from 'node:path'
 import { release } from 'node:os'
 import { ENGINE_PROBES, type EngineProbe } from '../../tests/helpers/engine-probes'
@@ -34,8 +34,8 @@ function probeLine(level: string, engine: string, record: EngineProbeReport): st
 }
 
 /**
-The first probe of the table the engine did not compile, the lowest year first; throws when it
-compiled every one.
+The first probe of the table the engine did not accept, the lowest year first; throws when it
+accepted every one.
 */
 function firstUncompiled(record: EngineProbeReport): EngineProbe {
   const failed = new Set(record.probes.filter((probe) => !probe.compiled).map(({ id }) => id))
@@ -43,7 +43,7 @@ function firstUncompiled(record: EngineProbeReport): EngineProbe {
     (left, right) => left.year - right.year
   )
   if (first === undefined) {
-    throw new Error('NW.js compiled every probe: no form fails in the engine alone')
+    throw new Error('NW.js accepted every probe: no form fails in the engine alone')
   }
   return first
 }
@@ -75,7 +75,7 @@ test.describe('every case at the NW.js level', () => {
     const engine = await nwjs.run(kase)
 
     expect(browser.parts).toStrictEqual({ o1: [], o2: [], o3: [], o4: [], hostile: [] })
-    expect(engine.parts.o1, `the ${probe.id} form loaded in NW.js`).not.toStrictEqual([])
+    expect(engine.parts.o1, `the ${probe.id} form ran in NW.js`).not.toStrictEqual([])
 
     nwjs.print(`engine-only: ${probe.id} browser pass nwjs fail`)
   })

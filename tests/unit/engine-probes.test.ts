@@ -1,10 +1,15 @@
 // Each engine probe is labelled with the edition that added its syntax: it parses at that edition
-// and at no earlier one, and every edition up to the parser's latest has its forms listed.
+// and at no earlier one, and every edition up to the parser's latest has its forms listed. The
+// scripts an engine loads run their form, and a record of them that says nothing about syntax is
+// refused by name.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parse, type ecmaVersion } from 'acorn'
 import { describe, expect, it } from 'vitest'
+import type { EngineProbeReport, ProbeResult } from '../../e2e/mz/observer'
+import { calledScript, checkedProbe, PROBE_FORMS, PROBE_SCRIPTS } from '../../e2e/mz/probes'
 import { EDITION_FORMS, ENGINE_PROBES } from '../helpers/engine-probes'
+import { evaluatePlugin } from '../helpers/evaluate-plugin'
 
 const ACORN_TYPES = path.join(import.meta.dirname, '../../node_modules/acorn/dist/acorn.d.ts')
 const FIRST_YEAR = 2015
@@ -105,5 +110,108 @@ describe('engine probes', () => {
       problems,
       `engine probes: checked ${String(ENGINE_PROBES.length)} years ${String(FIRST_YEAR)}-${String(last)} excluded ${String(excluded.length)}`
     ).toStrictEqual([])
+  })
+})
+
+const accepted = (id: string): ProbeResult => ({ id, compiled: true, error: '' })
+const refused = (id: string, error: string): ProbeResult => ({ id, compiled: false, error })
+
+/**
+A record of an engine that accepts every form and neither control, changed by `change`.
+*/
+function recordWith(change: Partial<EngineProbeReport>): EngineProbeReport {
+  return {
+    kind: 'engine-probe',
+    versions: { nw: '', chromium: '', node: '' },
+    userAgent: '',
+    probes: PROBE_FORMS.forms.map(({ id, year }) => ({ ...accepted(id), year })),
+    controls: PROBE_FORMS.controls.map(({ id }) => refused(id, 'Uncaught SyntaxError: refused')),
+    unloaded: [],
+    ...change
+  }
+}
+
+describe('engine probe scripts', () => {
+  it('run their form instead of only defining it', () => {
+    const script = calledScript('globalThis.hasRun = true')
+    const { context } = evaluatePlugin(script, { mode: 'generator' })
+
+    expect(context).toHaveProperty('hasRun', true)
+  })
+
+  it('fail on nothing but syntax, and every control fails', () => {
+    const controls = new Set(PROBE_FORMS.controls.map(({ file }) => file))
+    const outcomes = PROBE_SCRIPTS.map(({ file, source }) => {
+      const { compileProblem, threw } = evaluatePlugin(source, { mode: 'generator' })
+      const isSyntax = compileProblem !== null || threw?.startsWith('SyntaxError: ') === true
+      return { file, isSyntax, threw }
+    })
+    const problems = outcomes.filter(
+      ({ file, isSyntax, threw }) => !isSyntax && (threw !== null || controls.has(file))
+    )
+
+    expect(PROBE_SCRIPTS).toHaveLength(ENGINE_PROBES.length + controls.size)
+    expect(problems, `scripts run: ${String(PROBE_SCRIPTS.length)}`).toStrictEqual([])
+  })
+
+  it('give a record that is kept when only syntax was refused', () => {
+    const [first, ...others] = recordWith({}).probes
+    const record = recordWith({
+      probes: [
+        { ...refused(first?.id ?? '', 'Uncaught SyntaxError: refused'), year: first?.year ?? 0 },
+        ...others
+      ]
+    })
+
+    expect(checkedProbe(record)).toBe(record)
+  })
+
+  it.each<{ why: string; change: Partial<EngineProbeReport>; message: string }>([
+    {
+      why: 'a form without a result',
+      change: { probes: recordWith({}).probes.slice(1) },
+      message: 'the engine probe does not hold one result per probe, in table order'
+    },
+    {
+      why: 'a script that did not load',
+      change: { unloaded: ['let'] },
+      message: 'the engine did not load the probe scripts of let'
+    },
+    {
+      why: 'an accepted control',
+      change: {
+        controls: [
+          refused('unclosed-paren', 'Uncaught SyntaxError: refused'),
+          accepted('unclosed-regexp-group')
+        ]
+      },
+      message:
+        'the engine compiled the control unclosed-regexp-group: its probe results prove nothing'
+    },
+    {
+      why: 'a form that failed on another error',
+      change: {
+        probes: recordWith({}).probes.map((probe) =>
+          probe.id === 'nullish'
+            ? { ...probe, ...refused('nullish', 'Uncaught TypeError: broken') }
+            : probe
+        )
+      },
+      message:
+        'probe scripts failed on something other than syntax: nullish (Uncaught TypeError: broken)'
+    },
+    {
+      why: 'a control that failed on another error',
+      change: {
+        controls: [
+          refused('unclosed-paren', 'Uncaught ReferenceError: broken'),
+          refused('unclosed-regexp-group', 'Uncaught SyntaxError: refused')
+        ]
+      },
+      message:
+        'probe scripts failed on something other than syntax: unclosed-paren (Uncaught ReferenceError: broken)'
+    }
+  ])('refuse a record with $why', ({ change, message }) => {
+    expect(() => checkedProbe(recordWith(change))).toThrow(new Error(message))
   })
 })

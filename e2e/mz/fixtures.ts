@@ -8,7 +8,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parse } from 'acorn'
 import type { Browser, BrowserType, Page } from '@playwright/test'
-import { ENGINE_PROBES } from '../../tests/helpers/engine-probes'
 import { SENTINEL } from '../../tests/helpers/hostile'
 import { OBSERVED } from '../../tests/helpers/mz-conformance'
 import { runRoot, test as base } from '../fixtures/app'
@@ -28,7 +27,7 @@ import {
   takeManifest
 } from '../fixtures/mz-project'
 import { trackedFiles } from '../global-setup'
-import { uncalledScript, verdictOf, type CaseVerdict, type MzCase, type MzLevel } from './cases'
+import { verdictOf, type CaseVerdict, type MzCase, type MzLevel } from './cases'
 import {
   mzObserver,
   OBSERVER_MODULE,
@@ -41,6 +40,7 @@ import {
   type ObserverConfig,
   type ObserverReport
 } from './observer'
+import { checkedProbe, PROBE_FORMS, PROBE_SCRIPTS } from './probes'
 
 export interface MzHarness {
   copy: string
@@ -60,8 +60,9 @@ export interface MzHarness {
   */
   run(kase: MzCase, output?: string): Promise<CaseVerdict>
   /**
-  Boots the copy once with the observer compiling every engine probe and two sources no engine
-  compiles; throws when a control compiled, or a probe has no result.
+  Boots the copy once with the observer running every engine probe and two sources no engine
+  accepts; throws when a control was accepted, a probe has no result, or a script failed on
+  something other than syntax.
   */
   probe(): Promise<EngineProbeReport>
   /**
@@ -100,24 +101,7 @@ const OBSERVER_CONFIG: ObserverConfig = {
 const BOOT_BOUND_MS = OBSERVER_CONFIG.stepMs * 7
 // The engine's own start counts as one step more
 const NWJS_BOUND_MS = BOOT_BOUND_MS + OBSERVER_CONFIG.stepMs
-const PROBE_CONTROLS = [
-  { id: 'unclosed-paren', source: 'return (' },
-  // An engine that checks a regular expression only when it runs compiles this one
-  { id: 'unclosed-regexp-group', source: 'return /(/' }
-]
-const probeFile = (id: string): string => `MzRuntimeProbe_${id.replaceAll('-', '_')}`
-const controlFile = (id: string): string => `MzRuntimeControl_${id.replaceAll('-', '_')}`
-const PROBE_SCRIPTS = [
-  ...ENGINE_PROBES.map(({ id, source }) => ({ file: probeFile(id), source })),
-  ...PROBE_CONTROLS.map(({ id, source }) => ({ file: controlFile(id), source }))
-].map(({ file, source }) => ({ file, source: uncalledScript(source) }))
-const PROBE_CONFIG: ObserverConfig = {
-  ...OBSERVER_CONFIG,
-  probes: {
-    forms: ENGINE_PROBES.map(({ id, year }) => ({ id, year, file: probeFile(id) })),
-    controls: PROBE_CONTROLS.map(({ id }) => ({ id, file: controlFile(id) }))
-  }
-}
+const PROBE_CONFIG: ObserverConfig = { ...OBSERVER_CONFIG, probes: PROBE_FORMS }
 const INSTALL_BROWSER =
   'the pinned headless shell is not installed: node node_modules/@playwright/test/cli.js install chromium-headless-shell'
 
@@ -289,27 +273,6 @@ async function bootBrowser(
     }
     return report
   })
-}
-
-/**
-`record` when every engine probe has a result and no control compiled; throws naming what
-falls short.
-*/
-function checkedProbe(record: EngineProbeReport): EngineProbeReport {
-  const ids = record.probes.map(({ id }) => id).join(' ')
-  if (ids !== ENGINE_PROBES.map(({ id }) => id).join(' ')) {
-    throw new Error('the engine probe does not hold one result per probe, in table order')
-  }
-  if (record.unloaded.length > 0) {
-    throw new Error(`the engine did not load the probe scripts of ${record.unloaded.join(', ')}`)
-  }
-  const compiled = record.controls.filter((control) => control.compiled).map(({ id }) => id)
-  if (record.controls.length !== PROBE_CONTROLS.length || compiled.length > 0) {
-    throw new Error(
-      `the engine compiled the control ${compiled.join(', ')}: its probe results prove nothing`
-    )
-  }
-  return record
 }
 
 /**

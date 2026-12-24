@@ -22,6 +22,7 @@ import {
   type LoadPlan
 } from '../../tests/helpers/mz-conformance'
 import type { ObserverReport } from './observer'
+import { calledScript } from './probes'
 
 export type MzLevel = 'browser' | 'nwjs'
 
@@ -133,21 +134,14 @@ export function plantedCases(): Record<
 }
 
 /**
-A script holding `source` as the body of a function it never calls: it loads only in an engine
-that compiles the source.
-*/
-export const uncalledScript = (source: string): string =>
-  `// Compiled at load, never called\n(function () {\n${source}\n});\n`
-
-/**
-A plugin holding one syntax form in a function it never calls.
+A plugin running one syntax form as it loads.
 */
 export function engineOnlyCase(source: string): MzCase {
   return {
     id: 'planted-engine-only',
     kind: 'planted',
     file: 'PlantedEngineOnly',
-    code: uncalledScript(source)
+    code: calledScript(source)
   }
 }
 

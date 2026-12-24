@@ -43,13 +43,13 @@ export interface ObserverConfig {
   reportFile: string
   /**
   Given, the observer loads each probe's script from `js/plugins/<file>.js`, as the engine loads
-  a plugin, and reports which compiled, instead of driving the game. A script defines its
-  probe's form in a function it never calls.
+  a plugin, and reports which compiled, instead of driving the game. A script runs its probe's
+  form, so a form the engine checks only at run time is judged too.
   */
   probes?: {
     forms: readonly { id: string; year: number; file: string }[]
     /**
-    Scripts no engine compiles: one that compiled shows the check proves nothing.
+    Scripts no engine accepts: one that ran without an error shows the check proves nothing.
     */
     controls: readonly { id: string; file: string }[]
   }
@@ -57,9 +57,12 @@ export interface ObserverConfig {
 
 export interface ProbeResult {
   id: string
+  /**
+  True when the script loaded and ran without an error.
+  */
   compiled: boolean
   /**
-  The engine's message when the source did not compile, else empty.
+  The engine's message when it did not, else empty.
   */
   error: string
 }
@@ -74,7 +77,7 @@ export interface EngineProbeReport {
   probes: (ProbeResult & { year: number })[]
   controls: ProbeResult[]
   /**
-  Probe scripts that did not load, so compiled nothing.
+  Probe scripts that did not load, so ran nothing.
   */
   unloaded: string[]
 }
@@ -294,8 +297,8 @@ async function drive(config: ObserverConfig, mark: (step: string) => void): Prom
 }
 
 /**
-Loads `js/plugins/<file>.js` as the engine loads a plugin, and resolves whether it loaded, and
-whether it compiled with the engine's message when not.
+Loads and runs `js/plugins/<file>.js` as the engine loads a plugin, and resolves whether it loaded,
+and whether it compiled and ran without an error, with the engine's message when not.
 */
 async function compiles(
   file: string
@@ -325,7 +328,7 @@ async function compiles(
 }
 
 /**
-Which probe scripts and control scripts the engine compiles, and its versions.
+Which probe scripts and control scripts the engine compiles and runs, and its versions.
 */
 async function probeEngine(
   probes: NonNullable<ObserverConfig['probes']>
