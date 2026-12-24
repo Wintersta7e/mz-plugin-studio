@@ -7,6 +7,7 @@ import {
   createEmptyPlugin,
   createEmptyStruct,
   type PluginCommand,
+  type PluginDefinition,
   type PluginParameter,
   type PluginStruct
 } from '../../../../shared/types/plugin'
@@ -14,8 +15,10 @@ import { pathText, type FieldCheck } from '../../stores/persist'
 import type { EditRefusal, PluginEditOperation } from '../../stores/plugin-edits'
 import { checkCommand, checkMeta, checkStruct } from '../../stores/plugin-store'
 import { checkSavedParameter } from '../param-io'
+import type { TemplateRegistry } from '../generator/templates'
 import { isTabHeaderReadOnly, isTabRawMode } from '../raw-mode'
 import { refused, type Refusal } from './refusals'
+import { templateEdit } from './template-edit'
 
 /**
 Takes the name of a part of an operation the studio could not keep
@@ -273,23 +276,23 @@ const MOST_NAMED = 5
 The edits a client's list stands for, one for each operation, or why the list is refused
 */
 export function editsOf(
-  tabId: string,
-  operations: readonly McpEditOperation[]
+  { id: tabId, meta }: PluginDefinition,
+  operations: readonly McpEditOperation[],
+  templates: TemplateRegistry
 ): Refusal | { ok: true; edits: PluginEditOperation[] } {
   const readOnly = readOnlyRule(tabId)
+  let pluginName = meta.name
   const edits: PluginEditOperation[] = []
   for (const [index, operation] of operations.entries()) {
     const refusal = refusalOf(operation, index, readOnly)
     if (refusal !== undefined) return refusal
     if (operation.op === 'insertTemplate') {
-      return refusedAt(
-        'failed',
-        index,
-        operation.op,
-        'cannot be made, as this version of the studio inserts no templates for a client yet',
-        'Send the list without it; write the code with setCustomCode, or ask the user to insert the template.'
-      )
+      const read = templateEdit(templates, operation, pluginName)
+      if (!read.ok) return refusedAt(read.kind, index, operation.op, read.reason, read.next)
+      edits.push(read.edit)
+      continue
     }
+    if (operation.op === 'updateMeta') pluginName = operation.changes.name ?? pluginName
     const lost: string[] = []
     const edit = prepared(operation, (part) => {
       lost.push(part)

@@ -22,6 +22,7 @@ import {
   getProjectData,
   getStudioState,
   listProjectPlugins,
+  listTemplates,
   validateOpenPlugin
 } from './read-tools'
 import { failed } from './refusals'
@@ -44,7 +45,7 @@ export const MCP_EXECUTORS: { [T in McpToolName]: Executor<T> } = {
   get_project_data: getProjectData,
   list_project_plugins: listProjectPlugins,
   get_plugin: getPlugin,
-  list_templates: notYet('list_templates'),
+  list_templates: listTemplates,
   generate_code: generateCode,
   validate_plugin: validateOpenPlugin,
   create_plugin: createPlugin,

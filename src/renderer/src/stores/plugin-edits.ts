@@ -1,5 +1,6 @@
 // What each edit does to a plugin, as pure functions with one entry per edit action of the plugin
 // store. An edit that names an item the plugin does not hold is refused, not passed over.
+import { appendTemplateCode } from '../lib/generator/custom-code'
 import { renameCommandInCode, type RenamedCode } from '../lib/generator/rename-command'
 import type {
   OptionalKey,
@@ -45,6 +46,10 @@ interface EditArguments {
   updateStructParam: { structId: string; paramId: string } & ParameterChanges
   removeStructParam: { structId: string; paramId: string }
   setCustomCode: { code: string }
+  /**
+  The code of a template, and the command that code registers, if it does
+  */
+  insertTemplate: { code: string; command?: PluginCommand }
 }
 
 type EditName = keyof EditArguments
@@ -170,6 +175,16 @@ function renamedInCode(
 }
 
 /**
+The command to add for a template whose code registers `declared`, so that the plugin's header names
+it: none when it registers none, or when the plugin has a command of that name, which stays as it is
+*/
+export const commandToDeclare = (
+  commands: readonly PluginCommand[],
+  declared: PluginCommand | undefined
+): PluginCommand | undefined =>
+  commands.some(({ name }) => name === declared?.name) ? undefined : declared
+
+/**
 Why an argument or field cannot be added to `items`, the list of a command or struct if there is one
 */
 function additionRefusal(items: readonly Item[] | undefined, added: Item): EditRefusal | undefined {
@@ -270,7 +285,15 @@ const EDIT_UPDATERS: { readonly [K in EditName]: EditUpdater<K> } = {
         }))
       : 'unknown-target',
 
-  setCustomCode: (plugin, { code }) => ({ ...plugin, customCode: code })
+  setCustomCode: (plugin, { code }) => ({ ...plugin, customCode: code }),
+  insertTemplate: (plugin, { code, command }) => {
+    const declared = commandToDeclare(plugin.commands, command)
+    return {
+      ...plugin,
+      customCode: appendTemplateCode(plugin.customCode ?? '', code),
+      commands: declared === undefined ? plugin.commands : [...plugin.commands, declared]
+    }
+  }
 }
 
 /**
@@ -283,11 +306,12 @@ export const editedPlugin = <K extends EditName>(
 ): PluginDefinition | EditRefusal => EDIT_UPDATERS[edit.op](plugin, edit)
 
 /**
-The id of the item an edit adds, if it adds one
+The id of the item an edit added to the plugin it made, if it added one
 */
-export function addedId(edit: PluginEditOperation): string | undefined {
+export function addedId(edit: PluginEditOperation, edited: PluginDefinition): string | undefined {
   if (edit.op === 'addParameter' || edit.op === 'addStructParam') return edit.parameter.id
   if (edit.op === 'addCommand') return edit.command.id
+  if (edit.op === 'insertTemplate') return edited.commands.find((c) => c === edit.command)?.id
   if (edit.op === 'addCommandArg') return edit.arg.id
   return edit.op === 'addStruct' ? edit.struct.id : undefined
 }

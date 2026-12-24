@@ -109,9 +109,9 @@ describe('schemas of the MCP tools', () => {
 
   it('has an operation for every edit of the editor', () => {
     const isSame =
-      expectTypeOf<Exclude<PluginEditOperation['op'], 'updateCommandAndCode'>>().toEqualTypeOf<
-        Exclude<McpEditName, 'insertTemplate'>
-      >()
+      expectTypeOf<
+        Exclude<PluginEditOperation['op'], 'updateCommandAndCode'>
+      >().toEqualTypeOf<McpEditName>()
 
     expect(isSame).toBe(true)
   })

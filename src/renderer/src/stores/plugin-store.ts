@@ -557,7 +557,13 @@ function withEditedPlugin(state: PluginState, plugin: PluginDefinition): Partial
 type SetPluginState = (update: (state: PluginState) => Partial<PluginState>) => void
 type GetPluginState = () => PluginState
 
-type EditActions = Pick<PluginState, Exclude<PluginEditOperation['op'], 'updateCommandAndCode'>>
+/**
+The edits that are an action of the store, which are those the editor makes in one go
+*/
+type EditActions = Pick<
+  PluginState,
+  Exclude<PluginEditOperation['op'], 'updateCommandAndCode' | 'insertTemplate'>
+>
 
 /**
 The edits of the active plugin. An edit whose target the plugin does not hold changes nothing: the
@@ -918,10 +924,13 @@ export function applyTabOperations(
   const tab = usePluginStore.getState().openPlugins.find((p) => p.id === id)
   if (tab === undefined) return { ok: false, reason: 'unknown-tab' }
   let plugin = tab
+  const createdIds: string[] = []
   for (const [index, operation] of operations.entries()) {
     const edited = editedPlugin(plugin, operation)
     if (typeof edited === 'string') return { ok: false, index, reason: edited }
     plugin = edited
+    const added = addedId(operation, edited)
+    if (added !== undefined) createdIds.push(added)
   }
   if (!isSameValue(tab, plugin)) {
     const { push } = useHistoryStore.getState()
@@ -930,7 +939,6 @@ export function applyTabOperations(
     usePluginStore.setState((state) => withEditedPlugin(state, plugin))
     push(plugin)
   }
-  const createdIds = operations.flatMap((operation) => addedId(operation) ?? [])
   return { ok: true, createdIds }
 }
 

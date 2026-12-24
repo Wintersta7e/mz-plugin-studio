@@ -7,6 +7,7 @@ import { Editor, type Monaco } from '@monaco-editor/react'
 import type { editor, IDisposable } from 'monaco-editor'
 import { Wand2 } from 'lucide-react'
 import { usePluginStore, useSettingsStore } from '../../stores'
+import { commandToDeclare } from '../../stores/plugin-edits'
 import { Button } from '../ui/button'
 import { HintWrapper } from '../ui/hint-wrapper'
 import { TemplateInserter } from './TemplateInserter'
@@ -45,14 +46,12 @@ function insertIntoEditor(ed: editor.IStandaloneCodeEditor, code: string): void 
 }
 
 /**
-Adds the command the template's code registers to the plugin's commands, so its header declares it;
-a command of that name already there stays as it is
+Adds the command the template's code registers to the plugin's commands, so its header declares it
 */
 function declareCommand(template: CodeTemplate, values: Record<string, unknown>): void {
-  const command = template.declaredCommand?.(values)
   const { plugin, addCommand } = usePluginStore.getState()
-  if (command === undefined || plugin.commands.some(({ name }) => name === command.name)) return
-  addCommand(command)
+  const command = commandToDeclare(plugin.commands, template.declaredCommand?.(values))
+  if (command !== undefined) addCommand(command)
 }
 
 // Registers the completion provider once and disposes it when the tab goes away

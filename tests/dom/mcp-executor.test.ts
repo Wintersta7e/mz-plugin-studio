@@ -94,6 +94,7 @@ const WORKING_TOOLS = new Set<McpToolName>([
   'get_project_data',
   'list_project_plugins',
   'get_plugin',
+  'list_templates',
   'generate_code',
   'validate_plugin',
   'create_plugin',

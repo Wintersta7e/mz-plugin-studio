@@ -97,6 +97,8 @@ export const RENDERER_REFUSAL_KINDS = [
   'no-project',
   'not-found',
   'no-such-tab',
+  'unknown-template',
+  'invalid-template-values',
   ...OUTPUT_REFUSALS
 ] as const
 
@@ -489,7 +491,11 @@ const OPERATION_FIELDS: {
   insertTemplate: objectOf(
     {
       templateId: { type: 'string', description: 'A template id from list_templates' },
-      values: { type: 'object', description: "The template's fields by their id" }
+      values: {
+        type: 'object',
+        description:
+          "Values for the template's fields, by the id of the field. One left out gets its default; pluginName gets the name of the plugin."
+      }
     },
     { templateId: true, values: true }
   )
@@ -503,7 +509,9 @@ const OPERATION_NOTES: Readonly<Record<string, string>> = {
     'A new name also replaces the old one where the custom code registers the command in the form the studio writes.',
   addCommand:
     "Adds the command to the header only. Its code goes into the custom code: PluginManager.registerCommand(PLUGIN_NAME, 'name', args => { ... })",
-  setCustomCode: 'Replaces all of the custom code.'
+  setCustomCode: 'Replaces all of the custom code.',
+  insertTemplate:
+    'Adds the code of a template below the custom code. When that code registers a plugin command, the command is added to the header too, with its id in createdIds, unless the plugin has one of that name.'
 } satisfies Partial<Record<McpEditName, string>>
 
 /**
@@ -581,8 +589,8 @@ const READS = { readOnlyHint: true, destructiveHint: false, openWorldHint: false
 const EDITS = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const
 const WRITES = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const
 
-const IN_PAGES =
-  'In pages: call again with nextOffset as offset until an answer has none. A change between two calls can repeat or miss an entry.'
+const NEXT_PAGE = 'In pages: call again with nextOffset as offset until an answer has none.'
+const IN_PAGES = `${NEXT_PAGE} A change between two calls can repeat or miss an entry.`
 
 /**
 What `tools/list` publishes of each tool beside its name
@@ -633,7 +641,7 @@ export const MCP_TOOL_DESCRIPTORS: {
     annotations: READS
   },
   list_templates: {
-    description: 'The code templates edit_plugin can insert, with the fields each one takes.',
+    description: `The code templates edit_plugin inserts with insertTemplate, and the fields each one takes: a required field must have a value, one with options takes only the value of an option, and one with dependsOn counts only while that other field has the value named. ${NEXT_PAGE}`,
     inputSchema: objectOf({ offset }, {}),
     annotations: READS
   },

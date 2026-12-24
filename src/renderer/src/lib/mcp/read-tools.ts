@@ -12,6 +12,8 @@ import {
 import type { PluginDefinition } from '../../../../shared/types/plugin'
 import { usePluginStore, useProjectStore } from '../../stores'
 import { validatePlugin } from '../generator'
+import { loadTemplateRegistry } from '../generator/template-registry-loader'
+import type { CodeTemplate } from '../generator/templates'
 import { findTab, isRegenerationUnconfirmed, isTabRawMode, outputOfTab } from '../raw-mode'
 import { userMessage } from '../utilities'
 import { failed, noProject, noSuchTab, refused, type Refusal } from './refusals'
@@ -27,6 +29,11 @@ interface OpenTab {
   rawMode: boolean
   active: boolean
 }
+
+/**
+What a client needs of a template to insert it
+*/
+type ListedTemplate = Pick<CodeTemplate, 'id' | 'name' | 'category' | 'description' | 'fields'>
 
 /**
 What an answer still has room for beside `value`; a part that is not known yet counts as 0 in it
@@ -122,6 +129,27 @@ export async function listProjectPlugins({
     return failed(
       `The files were not listed: ${userMessage(error)}. Tell the user; once that is put right, call list_project_plugins again.`
     )
+  }
+}
+
+/**
+The code templates edit_plugin can insert
+*/
+export async function listTemplates({ offset = 0 }: McpToolArgs['list_templates']): Promise<{
+  ok: true
+  value: { templates: McpPage<ListedTemplate> }
+}> {
+  const { getAllTemplates } = await loadTemplateRegistry()
+  const listed = getAllTemplates().map(({ id, name, category, description, fields }) => ({
+    id,
+    name,
+    category,
+    description,
+    fields
+  }))
+  return {
+    ok: true,
+    value: { templates: pageWithin(listed, offset, roomBeside({ templates: 0 })) }
   }
 }
 

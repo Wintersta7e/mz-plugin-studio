@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type ReactElement } from 'react'
 import { HostSkeleton } from '../layout/HostSkeleton'
 import type { CodeTemplate } from '../../lib/generator/templates'
 import { usePluginStore, useSettingsStore, useToastStore, useUIStore } from '../../stores'
+import { commandToDeclare } from '../../stores/plugin-edits'
 import { createEmptyPlugin, type PluginDefinition } from '../../types/plugin'
 
 // The dialog brings every template with it, so it loads when it is first asked for
@@ -26,7 +27,7 @@ function QuickCreateDialog({ onClose }: Readonly<{ onClose: () => void }>): Reac
   const [plugin] = useState(() => createEmptyPlugin(useSettingsStore.getState().defaultAuthor))
 
   const create = (code: string, template: CodeTemplate, values: Record<string, unknown>): void => {
-    const command = template.declaredCommand?.(values)
+    const command = commandToDeclare(plugin.commands, template.declaredCommand?.(values))
     openCreated({
       ...plugin,
       customCode: code,

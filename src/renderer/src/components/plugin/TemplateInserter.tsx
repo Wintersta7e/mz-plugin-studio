@@ -43,6 +43,7 @@ import { TooltipProvider } from '../ui/tooltip'
 import { useFocusReturn } from '../ui/use-focus-return'
 import { cn } from '../../lib/utilities'
 import { RAW_MODE_READ_ONLY_NOTICE } from '../../lib/raw-mode'
+import { startValues } from '../../lib/template-values'
 import {
   CATEGORIES,
   getTemplatesByCategory,
@@ -122,16 +123,14 @@ function buildPreview(template: CodeTemplate | undefined, values: FieldValues): 
 type Selection = Readonly<{ id: string | null; values: FieldValues }>
 
 /**
-The values a picked template starts from: its defaults, and the plugin's own name, `pluginName` or
-else the open plugin's, in a field that asks for the plugin's name
+The values a picked template starts from, for the plugin named `pluginName` or else the open one
 */
-function startValues(id: string, pluginName: string | undefined): FieldValues {
-  const isNamingPlugin = getTemplate(id)?.fields.some((field) => field.id === 'pluginName') === true
-  const ownName = isNamingPlugin
-    ? { pluginName: pluginName ?? usePluginStore.getState().plugin.meta.name }
-    : {}
-  return { ...getTemplateDefaults(id), ...ownName }
-}
+const valuesOnPick = (id: string, pluginName: string | undefined): FieldValues =>
+  startValues(
+    getTemplate(id) ?? { fields: [] },
+    getTemplateDefaults(id),
+    pluginName ?? usePluginStore.getState().plugin.meta.name
+  )
 
 /**
 The picked template and its field values: a new class clears the method picked for the old one
@@ -141,7 +140,9 @@ function useTemplateSelection(pluginName: string | undefined) {
   const selectTemplate = useCallback(
     (id: string | null) => {
       setSelection((current) =>
-        current.id === id ? current : { id, values: id === null ? {} : startValues(id, pluginName) }
+        current.id === id
+          ? current
+          : { id, values: id === null ? {} : valuesOnPick(id, pluginName) }
       )
     },
     [pluginName]

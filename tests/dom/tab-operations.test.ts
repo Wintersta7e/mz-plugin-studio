@@ -403,6 +403,13 @@ const SAME_EDITS: {
     (s) => {
       s.setCustomCode('// new')
     }
+  ],
+  insertTemplate: [
+    { op: 'insertTemplate', code: '// more', command: { ...RUN, id: 'c2', name: 'walk' } },
+    (s) => {
+      s.setCustomCode(`${s.plugin.customCode ?? ''}\n\n// more`)
+      s.addCommand({ ...RUN, id: 'c2', name: 'walk' })
+    }
   ]
 }
 

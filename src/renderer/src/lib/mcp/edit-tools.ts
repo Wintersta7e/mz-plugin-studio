@@ -8,6 +8,7 @@ import {
 import { createEmptyPlugin } from '../../../../shared/types/plugin'
 import { usePluginStore, useProjectStore, useSettingsStore } from '../../stores'
 import { applyTabOperations } from '../../stores/plugin-store'
+import { loadTemplateRegistry } from '../generator/template-registry-loader'
 import { openProjectFile } from '../open-project-file'
 import { findTab, isSameFile, tabOfFile } from '../raw-mode'
 import { userMessage } from '../utilities'
@@ -58,9 +59,15 @@ export async function openProjectPlugin({
 /**
 Edits an open plugin, shown or not: all operations as one undo step of its tab, or none of them
 */
-export function editPlugin({ tabId, operations }: McpToolArgs['edit_plugin']): McpToolResult {
-  if (findTab(tabId) === undefined) return noSuchTab()
-  const read = editsOf(tabId, operations)
+export async function editPlugin({
+  tabId,
+  operations
+}: McpToolArgs['edit_plugin']): Promise<McpToolResult> {
+  // Loaded first: with a wait after the checks the user could change what they were made on
+  const templates = await loadTemplateRegistry()
+  const tab = findTab(tabId)
+  if (tab === undefined) return noSuchTab()
+  const read = editsOf(tab, operations, templates)
   if (!read.ok) return read
   const result = applyTabOperations(tabId, read.edits)
   if (!result.ok) {

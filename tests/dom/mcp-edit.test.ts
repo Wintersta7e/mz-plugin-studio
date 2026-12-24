@@ -81,7 +81,7 @@ const behind = (): PluginDefinition | undefined =>
 
 const past = (id: string): unknown[] => useHistoryStore.getState().stacks[id]?.past ?? []
 
-const edit = (operations: McpEditOperation[], tabId = 'behind'): McpToolResult =>
+const edit = async (operations: McpEditOperation[], tabId = 'behind'): Promise<McpToolResult> =>
   editPlugin({ tabId, operations })
 
 /**
@@ -109,11 +109,11 @@ describe('edit_plugin', () => {
 
   afterEach(finish)
 
-  it('makes five operations behind the tab shown one step to undo and to redo', () => {
+  it('makes five operations behind the tab shown one step to undo and to redo', async () => {
     expect.assertions(5)
 
     const before = openTwo()
-    const result = edit([
+    const result = await edit([
       { op: 'updateMeta', changes: { author: 'Client' } },
       { op: 'addParameter', parameter: { ...SPEED, id: 'mine' } },
       { op: 'updateParameter', parameterId: 'mine', changes: { max: 9 } },
@@ -140,13 +140,13 @@ describe('edit_plugin', () => {
     expect(step('redo')).toStrictEqual(after)
   })
 
-  it('leaves the tab shown, its undo steps and its edit not recorded yet alone', () => {
+  it('leaves the tab shown, its undo steps and its edit not recorded yet alone', async () => {
     expect.assertions(4)
 
     openTwo()
     const { plugin, activePluginId } = usePluginStore.getState()
     const steps = past('shown')
-    edit([{ op: 'removeParameter', parameterId: 'p1' }])
+    await edit([{ op: 'removeParameter', parameterId: 'p1' }])
 
     expect(usePluginStore.getState()).toMatchObject({ activePluginId, isDirty: true })
     expect(usePluginStore.getState().plugin).toBe(plugin)
@@ -157,9 +157,11 @@ describe('edit_plugin', () => {
     expect(past('shown')).toHaveLength(2)
   })
 
-  it('in the tab shown keeps an edit not recorded yet as a step of its own', () => {
+  it('in the tab shown keeps an edit not recorded yet as a step of its own', async () => {
+    expect.assertions(3)
+
     openTwo()
-    edit([{ op: 'updateMeta', changes: { description: 'listed' } }], 'shown')
+    await edit([{ op: 'updateMeta', changes: { description: 'listed' } }], 'shown')
 
     expect(usePluginStore.getState().plugin.meta.description).toBe('listed')
     expect(step('undo').meta.description).toBe('typed')
@@ -172,11 +174,11 @@ describe('what an operation of edit_plugin changes', () => {
 
   afterEach(finish)
 
-  it('renames a command where the custom code registers it, in the same step', () => {
+  it('renames a command where the custom code registers it, in the same step', async () => {
     expect.assertions(3)
 
     const before = openTwo()
-    edit([
+    await edit([
       { op: 'updateCommand', commandId: 'c1', changes: { name: 'walk' } },
       { op: 'updateCommand', commandId: 'c1', changes: { text: 'Walk' } }
     ])
@@ -192,9 +194,11 @@ describe('what an operation of edit_plugin changes', () => {
     expect(step('undo')).toStrictEqual(before)
   })
 
-  it('renames a command that no code registers in the header only', () => {
+  it('renames a command that no code registers in the header only', async () => {
+    expect.assertions(1)
+
     openTwo({ customCode: '// nothing yet' })
-    edit([{ op: 'updateCommand', commandId: 'c1', changes: { name: 'walk' } }])
+    await edit([{ op: 'updateCommand', commandId: 'c1', changes: { name: 'walk' } }])
 
     expect(behind()).toMatchObject({
       commands: [{ name: 'walk' }],
@@ -202,11 +206,11 @@ describe('what an operation of edit_plugin changes', () => {
     })
   })
 
-  it('takes away the fields to clear, and with a type its text from the file', () => {
+  it('takes away the fields to clear, and with a type its text from the file', async () => {
     expect.assertions(3)
 
     openTwo()
-    edit([
+    await edit([
       { op: 'updateParameter', parameterId: 'p1', changes: { desc: 'x', clear: ['min', 'max'] } },
       { op: 'updateMeta', changes: { clear: ['orderAfter', 'requiredAssets'] } }
     ])
@@ -216,19 +220,19 @@ describe('what an operation of edit_plugin changes', () => {
     ])
     expect(Object.keys(behind()?.meta ?? {})).not.toContain('orderAfter')
 
-    edit([{ op: 'updateParameter', parameterId: 'p1', changes: { clear: ['structType'] } }])
+    await edit([{ op: 'updateParameter', parameterId: 'p1', changes: { clear: ['structType'] } }])
 
     expect(behind()?.parameters).toStrictEqual([
       { ...SPEED, id: 'p1', desc: 'x', rawType: undefined }
     ])
   })
 
-  it('gives an id to each argument and field that has none, also in a list that replaces one', () => {
+  it('gives an id to each argument and field that has none, also in a list that replaces one', async () => {
     expect.assertions(3)
 
     openTwo()
     const unnamed = [SPEED, SPEED]
-    edit([
+    await edit([
       { op: 'addCommand', command: { name: 'go', text: 'Go', desc: '', args: unnamed } },
       { op: 'updateCommand', commandId: 'c1', changes: { args: unnamed } },
       { op: 'updateStruct', structId: 's1', changes: { parameters: unnamed } }
@@ -248,11 +252,13 @@ describe('the answer of edit_plugin', () => {
 
   afterEach(finish)
 
-  it('to a list that changes nothing leaves no step to undo and no unsaved mark', () => {
+  it('to a list that changes nothing leaves no step to undo and no unsaved mark', async () => {
+    expect.assertions(2)
+
     openTwo()
     const before = everything()
 
-    expect(edit([{ op: 'updateMeta', changes: { name: 'behind' } }])).toStrictEqual({
+    await expect(edit([{ op: 'updateMeta', changes: { name: 'behind' } }])).resolves.toStrictEqual({
       ok: true,
       value: { applied: 1, createdIds: [] }
     })
@@ -263,10 +269,12 @@ describe('the answer of edit_plugin', () => {
     ])
   })
 
-  it('says how many new ids did not fit into the answer', () => {
+  it('says how many new ids did not fit into the answer', async () => {
+    expect.assertions(4)
+
     openTwo()
     const count = 3000
-    const result = edit(
+    const result = await edit(
       Array.from({ length: count }, () => ({ op: 'addParameter', parameter: SPEED }))
     )
     const { createdIds, createdIdsLeftOut } = result.ok ? result.value : {}
@@ -343,9 +351,9 @@ const REFUSED: [string, string, McpEditOperation, RegExp, Partial<PluginDefiniti
   ],
   [
     'a template',
-    'failed',
+    'unknown-template',
     { op: 'insertTemplate', templateId: 'any', values: {} },
-    /inserts no templates.*setCustomCode/
+    /names a template there is not.*Call list_templates/
   ],
   [
     'the code of a file in raw mode',
@@ -368,34 +376,39 @@ describe('edit_plugin with an operation that cannot be made', () => {
 
   afterEach(finish)
 
-  it.each(REFUSED)('changes nothing and names it: %s', (_, kind, operation, message, fields) => {
-    expect.assertions(4)
+  it.each(REFUSED)(
+    'changes nothing and names it: %s',
+    async (_, kind, operation, message, fields) => {
+      expect.assertions(4)
 
-    openTwo(fields)
-    const list = kind === 'read-only' && operation.op === 'removeStruct' ? [] : [AUTHOR, AUTHOR]
-    const before = everything()
-    const result = edit([...list, operation, AUTHOR])
-    const text = result.ok ? '' : result.message
+      openTwo(fields)
+      const list = kind === 'read-only' && operation.op === 'removeStruct' ? [] : [AUTHOR, AUTHOR]
+      const before = everything()
+      const result = await edit([...list, operation, AUTHOR])
+      const text = result.ok ? '' : result.message
 
-    expect(result).toMatchObject({ ok: false, kind })
-    expect(text).toMatch(message)
-    expect(text).toMatch(
-      new RegExp(
-        String.raw`^Operation ${String(list.length)} \(${operation.op}\), counting from 0, .*None of the operations was applied\. [A-Z]`
+      expect(result).toMatchObject({ ok: false, kind })
+      expect(text).toMatch(message)
+      expect(text).toMatch(
+        new RegExp(
+          String.raw`^Operation ${String(list.length)} \(${operation.op}\), counting from 0, .*None of the operations was applied\. [A-Z]`
+        )
       )
-    )
-    expect(everything().map((state, index) => state === before[index])).toStrictEqual([
-      true,
-      true,
-      true
-    ])
-  })
+      expect(everything().map((state, index) => state === before[index])).toStrictEqual([
+        true,
+        true,
+        true
+      ])
+    }
+  )
 
   it.each([
     ['a tab that is closed', (): string => 'gone'],
     ['the empty editor while no tab is open', (): string => usePluginStore.getState().plugin.id]
-  ])('answers no-such-tab for %s', (_, id) => {
-    expect(edit([AUTHOR], id())).toMatchObject({ ok: false, kind: 'no-such-tab' })
+  ])('answers no-such-tab for %s', async (_, id) => {
+    expect.assertions(1)
+
+    await expect(edit([AUTHOR], id())).resolves.toMatchObject({ ok: false, kind: 'no-such-tab' })
   })
 })
 
@@ -434,11 +447,26 @@ const RAW_MODE_KEEPS: { [K in McpEditName]: [McpEditOperation<K>, boolean] } = {
 /**
 Whether a tab made of `fields` refuses an operation as read-only
 */
-function isReadOnly(operation: McpEditOperation, fields: Partial<PluginDefinition>): boolean {
+async function isReadOnly(
+  operation: McpEditOperation,
+  fields: Partial<PluginDefinition>
+): Promise<boolean> {
   resetStores()
   usePluginStore.getState().openPlugin(pluginNamed('behind', fields))
-  const result = edit([operation])
+  const result = await edit([operation])
   return !result.ok && result.kind === 'read-only'
+}
+
+/**
+Whether a tab made of `fields` refuses each operation as read-only
+*/
+async function readOnlyAnswers(
+  operations: readonly McpEditOperation[],
+  fields: Partial<PluginDefinition>
+): Promise<boolean[]> {
+  const answers: boolean[] = []
+  for (const operation of operations) answers.push(await isReadOnly(operation, fields))
+  return answers
 }
 
 describe('edit_plugin of a plugin read from a file', () => {
@@ -446,31 +474,36 @@ describe('edit_plugin of a plugin read from a file', () => {
 
   afterEach(finish)
 
-  it('refuses in raw mode exactly what the editor keeps read-only', () => {
+  it('refuses in raw mode exactly what the editor keeps read-only', async () => {
     expect.assertions(4)
 
     const published = MCP_TOOL_DESCRIPTORS.edit_plugin.inputSchema.$defs?.['operation']?.oneOf ?? []
     const names = published.map(({ properties }) => properties?.['op']?.const)
     const rows = Object.values(RAW_MODE_KEEPS)
+    const operations = rows.map(([operation]) => operation)
     process.stdout.write(`operations checked ${String(rows.length)}\n`)
 
     expect(new Set(rows.map(([{ op }]) => op))).toStrictEqual(new Set(names))
-    expect(rows.map(([operation]) => isReadOnly(operation, FROM_FILE))).toStrictEqual(
+    await expect(readOnlyAnswers(operations, FROM_FILE)).resolves.toStrictEqual(
       rows.map(([, isKept]) => isKept)
     )
 
     // Without a main annotation block raw mode can save no part of the header either
     const blockless = { ...FROM_FILE, rawSource: 'const a = 1\n' }
 
-    expect(rows.filter(([operation]) => !isReadOnly(operation, blockless))).toStrictEqual([])
-    expect(rows.filter(([operation]) => isReadOnly(operation, {}))).toStrictEqual([])
+    await expect(readOnlyAnswers(operations, blockless)).resolves.toStrictEqual(
+      rows.map(() => true)
+    )
+    await expect(readOnlyAnswers(operations, {})).resolves.toStrictEqual(rows.map(() => false))
   })
 
   it.each<McpEditOperation>([
     { op: 'updateMeta', changes: { localizations: { ja: { help: 'x' } } } },
     { op: 'updateMeta', changes: { clear: ['localizations'] } }
-  ])('refuses its translated texts in raw mode: %j', (operation) => {
-    expect(isReadOnly(operation, FROM_FILE)).toBe(true)
-    expect(isReadOnly(operation, {})).toBe(false)
+  ])('refuses its translated texts in raw mode: %j', async (operation) => {
+    expect.assertions(2)
+
+    await expect(isReadOnly(operation, FROM_FILE)).resolves.toBe(true)
+    await expect(isReadOnly(operation, {})).resolves.toBe(false)
   })
 })
