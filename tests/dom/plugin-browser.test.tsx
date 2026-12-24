@@ -401,6 +401,96 @@ describe('plugin browser: a plugins folder that cannot be read', () => {
 const rowNames = (): string[] =>
   screen.getAllByTestId('plugin-browser-row').map((button) => button.textContent)
 
+/**
+Presses Refresh, then opens another project before the list is back; gives the button and what
+answers each project's list
+*/
+async function refreshThenOpenNext(user: ReturnType<typeof userEvent.setup>): Promise<{
+  refreshButton: HTMLElement
+  answerPrevious: () => Promise<void>
+  answerNext: () => Promise<void>
+}> {
+  renderBrowser()
+  await screen.findByTitle(FILE)
+  const previous = Promise.withResolvers<string[]>()
+  const next = Promise.withResolvers<string[]>()
+  vi.mocked(globalThis.api.plugin.list)
+    .mockReturnValueOnce(previous.promise)
+    .mockReturnValueOnce(next.promise)
+  const refreshButton = screen.getByRole('button', { name: 'Refresh plugin list' })
+  await user.click(refreshButton)
+  act(() => {
+    useProjectStore.getState().setProject({ ...openedProject(), path: `${fixture.project}-next` })
+  })
+  const answer = async (list: typeof previous, file: string): Promise<void> => {
+    await act(async () => {
+      list.resolve([file])
+      await list.promise
+    })
+  }
+  return {
+    refreshButton,
+    answerPrevious: async () => answer(previous, 'Previous.js'),
+    answerNext: async () => answer(next, 'Next.js')
+  }
+}
+
+describe('plugin browser: a refresh that outlives its project', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it("the list of the project open now stays when the previous project's answers after it", async () => {
+    expect.hasAssertions()
+
+    const { refreshButton, answerPrevious, answerNext } = await refreshThenOpenNext(
+      userEvent.setup()
+    )
+    await answerNext()
+
+    // Nobody waits for the previous project's list any more
+    expect(refreshButton).toBeEnabled()
+
+    await answerPrevious()
+
+    expect(rowNames()).toStrictEqual(['Next'])
+    expect(refreshButton).toBeEnabled()
+  })
+
+  it("the list of the project open now shows when the previous project's answers before it", async () => {
+    expect.hasAssertions()
+
+    const { refreshButton, answerPrevious, answerNext } = await refreshThenOpenNext(
+      userEvent.setup()
+    )
+    await answerPrevious()
+
+    expect(screen.queryByTestId('plugin-browser-row')).not.toBeInTheDocument()
+
+    await answerNext()
+
+    expect(rowNames()).toStrictEqual(['Next'])
+    expect(refreshButton).toBeEnabled()
+  })
+
+  it("a refresh of the project open now still shows as running when the previous project's ends", async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    const { refreshButton, answerPrevious, answerNext } = await refreshThenOpenNext(user)
+    await answerNext()
+    // A refresh that never answers
+    vi.mocked(globalThis.api.plugin.list).mockReturnValueOnce(
+      new Promise<string[]>(vi.fn<() => void>())
+    )
+    await user.click(refreshButton)
+    await answerPrevious()
+
+    expect(rowNames()).toStrictEqual(['Next'])
+    expect(refreshButton).toBeDisabled()
+  })
+})
+
 // A plugin named Alpha made in the app, which has no file yet
 function createdAlpha(): PluginDefinition {
   const plugin = createEmptyPlugin()

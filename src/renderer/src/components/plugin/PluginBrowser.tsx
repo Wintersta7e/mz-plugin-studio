@@ -77,7 +77,8 @@ function usePluginFiles(projectPath: string | undefined): {
   refresh: () => Promise<void>
 } {
   const [listing, setListing] = useState<Listing | null>(null)
-  const [isRefreshing, setIsRefreshing] = useState(false)
+  // The project whose refresh runs: another project's list does not wait for it
+  const [refreshingPath, setRefreshingPath] = useState<string | null>(null)
   const scanDependencies = useProjectStore((s) => s.scanDependencies)
 
   useEffect(() => {
@@ -95,13 +96,15 @@ function usePluginFiles(projectPath: string | undefined): {
 
   const refresh = async (): Promise<void> => {
     if (projectPath === undefined) return
-    setIsRefreshing(true)
+    setRefreshingPath(projectPath)
     try {
       const next = await listPluginFiles(projectPath)
+      // By now another project may be open, or none
+      if (useProjectStore.getState().project?.path !== projectPath) return
       setListing(next)
       if ('files' in next) await scanDependencies()
     } finally {
-      setIsRefreshing(false)
+      setRefreshingPath((path) => (path === projectPath ? null : path))
     }
   }
 
@@ -109,7 +112,7 @@ function usePluginFiles(projectPath: string | undefined): {
   return {
     files: current !== null && 'files' in current ? current.files : NO_FILES,
     failure: current !== null && 'failure' in current ? current.failure : null,
-    isLoading: isRefreshing || (projectPath !== undefined && current === null),
+    isLoading: projectPath !== undefined && (current === null || refreshingPath === projectPath),
     refresh
   }
 }

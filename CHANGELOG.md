@@ -76,6 +76,7 @@
 - The Analysis view says **No dependency issues among the plugins read** while a plugin file could not be read. Before, it said **No dependency issues**, though nobody had checked that file.
 - A plugin that needs another plugin, or should load before or after it, is no longer told that the other one was not found in the project when its file is there but could not be read. The Analysis view, its report and the status bar now say that the file could not be read, as a warning.
 - Opening another project while the plugins of the one before are still being scanned no longer shows the findings of the first project under the name of the second. The project you open is scanned on its own, and until that scan ends no earlier findings are shown or exported.
+- The Plugin Browser shows the plugins of the project that is open when you press **Refresh** and open another project before the list is back. Before, the list of the first project could arrive last, and the panel then stayed on loading and showed no plugins until you closed it and opened it again.
 
 ### Security
 
