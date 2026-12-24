@@ -24,6 +24,7 @@ import { StructBuilder } from './components/plugin/StructBuilder'
 import { AnalysisView } from './components/analysis/AnalysisView'
 import { ProjectBrowser } from './components/project/ProjectBrowser'
 import { PluginBrowser } from './components/plugin/PluginBrowser'
+import { QuickCreate } from './components/plugin/QuickCreate'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs'
 import {
   useProjectStore,
@@ -61,7 +62,7 @@ import {
   PREVIEW_WIDTH_MIN
 } from './stores/ui-store'
 import { offerReloadFromProject } from './lib/raw-mode'
-import { FolderOpen, FilePlus } from 'lucide-react'
+import { FolderOpen, FilePlus, Sparkles } from 'lucide-react'
 import { motion, AnimatePresence, MotionConfig, stagger, useIsPresent } from 'framer-motion'
 import { cn, refusalReason, userMessage } from './lib/utilities'
 import { stepZoom } from './lib/zoom'
@@ -479,15 +480,18 @@ interface ShortcutHandlers {
   setPluginBrowserOpen: Dispatch<SetStateAction<boolean>>
   openSettings: (tab: SettingsTab) => void
   setShortcutsOpen: Dispatch<SetStateAction<boolean>>
+  setQuickCreateOpen: Dispatch<SetStateAction<boolean>>
 }
 
 type CommandActions = Readonly<Record<CommandId, () => void>>
 
-type FileCommand = 'save' | 'save-all' | 'new-plugin' | 'open-project' | 'close-plugin'
+type FileCommand =
+  'save' | 'save-all' | 'new-plugin' | 'new-from-template' | 'open-project' | 'close-plugin'
 
 function fileActions({
   isSavingRef,
-  openProject
+  openProject,
+  setQuickCreateOpen
 }: ShortcutHandlers): Pick<CommandActions, FileCommand> {
   return {
     save: () => {
@@ -501,6 +505,9 @@ function fileActions({
     'new-plugin': () => {
       const newPlugin = createEmptyPlugin(useSettingsStore.getState().defaultAuthor)
       usePluginStore.getState().openPlugin(newPlugin)
+    },
+    'new-from-template': () => {
+      setQuickCreateOpen(true)
     },
     'open-project': () => {
       void openProject()
@@ -583,8 +590,14 @@ function focusMenuRow(): void {
 
 // The commands and their keys: listens for the keys, and gives what runs a command by its id
 function useCommands(handlers: ShortcutHandlers): (id: CommandId) => void {
-  const { isSavingRef, openProject, setPluginBrowserOpen, openSettings, setShortcutsOpen } =
-    handlers
+  const {
+    isSavingRef,
+    openProject,
+    setPluginBrowserOpen,
+    openSettings,
+    setShortcutsOpen,
+    setQuickCreateOpen
+  } = handlers
   const runCommand = useCallback(
     (id: CommandId) => {
       const actions = shortcutActions({
@@ -592,11 +605,19 @@ function useCommands(handlers: ShortcutHandlers): (id: CommandId) => void {
         openProject,
         setPluginBrowserOpen,
         openSettings,
-        setShortcutsOpen
+        setShortcutsOpen,
+        setQuickCreateOpen
       })
       actions[id]()
     },
-    [isSavingRef, openProject, setPluginBrowserOpen, openSettings, setShortcutsOpen]
+    [
+      isSavingRef,
+      openProject,
+      setPluginBrowserOpen,
+      openSettings,
+      setShortcutsOpen,
+      setQuickCreateOpen
+    ]
   )
 
   useEffect(() => {
@@ -632,6 +653,7 @@ function App(): ReactElement {
   const [projectBrowserOpen, setProjectBrowserOpen] = useState(false)
   const [pluginBrowserOpen, setPluginBrowserOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [quickCreateOpen, setQuickCreateOpen] = useState(false)
   const resize = usePreviewResize()
 
   useEffect(() => startHistoryRecording(usePluginStore), [])
@@ -642,12 +664,9 @@ function App(): ReactElement {
     openProject,
     setPluginBrowserOpen,
     openSettings: settings.openSettings,
-    setShortcutsOpen
+    setShortcutsOpen,
+    setQuickCreateOpen
   })
-  const openProjectFromUi = () => {
-    void openProject()
-  }
-
   return (
     <MotionConfig reducedMotion="user">
       <div className="animated-bg flex h-screen flex-col">
@@ -655,7 +674,9 @@ function App(): ReactElement {
 
         <div className="flex flex-1 overflow-hidden">
           <Sidebar
-            onOpenProject={openProjectFromUi}
+            onOpenProject={() => {
+              void openProject()
+            }}
             onToggleProjectBrowser={() => {
               setProjectBrowserOpen(!projectBrowserOpen)
             }}
@@ -682,7 +703,7 @@ function App(): ReactElement {
 
           <MainArea>
             <MainContent
-              onOpenProject={openProjectFromUi}
+              onCommand={runCommand}
               onOpenRecentProject={(path) => {
                 void openRecentProject(path)
               }}
@@ -703,6 +724,7 @@ function App(): ReactElement {
         <StatusBar />
         <SettingsDialog {...settings.dialog} />
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        <QuickCreate open={quickCreateOpen} onOpenChange={setQuickCreateOpen} />
         <ToastContainer />
       </div>
     </MotionConfig>
@@ -722,17 +744,13 @@ function MainArea({ children }: { readonly children: ReactNode }): ReactElement 
 }
 
 interface MainContentProps {
-  readonly onOpenProject: () => void
+  readonly onCommand: (id: CommandId) => void
   readonly onOpenRecentProject: (path: string) => void
   readonly resize: PreviewResize
 }
 
 // The welcome screen with nothing open, a hint with a project but no plugin, else the editor
-function MainContent({
-  onOpenProject,
-  onOpenRecentProject,
-  resize
-}: MainContentProps): ReactElement {
+function MainContent({ onCommand, onOpenRecentProject, resize }: MainContentProps): ReactElement {
   const project = useProjectStore((s) => s.project)
   const recentProjects = useProjectStore((s) => s.recentProjects)
   // Whether any tab is open, not the tabs: every edit replaces the list of tabs
@@ -741,12 +759,7 @@ function MainContent({
   if (!project && hasNoTabs) {
     return (
       <WelcomeScreen
-        onOpenProject={onOpenProject}
-        onNewPlugin={() => {
-          usePluginStore
-            .getState()
-            .openPlugin(createEmptyPlugin(useSettingsStore.getState().defaultAuthor))
-        }}
+        onCommand={onCommand}
         recentProjects={recentProjects}
         onOpenRecentProject={onOpenRecentProject}
       />
@@ -1054,8 +1067,7 @@ function PreviewPanel({ resize }: { readonly resize: PreviewResize }): ReactElem
 }
 
 interface WelcomeScreenProps {
-  readonly onOpenProject: () => void
-  readonly onNewPlugin: () => void
+  readonly onCommand: (id: CommandId) => void
   readonly recentProjects: string[]
   readonly onOpenRecentProject: (path: string) => void
 }
@@ -1067,8 +1079,7 @@ const staggerChild = {
 const staggerSpring = { type: 'spring' as const, stiffness: 300, damping: 25 }
 
 function WelcomeScreen({
-  onOpenProject,
-  onNewPlugin,
+  onCommand,
   recentProjects,
   onOpenRecentProject
 }: WelcomeScreenProps): ReactElement {
@@ -1112,7 +1123,7 @@ function WelcomeScreen({
           Create RPG Maker MZ plugins without writing code
         </motion.p>
 
-        <WelcomeActions onOpenProject={onOpenProject} onNewPlugin={onNewPlugin} />
+        <WelcomeActions onCommand={onCommand} />
 
         {recentProjects.length > 0 && (
           <RecentProjects
@@ -1125,35 +1136,45 @@ function WelcomeScreen({
   )
 }
 
+const WELCOME_CARDS = [
+  {
+    id: 'open-project',
+    icon: FolderOpen,
+    title: 'Open Project',
+    text: 'Load an existing MZ project'
+  },
+  { id: 'new-plugin', icon: FilePlus, title: 'New Plugin', text: 'Start with a blank plugin' },
+  {
+    id: 'new-from-template',
+    icon: Sparkles,
+    title: 'New from template',
+    text: 'Start a plugin from a ready-made feature'
+  }
+] as const
+
 // Action cards
-function WelcomeActions({
-  onOpenProject,
-  onNewPlugin
-}: Pick<WelcomeScreenProps, 'onOpenProject' | 'onNewPlugin'>): ReactElement {
+function WelcomeActions({ onCommand }: Pick<WelcomeScreenProps, 'onCommand'>): ReactElement {
   return (
     <motion.div
       variants={staggerChild}
       transition={staggerSpring}
-      className="grid w-full grid-cols-2 gap-3"
+      className="grid w-full grid-cols-3 gap-3"
     >
-      <button
-        type="button"
-        onClick={onOpenProject}
-        className="flex flex-col items-center gap-2 rounded-lg border border-border bg-card p-4 text-sm transition-colors hover:bg-accent"
-      >
-        <FolderOpen className="h-6 w-6 text-primary" />
-        <span className="font-medium">Open Project</span>
-        <span className="text-xs text-muted-foreground">Load an existing MZ project</span>
-      </button>
-      <button
-        type="button"
-        onClick={onNewPlugin}
-        className="flex flex-col items-center gap-2 rounded-lg border border-border bg-card p-4 text-sm transition-colors hover:bg-accent"
-      >
-        <FilePlus className="h-6 w-6 text-primary" />
-        <span className="font-medium">New Plugin</span>
-        <span className="text-xs text-muted-foreground">Start with a blank plugin</span>
-      </button>
+      {WELCOME_CARDS.map(({ id, icon: Icon, title, text }) => (
+        <button
+          key={id}
+          type="button"
+          data-testid={`welcome-${id}`}
+          onClick={() => {
+            onCommand(id)
+          }}
+          className="flex flex-col items-center gap-2 rounded-lg border border-border bg-card p-4 text-sm transition-colors hover:bg-accent"
+        >
+          <Icon className="h-6 w-6 text-primary" />
+          <span className="font-medium">{title}</span>
+          <span className="text-xs text-muted-foreground">{text}</span>
+        </button>
+      ))}
     </motion.div>
   )
 }

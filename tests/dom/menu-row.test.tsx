@@ -113,8 +113,8 @@ describe('the menus', () => {
     expect(listed.map(({ category, text, keys }) => ({ category, text, keys }))).toStrictEqual(
       IN_MENUS.map(({ category, description, key }) => ({
         category,
-        text: `${description}${keyLabel(key)}`,
-        keys: ariaKeyShortcuts(key)
+        text: `${description}${key === null ? '' : keyLabel(key)}`,
+        keys: key === null ? '' : ariaKeyShortcuts(key)
       }))
     )
 
@@ -135,6 +135,7 @@ describe('the menus', () => {
 
     expect(offered.map(({ id }) => id)).toStrictEqual([
       'new-plugin',
+      'new-from-template',
       'open-project',
       'open-settings',
       'zoom-in',

@@ -6,6 +6,7 @@ type CommandCategory = (typeof COMMAND_CATEGORIES)[number]
 export type CommandId =
   | 'save'
   | 'new-plugin'
+  | 'new-from-template'
   | 'open-project'
   | 'save-all'
   | 'close-plugin'
@@ -85,6 +86,13 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'New plugin',
     category: 'File',
     overridesEditor: true
+  },
+  {
+    id: 'new-from-template',
+    key: null,
+    description: 'New from template',
+    category: 'File',
+    overridesEditor: false
   },
   {
     id: 'open-project',
@@ -253,12 +261,11 @@ export function keyedCommands(): KeyedCommand[] {
 }
 
 /**
-The commands in the menu of `category`: every one but the one that opens the menus
+The commands in the menu of `category`, with a key or without: every one but the one that opens the
+menus
 */
-export function menuCommands(category: CommandCategory): KeyedCommand[] {
-  return keyedCommands().filter(
-    (command) => command.category === category && command.id !== 'open-menu'
-  )
+export function menuCommands(category: CommandCategory): ShortcutDefinition[] {
+  return SHORTCUTS.filter((command) => command.category === category && command.id !== 'open-menu')
 }
 
 /**

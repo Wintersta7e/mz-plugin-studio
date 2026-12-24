@@ -40,6 +40,7 @@ import { Button } from '../ui/button'
 import { HintWrapper } from '../ui/hint-wrapper'
 import { Input } from '../ui/input'
 import { TooltipProvider } from '../ui/tooltip'
+import { useFocusReturn } from '../ui/use-focus-return'
 import { cn } from '../../lib/utilities'
 import { RAW_MODE_READ_ONLY_NOTICE } from '../../lib/raw-mode'
 import {
@@ -62,6 +63,8 @@ type TemplateInserterProps = Readonly<{
   onInsert: (code: string, template: CodeTemplate, values: FieldValues) => void
   // Raw mode: the code cannot be inserted
   readOnly?: boolean
+  // The name of the plugin the code is for; without one, the open plugin's
+  pluginName?: string
 }>
 
 type ViewMode = 'category' | 'favorites' | 'recent' | 'all'
@@ -119,25 +122,30 @@ function buildPreview(template: CodeTemplate | undefined, values: FieldValues): 
 type Selection = Readonly<{ id: string | null; values: FieldValues }>
 
 /**
-The values a picked template starts from: its defaults, and the plugin's own name in a field that
-asks for the plugin's name
+The values a picked template starts from: its defaults, and the plugin's own name, `pluginName` or
+else the open plugin's, in a field that asks for the plugin's name
 */
-function startValues(id: string): FieldValues {
+function startValues(id: string, pluginName: string | undefined): FieldValues {
   const isNamingPlugin = getTemplate(id)?.fields.some((field) => field.id === 'pluginName') === true
-  const ownName = isNamingPlugin ? { pluginName: usePluginStore.getState().plugin.meta.name } : {}
+  const ownName = isNamingPlugin
+    ? { pluginName: pluginName ?? usePluginStore.getState().plugin.meta.name }
+    : {}
   return { ...getTemplateDefaults(id), ...ownName }
 }
 
 /**
 The picked template and its field values: a new class clears the method picked for the old one
 */
-function useTemplateSelection() {
+function useTemplateSelection(pluginName: string | undefined) {
   const [selection, setSelection] = useState<Selection>({ id: null, values: {} })
-  const selectTemplate = useCallback((id: string | null) => {
-    setSelection((current) =>
-      current.id === id ? current : { id, values: id === null ? {} : startValues(id) }
-    )
-  }, [])
+  const selectTemplate = useCallback(
+    (id: string | null) => {
+      setSelection((current) =>
+        current.id === id ? current : { id, values: id === null ? {} : startValues(id, pluginName) }
+      )
+    },
+    [pluginName]
+  )
   const changeField = useCallback((fieldId: string, value: unknown) => {
     setSelection((current) => {
       const values = { ...current.values, [fieldId]: value }
@@ -752,9 +760,7 @@ that opened it on close; Escape or a press on the backdrop closes it. Held open,
 ever asks to close, so onOpenChange is onClose
 */
 function DialogShell({ templateCount, focusRef, onClose, onInsert, children }: DialogShellProps) {
-  // What held focus when the dialog opened, to hand focus back to on close: the dialog has no
-  // trigger of its own for Radix to return it to
-  const openerRef = useRef<HTMLElement | null>(null)
+  const { noteOwner, giveBack } = useFocusReturn()
   useInsertShortcut(onInsert)
   return (
     <DialogPrimitive.Root open onOpenChange={onClose}>
@@ -763,13 +769,12 @@ function DialogShell({ templateCount, focusRef, onClose, onInsert, children }: D
           aria-modal="true"
           onOpenAutoFocus={(event) => {
             event.preventDefault()
-            const opener = document.activeElement
-            openerRef.current = opener instanceof HTMLElement ? opener : null
+            noteOwner()
             focusRef.current?.focus()
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            openerRef.current?.focus()
+            giveBack()
           }}
           className="flex h-[85vh] w-full max-w-5xl flex-col rounded-xl border border-border bg-background shadow-2xl animate-in fade-in-0 zoom-in-95 duration-200"
         >
@@ -888,9 +893,10 @@ export function TemplateInserter({
   open,
   onClose,
   onInsert,
-  readOnly = false
+  readOnly = false,
+  pluginName
 }: TemplateInserterProps) {
-  const { selection, selectTemplate, changeField } = useTemplateSelection()
+  const { selection, selectTemplate, changeField } = useTemplateSelection(pluginName)
   const browser = useTemplateBrowser(selectTemplate)
   const templateCount = useMemo(() => getAllTemplates().length, [])
   const searchRef = useRef<HTMLInputElement>(null)

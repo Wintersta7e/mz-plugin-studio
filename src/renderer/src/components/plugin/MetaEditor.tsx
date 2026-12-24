@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { use, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Sparkles, Plus, Trash2 } from 'lucide-react'
 import { Input } from '../ui/input'
 import { GroupLabel, Label } from '../ui/label'
@@ -6,7 +6,7 @@ import { Button } from '../ui/button'
 import { Textarea } from '../ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
-import { usePluginStore, useProjectStore } from '../../stores'
+import { usePluginStore, useProjectStore, useUIStore } from '../../stores'
 import { generateHelpText } from '../../lib/export-formats'
 import type { LocalizedContent, NoteParam } from '../../types/plugin'
 import {
@@ -16,6 +16,7 @@ import {
   useIsHeaderReadOnly
 } from '../../lib/raw-mode'
 import { nonBlankLines, normalizeLines, useTypedText } from '../../lib/typed-text'
+import { ViewPresenceContext } from '../../lib/view-presence'
 
 // A file with no main annotation block cannot take header changes in raw mode
 type HeaderFieldset = Readonly<{ disabled: boolean; title: string | undefined }>
@@ -109,7 +110,22 @@ function MetaInput({ field, label, placeholder }: MetaInputProps) {
   )
 }
 
+// Puts the focus on the name field when it was asked for, in the view that stays on screen
+function useNameFocus() {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const isRequestedHere =
+    usePluginStore((s) => s.plugin.id) === useUIStore((s) => s.nameFocusPluginId)
+  const isStaying = use(ViewPresenceContext)
+  useEffect(() => {
+    if (!isRequestedHere || !isStaying) return
+    useUIStore.getState().clearNameFocus()
+    inputRef.current?.focus()
+  }, [isRequestedHere, isStaying])
+  return inputRef
+}
+
 function NameInput() {
+  const inputRef = useNameFocus()
   const name = usePluginStore((s) => s.plugin.meta.name)
   const updateMeta = usePluginStore((s) => s.updateMeta)
   // A plugin loaded from a file is saved back to that file, so its name stays the file's
@@ -125,6 +141,7 @@ function NameInput() {
     <div className="space-y-2">
       <Label htmlFor="name">Plugin Name</Label>
       <Input
+        ref={inputRef}
         id="name"
         data-testid="meta-name"
         value={name}

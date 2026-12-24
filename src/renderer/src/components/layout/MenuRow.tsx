@@ -21,7 +21,7 @@ interface MenuRowProps {
 }
 
 /**
-The app's menus: one per category of the command list, each item running what its key runs
+The app's menus: one per category of the command list, each item running what its key, if it has one, runs
 */
 export function MenuRow({ onCommand, context }: MenuRowProps) {
   return (
@@ -33,14 +33,14 @@ export function MenuRow({ onCommand, context }: MenuRowProps) {
             {menuCommands(category).map(({ id, key, description, isEnabled }) => (
               <MenubarItem
                 key={id}
-                aria-keyshortcuts={ariaKeyShortcuts(key)}
+                aria-keyshortcuts={key === null ? undefined : ariaKeyShortcuts(key)}
                 disabled={isEnabled?.(context) === false}
                 onSelect={() => {
                   onCommand(id)
                 }}
               >
                 {description}
-                <MenubarShortcut>{keyLabel(key)}</MenubarShortcut>
+                {key !== null && <MenubarShortcut>{keyLabel(key)}</MenubarShortcut>}
               </MenubarItem>
             ))}
           </MenubarContent>

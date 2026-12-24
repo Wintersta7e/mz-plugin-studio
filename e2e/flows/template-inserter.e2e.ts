@@ -11,6 +11,12 @@ const LAYOUT = { width: 1400, height: 900 }
 // One opener per place the app mounts the dialog, from the start view; a new mount needs its own
 const INSERTER_MOUNTS: readonly { name: string; open: (page: Page) => Promise<void> }[] = [
   {
+    name: 'quick create',
+    open: async (page) => {
+      await page.getByTestId('welcome-new-from-template').click()
+    }
+  },
+  {
     name: 'Code tab',
     open: async (page) => {
       await newPlugin(page)

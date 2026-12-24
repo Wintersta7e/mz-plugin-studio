@@ -33,6 +33,8 @@ interface UIState {
   diffRequestPluginId: string | null
   // What that diff compares with; null for the plugin's saved file (not persisted)
   diffRequestLeft: DiffLeft | null
+  // A plugin whose name field takes the focus next (not persisted)
+  nameFocusPluginId: string | null
   previewCollapsed: boolean
   lastTemplateCategory: string
 
@@ -51,6 +53,8 @@ interface UIState {
   confirmStructuralSave: (pluginId: string) => void
   requestDiff: (pluginId: string, left?: DiffLeft) => void
   clearDiffRequest: () => void
+  requestNameFocus: (pluginId: string) => void
+  clearNameFocus: () => void
 }
 
 type PersistedField =
@@ -134,6 +138,7 @@ export const useUIStore = create<UIState>()(
       structuralSaveConfirmedByPluginId: {},
       diffRequestPluginId: null,
       diffRequestLeft: null,
+      nameFocusPluginId: null,
       previewCollapsed: false,
       lastTemplateCategory: 'method-alias',
 
@@ -195,7 +200,9 @@ export const useUIStore = create<UIState>()(
           diffRequestLeft: left ?? null,
           previewCollapsed: false
         }),
-      clearDiffRequest: () => set({ diffRequestPluginId: null, diffRequestLeft: null })
+      clearDiffRequest: () => set({ diffRequestPluginId: null, diffRequestLeft: null }),
+      requestNameFocus: (nameFocusPluginId) => set({ nameFocusPluginId }),
+      clearNameFocus: () => set({ nameFocusPluginId: null })
     }),
     UI_PERSIST
   )

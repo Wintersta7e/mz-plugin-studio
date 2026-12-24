@@ -81,6 +81,8 @@ Tabs for different aspects of your plugin:
 
 Click the **+** button in the sidebar or use **Ctrl+N**.
 
+To start from a ready-made feature instead, choose **New from template** on the welcome screen or in the **File** menu, pick a template and click **Insert Code**. The new plugin already holds the code, and its name is ready to type.
+
 ### Step 2: Set Metadata
 
 In the **Meta** tab, fill in:
