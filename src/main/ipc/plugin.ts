@@ -81,6 +81,29 @@ function diskTextOf(disk: Buffer): { diskText?: string } {
   return text === null ? {} : { diskText: text }
 }
 
+// The last write asked for of each file still being written, by `grantKey`
+const lastWrites = new Map<string, Promise<SaveResult>>()
+
+/**
+Runs `write`, a check and write of `target`, once every earlier one of that file has ended, so a
+later save is checked against what an earlier one wrote. Other files do not wait.
+*/
+async function inTurn(target: string, write: () => Promise<SaveResult>): Promise<SaveResult> {
+  const key = grantKey(target)
+  const earlier = lastWrites.get(key)
+  const turn = (async () => {
+    // Its own caller gets an earlier write's error
+    await Promise.allSettled([earlier])
+    return write()
+  })()
+  lastWrites.set(key, turn)
+  try {
+    return await turn
+  } finally {
+    if (lastWrites.get(key) === turn) lastWrites.delete(key)
+  }
+}
+
 /**
 Writes `content` to `target` unless `guard` finds a reason to ask first; then nothing is
 written and the result names the conflict and the sha256 of the bytes on disk, with their text
@@ -139,7 +162,7 @@ export async function savePluginToPath(
   assertSafeFilePath(filePath)
   assertWriteGranted(filePath)
   log.debug(`[plugin:save-to-path] ${filePath}`)
-  const result = await writeGuarded(filePath, content, guard, 'path')
+  const result = await inTurn(filePath, async () => writeGuarded(filePath, content, guard, 'path'))
   if (result.success) log.info(`[plugin:save-to-path] Saved to ${filePath}`)
   return result
 }
@@ -216,7 +239,9 @@ export async function savePluginFile(
   assertSafeFilename(filename)
   log.debug(`[plugin:save] ${filename} to ${projectPath}`)
   const pluginPath = path.join(projectPath, 'js', 'plugins', filename)
-  const result = await writeGuarded(pluginPath, content, guard, 'project')
+  const result = await inTurn(pluginPath, async () =>
+    writeGuarded(pluginPath, content, guard, 'project')
+  )
   if (result.success) log.info(`[plugin:save] Saved ${filename} to ${pluginPath}`)
   return result
 }

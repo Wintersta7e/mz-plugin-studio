@@ -287,6 +287,63 @@ describe('the save guard: base and target', () => {
   })
 })
 
+describe('the save guard: saves started together', () => {
+  afterEach(resetDisk)
+
+  afterAll(countCases())
+
+  it('writes one new file for one of two saves and refuses the other', async () => {
+    expect.assertions(5)
+
+    const root = await freshProject()
+    const target = await projectFile(root)
+    const [first, second] = await Promise.all([
+      savePluginFile(root, 'Foo.js', 'A', guard(null)),
+      savePluginFile(root, 'Foo.js', 'B', guard(null))
+    ])
+    await expectWritten(first, target, 'A')
+    await expectConflict(second, 'exists-unrelated', target, 'A')
+    await expect(pluginsFolder(root)).resolves.toStrictEqual(['Foo.js'])
+  })
+
+  it('writes after a save of the same file that failed', async () => {
+    expect.assertions(3)
+
+    const root = await freshProject()
+    const target = await projectFile(root, COMPILES)
+    vi.mocked(rename).mockRejectedValueOnce(new Error('the drive was unplugged'))
+    const failing = savePluginFile(root, 'Foo.js', 'A', unchanged(target))
+    const next = savePluginFile(root, 'Foo.js', 'B', unchanged(target))
+
+    await expect(failing).rejects.toThrow('the drive was unplugged')
+
+    await expectWritten(await next, target, 'B')
+  })
+
+  it('does not make a save of another file wait', async () => {
+    expect.assertions(4)
+
+    const root = await freshProject()
+    const target = await projectFile(root)
+    const other = path.join(root, 'js', 'plugins', 'Bar.js')
+    const held = Promise.withResolvers<undefined>()
+    vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+      await held.promise
+      await rename(from, to)
+    })
+    const waiting = savePluginFile(root, 'Foo.js', 'A', guard(null))
+    await vi.waitFor(() => {
+      if (vi.mocked(rename).mock.calls.length === 0) throw new Error('no rename yet')
+    })
+    try {
+      await expectWritten(await savePluginFile(root, 'Bar.js', 'B', guard(null)), other, 'B')
+    } finally {
+      held.resolve(undefined)
+    }
+    await expectWritten(await waiting, target, 'A')
+  })
+})
+
 const diskTextOf = (result: SaveResult): string | undefined =>
   'diskText' in result ? result.diskText : undefined
 
