@@ -16,13 +16,19 @@ import {
 } from '../../stores'
 import { userMessage } from '../utilities'
 import { createPlugin, openProjectPlugin } from './edit-tools'
-import { getStudioState } from './read-tools'
+import {
+  generateCode,
+  getPlugin,
+  getProjectData,
+  getStudioState,
+  listProjectPlugins,
+  validateOpenPlugin
+} from './read-tools'
+import { failed } from './refusals'
 
 type Executor<T extends McpToolName> = (
   args: McpToolArgs[T]
 ) => McpToolResult | Promise<McpToolResult>
-
-const failed = (message: string): McpToolResult => ({ ok: false, kind: 'failed', message })
 
 const notYet = (tool: McpToolName) => (): McpToolResult =>
   failed(
@@ -35,12 +41,12 @@ What each tool does
 */
 export const MCP_EXECUTORS: { [T in McpToolName]: Executor<T> } = {
   get_studio_state: getStudioState,
-  get_project_data: notYet('get_project_data'),
-  list_project_plugins: notYet('list_project_plugins'),
-  get_plugin: notYet('get_plugin'),
+  get_project_data: getProjectData,
+  list_project_plugins: listProjectPlugins,
+  get_plugin: getPlugin,
   list_templates: notYet('list_templates'),
-  generate_code: notYet('generate_code'),
-  validate_plugin: notYet('validate_plugin'),
+  generate_code: generateCode,
+  validate_plugin: validateOpenPlugin,
   create_plugin: createPlugin,
   open_project_plugin: openProjectPlugin,
   edit_plugin: notYet('edit_plugin'),

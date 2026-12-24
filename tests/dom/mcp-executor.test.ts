@@ -11,11 +11,13 @@ import {
   usePluginStore,
   useProjectStore,
   useSettingsStore,
+  useToastStore,
   useUIStore
 } from '../../src/renderer/src/stores'
 import type { LoadedPlugin } from '../../src/shared/ipc-types'
 import {
   MCP_TOOLS,
+  MCP_TOOL_DESCRIPTORS,
   type McpToolArgs,
   type McpToolCall,
   type McpToolName
@@ -89,6 +91,11 @@ async function started(): Promise<(sent: McpToolCall) => void> {
 
 const WORKING_TOOLS = new Set<McpToolName>([
   'get_studio_state',
+  'get_project_data',
+  'list_project_plugins',
+  'get_plugin',
+  'generate_code',
+  'validate_plugin',
   'create_plugin',
   'open_project_plugin'
 ])
@@ -102,6 +109,7 @@ describe('tools of the MCP server in the window', () => {
     const api = useApi()
     vi.mocked(api.plugin.list).mockResolvedValue([SAMPLE_ARGUMENTS.open_project_plugin.filename])
     useProjectStore.setState({ project: sampleProject() })
+    openSampleTab()
     const run: string[] = []
     for (const tool of MCP_TOOLS) {
       await runSample(tool)
@@ -255,6 +263,52 @@ const lastTab = (): PluginDefinition => {
   if (tab === undefined) throw new Error('no tab is open')
   return tab
 }
+
+/**
+The tab the sample arguments name, behind the ones at work
+*/
+const openSampleTab = (): void => {
+  const plugin = namedPlugin('Sample_Tab')
+  const meta = { ...plugin.meta, localizations: { ja: { help: 'x' } } }
+  usePluginStore
+    .getState()
+    .openPlugin({ ...plugin, id: SAMPLE_ARGUMENTS.get_plugin.tabId, meta }, { activate: false })
+}
+
+const STORES = [
+  usePluginStore,
+  useHistoryStore,
+  useUIStore,
+  useProjectStore,
+  useSettingsStore,
+  useToastStore
+]
+
+describe('tools that only read', () => {
+  beforeEach(prepare)
+
+  afterEach(finish)
+
+  it.each(
+    MCP_TOOLS.filter(
+      (tool) => WORKING_TOOLS.has(tool) && MCP_TOOL_DESCRIPTORS[tool].annotations.readOnlyHint
+    )
+  )('leave every store as it was: %s', async (tool) => {
+    expect.assertions(2)
+
+    openSampleTab()
+    useProjectStore.setState({ project: sampleProject() })
+    atWork()
+    const before = STORES.map((store) => store.getState())
+
+    await expect(runSample(tool)).resolves.toMatchObject({ ok: true })
+
+    // A store that was not written to still holds the very same state
+    expect(STORES.map((store, index) => store.getState() === before[index])).toStrictEqual(
+      STORES.map(() => true)
+    )
+  })
+})
 
 describe('create_plugin', () => {
   beforeEach(prepare)

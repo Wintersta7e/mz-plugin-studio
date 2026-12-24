@@ -3,12 +3,15 @@ import type { SaveConflict } from './ipc-types'
 /**
 Why no file can be built for a plugin
 */
-export type OutputRefusal =
-  | 'source-missing'
-  | 'header-without-main-block'
-  | 'unparsable-source'
-  | 'invalid-output'
-  | 'duplicate-struct'
+export const OUTPUT_REFUSALS = [
+  'source-missing',
+  'header-without-main-block',
+  'unparsable-source',
+  'invalid-output',
+  'duplicate-struct'
+] as const
+
+export type OutputRefusal = (typeof OUTPUT_REFUSALS)[number]
 
 /**
 Why a save is refused before it writes: no file can be built, or a regenerating save is unconfirmed

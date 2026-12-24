@@ -6,6 +6,7 @@ import { usePluginStore, useProjectStore, useSettingsStore } from '../../stores'
 import { openProjectFile } from '../open-project-file'
 import { isSameFile, tabOfFile } from '../raw-mode'
 import { userMessage } from '../utilities'
+import { failed, noProject, refused } from './refusals'
 
 /**
 A new plugin, as the user's New Plugin makes it, with the header fields given
@@ -26,35 +27,23 @@ export async function openProjectPlugin({
   filename
 }: McpToolArgs['open_project_plugin']): Promise<McpToolResult> {
   const { project } = useProjectStore.getState()
-  if (project === null) {
-    return {
-      ok: false,
-      kind: 'no-project',
-      message:
-        'No project is open in the studio. Ask the user to open one there, then call open_project_plugin again.'
-    }
-  }
+  if (project === null) return noProject('open_project_plugin')
   const pathOf = (name: string): string => `${project.path}/js/plugins/${name}`
   const open = tabOfFile(pathOf(filename))
   if (open !== null) return { ok: true, value: { tabId: open, alreadyOpen: true } }
   try {
     const names = await globalThis.api.plugin.list(project.path)
     const listed = names.find((name) => isSameFile(pathOf(name), pathOf(filename)))
-    if (listed === undefined) {
-      return {
-        ok: false,
-        kind: 'not-found',
-        message:
+    return listed === undefined
+      ? refused(
+          'not-found',
           "The open project's js/plugins folder has no file of that name. Call list_project_plugins for the names, and give one in full, with .js at the end."
-      }
-    }
-    return { ok: true, value: await openProjectFile(project.path, listed, { activate: false }) }
+        )
+      : { ok: true, value: await openProjectFile(project.path, listed, { activate: false }) }
   } catch (error) {
     log.error('[mcp] open_project_plugin could not read the project', error)
-    return {
-      ok: false,
-      kind: 'failed',
-      message: `The file was not opened: ${userMessage(error)}. No tab was added. Tell the user; once that is put right, call open_project_plugin again.`
-    }
+    return failed(
+      `The file was not opened: ${userMessage(error)}. No tab was added. Tell the user; once that is put right, call open_project_plugin again.`
+    )
   }
 }

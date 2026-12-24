@@ -13,6 +13,7 @@ import {
   type SelectOption
 } from './types/plugin'
 import type { MZProject } from './types/mz'
+import { OUTPUT_REFUSALS } from './save-refusal'
 
 /**
 The protocol versions the server speaks; the first answers a client that asks for another
@@ -39,12 +40,20 @@ export const MCP_MAX_REQUEST_BYTES = 1_048_576
 /**
 Most characters of JSON a tool's value may have: about what a client reads of one answer
 */
-const MAX_VALUE_CHARS = 64_000
+export const MCP_MAX_VALUE_CHARS = 64_000
 
 /**
 Most characters of JSON the window's answer to a call may have: one value and what is around it
 */
-export const MCP_MAX_RESULT_CHARS = MAX_VALUE_CHARS + 2048
+export const MCP_MAX_RESULT_CHARS = MCP_MAX_VALUE_CHARS + 2048
+
+/**
+Most characters the answer to a client may have. It holds a value twice, once as an object and once
+as text, where escaping it a second time at most doubles it. A limit the others add up to: nothing
+cuts an answer to it.
+@internal exported for tests
+*/
+export const MCP_MAX_RESPONSE_CHARS = 3 * MCP_MAX_VALUE_CHARS + 4096
 
 /**
 Most calls that wait while another one runs
@@ -80,7 +89,13 @@ export type TransportRefusalKind = 'not-ready' | 'timeout' | 'server-off' | 'inv
 /**
 Why the window did not do what a call asked for
 */
-export const RENDERER_REFUSAL_KINDS = ['failed', 'no-project', 'not-found'] as const
+export const RENDERER_REFUSAL_KINDS = [
+  'failed',
+  'no-project',
+  'not-found',
+  'no-such-tab',
+  ...OUTPUT_REFUSALS
+] as const
 
 type RendererRefusalKind = (typeof RENDERER_REFUSAL_KINDS)[number]
 
@@ -179,12 +194,12 @@ type McpEditOperation =
 
 type NoArguments = Record<string, never>
 
-interface LineWindow {
+export interface LineWindow {
   fromLine: number
   lineCount: number
 }
 
-interface TextWindow extends LineWindow {
+export interface TextWindow extends LineWindow {
   field: 'customCode' | 'help'
   language?: string
 }
@@ -200,7 +215,7 @@ The arguments of every tool
 export interface McpToolArgs {
   get_studio_state: NoArguments
   get_project_data: { kind: ProjectDataKind; offset?: number }
-  list_project_plugins: NoArguments
+  list_project_plugins: { offset?: number }
   get_plugin: { tabId: string; page?: ListPage; text?: TextWindow }
   list_templates: { offset?: number }
   generate_code: { tabId: string; window?: LineWindow }
@@ -209,6 +224,49 @@ export interface McpToolArgs {
   open_project_plugin: { filename: string }
   edit_plugin: { tabId: string; operations: McpEditOperation[] }
   save_plugin: { tabId: string }
+}
+
+/**
+How long a text is that is read by lines
+*/
+export interface McpTextInfo {
+  length: number
+  lineCount: number
+}
+
+/**
+Whole lines of a text, each with its line end, so that all of them in a row are the text itself.
+`nextLine` is there while more follow.
+*/
+export interface McpLineWindow extends LineWindow {
+  text: string
+  nextLine?: number
+}
+
+/**
+Entries of a list from `offset` on; `nextOffset` is there while more follow
+*/
+export interface McpPage<T> {
+  total: number
+  offset: number
+  nextOffset?: number
+  items: T[]
+}
+
+/**
+An open plugin as a client reads it: its long texts by their size only
+*/
+export interface McpPlugin {
+  id: string
+  meta: Omit<PluginMeta, 'help' | 'localizations'> & {
+    help: McpTextInfo
+    localizations?: Record<string, Omit<LocalizedContent, 'help'> & { help?: McpTextInfo }>
+  }
+  customCode: McpTextInfo
+  rawSourceLength?: number
+  parameters: McpPage<PluginParameter>
+  commands: McpPage<PluginCommand>
+  structs: McpPage<PluginStruct>
 }
 
 /**
@@ -455,6 +513,9 @@ const READS = { readOnlyHint: true, destructiveHint: false, openWorldHint: false
 const EDITS = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const
 const WRITES = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const
 
+const IN_PAGES =
+  'In pages: call again with nextOffset as offset until an answer has none. A change between two calls can repeat or miss an entry.'
+
 /**
 What `tools/list` publishes of each tool beside its name
 */
@@ -462,13 +523,13 @@ export const MCP_TOOL_DESCRIPTORS: {
   readonly [T in McpToolName]: McpToolDescriptor<McpToolArgs[T]>
 } = {
   get_studio_state: {
-    description: 'The project that is open and every open plugin, with the tabId other tools take.',
+    description:
+      'The project that is open and every open plugin, with the tabId other tools take. tabsLeftOut is how many more are open than fit into the answer.',
     inputSchema: objectOf({}, {}),
     annotations: READS
   },
   get_project_data: {
-    description:
-      'The ids and names of one list of the open project, such as its switches or its actors.',
+    description: `The ids and names of one list of the open project, such as its switches or its actors. ${IN_PAGES}`,
     inputSchema: objectOf(
       { kind: { type: 'string', enum: Object.keys(PROJECT_DATA_KINDS) }, offset },
       { kind: true }
@@ -476,13 +537,13 @@ export const MCP_TOOL_DESCRIPTORS: {
     annotations: READS
   },
   list_project_plugins: {
-    description: "The plugin files in the open project's js/plugins folder.",
-    inputSchema: objectOf({}, {}),
+    description: `The plugin files in the open project's js/plugins folder. ${IN_PAGES}`,
+    inputSchema: objectOf({ offset }, {}),
     annotations: READS
   },
   get_plugin: {
     description:
-      'An open plugin: its header, parameters, commands and structs. Long lists come in pages, and the help and the custom code by lines.',
+      'An open plugin: its header, the first of its parameters, commands and structs, and the size of its help and custom code. For the rest of a list ask for page with its nextOffset; for the lines of the help or the custom code ask for text, and go on from nextLine: all lines in a row are the whole text. An answer to page or text leaves the lists not asked for empty. An edit between two calls can repeat or miss an entry or a line.',
     inputSchema: objectOf(
       {
         tabId,
@@ -510,7 +571,7 @@ export const MCP_TOOL_DESCRIPTORS: {
   },
   generate_code: {
     description:
-      'The size and hash of the plugin file a save would write, and the lines of it that window asks for.',
+      'The plugin file a save would write: its size, its SHA-256 and the lines that window asks for; go on from nextLine, and start again if sha256 changed. needsConfirmation: save_plugin is refused until the user has saved this plugin in the studio. parseError: why RPG Maker MZ cannot run the file. engineResidual: syntax in it that the engine of RPG Maker MZ lacks.',
     inputSchema: objectOf(
       { tabId, window: objectOf<LineWindow>(lineWindow, { fromLine: true, lineCount: true }) },
       { tabId: true }
@@ -518,7 +579,8 @@ export const MCP_TOOL_DESCRIPTORS: {
     annotations: READS
   },
   validate_plugin: {
-    description: 'The errors and warnings the studio finds in an open plugin.',
+    description:
+      'The errors and warnings the studio finds in the header, parameters, commands and structs of an open plugin; errorsLeftOut and warningsLeftOut are how many more there are than fit into the answer. Whether its code can run is in the parseError of generate_code.',
     inputSchema: objectOf({ tabId }, { tabId: true }),
     annotations: READS
   },

@@ -8,7 +8,7 @@ type SampleArguments = {
 export const SAMPLE_ARGUMENTS: SampleArguments = {
   get_studio_state: {},
   get_project_data: { kind: 'switches', offset: 0 },
-  list_project_plugins: {},
+  list_project_plugins: { offset: 0 },
   get_plugin: {
     tabId: 'tab-1',
     page: { list: 'parameters', offset: 0 },

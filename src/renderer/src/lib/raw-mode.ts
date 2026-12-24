@@ -9,6 +9,7 @@ import type { PluginDefinition } from '../types/plugin'
 import { hasMainBlock } from './generator'
 import {
   generatePluginOutput,
+  isImported,
   isRawMode,
   loadedSource,
   type ParseFindings,
@@ -43,7 +44,7 @@ export function showDiff(pluginId: string, left?: DiffLeft): void {
 /**
 The open tab with this id; the active one as it is now, else as `openPlugins` holds it
 */
-function findTab(tabId: string): PluginDefinition | undefined {
+export function findTab(tabId: string): PluginDefinition | undefined {
   const { plugin: active, openPlugins } = usePluginStore.getState()
   return active.id === tabId ? active : openPlugins.find((p) => p.id === tabId)
 }
@@ -60,6 +61,31 @@ Whether the tab with this id is in raw mode; false when no such tab is open.
 export function isTabRawMode(tabId: string): boolean {
   const tab = findTab(tabId)
   return tab !== undefined && isRawMode(tab, useUIStore.getState().rawModeByPluginId[tabId])
+}
+
+/**
+The code a save of this open tab writes, in the mode the tab is in, or why there is none
+*/
+export function outputOfTab(tab: PluginDefinition): PluginOutput {
+  const isRaw = isRawMode(tab, useUIStore.getState().rawModeByPluginId[tab.id])
+  return generatePluginOutput(
+    tab,
+    isRaw,
+    usePluginStore.getState().baselineByPluginId[tab.id] ?? null
+  )
+}
+
+/**
+Whether saving this open tab would regenerate the file it was read from before the user has agreed
+to that: raw mode is off and no such save was confirmed.
+*/
+export function isRegenerationUnconfirmed(tab: PluginDefinition): boolean {
+  const { rawModeByPluginId, structuralSaveConfirmedByPluginId } = useUIStore.getState()
+  return (
+    isImported(tab) &&
+    !isRawMode(tab, rawModeByPluginId[tab.id]) &&
+    !Object.hasOwn(structuralSaveConfirmedByPluginId, tab.id)
+  )
 }
 
 /**
@@ -115,20 +141,11 @@ async function prepareOnce(
   pluginId: string,
   options: { ask: boolean }
 ): Promise<SavePreparation | 'confirmed'> {
-  const { baselineByPluginId } = usePluginStore.getState()
   const plugin = findTab(pluginId)
   if (plugin === undefined) throw new Error(`No open plugin ${pluginId}`)
-  const ui = useUIStore.getState()
-
-  if (isRawMode(plugin, ui.rawModeByPluginId[pluginId])) {
-    return preparedFrom(
-      plugin,
-      generatePluginOutput(plugin, true, baselineByPluginId[pluginId] ?? null)
-    )
-  }
 
   const file = plugin.importedFrom
-  if (file !== undefined && !Object.hasOwn(ui.structuralSaveConfirmedByPluginId, pluginId)) {
+  if (file !== undefined && isRegenerationUnconfirmed(plugin)) {
     if (!options.ask) {
       return {
         status: 'refused',
@@ -151,7 +168,7 @@ async function prepareOnce(
     return 'confirmed'
   }
 
-  return preparedFrom(plugin, generatePluginOutput(plugin, false, null))
+  return preparedFrom(plugin, outputOfTab(plugin))
 }
 
 /**
