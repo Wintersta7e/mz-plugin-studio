@@ -1,4 +1,5 @@
-// One screenshot per app state and theme, compared pixel for pixel with the Linux baselines. Every
+// One screenshot per app state and theme, compared pixel for pixel with the Linux baselines: first
+// by Playwright, which draws a picture of the difference, then without its tolerance for edges. Every
 // test starts a fresh app; parts that differ between runs are masked, and a temp path anywhere
 // outside a mask fails the test instead of the comparison.
 import path from 'node:path'
@@ -17,6 +18,7 @@ import {
   settle,
   test
 } from '../fixtures/app'
+import { expectReference, printCompared } from './pictures'
 import { snapshotName, STATES, type State, THEMES, type Theme } from './states'
 
 const SETTINGS_KEY = 'mz-plugin-studio-settings'
@@ -176,9 +178,11 @@ async function markTemporaryPaths(
   )
 }
 
+test.afterAll(printCompared)
+
 for (const theme of THEMES) {
   for (const state of STATES) {
-    test(`${state} in ${theme} theme`, async ({ twin }) => {
+    test(`${state} in ${theme} theme`, async ({ twin }, testInfo) => {
       const { app, page } = twin
       const sizes = await app.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows().map((window) => window.getContentSize())
@@ -202,9 +206,17 @@ for (const theme of THEMES) {
       )
       expect(scanned).toBeGreaterThan(0)
       expect(unmasked, 'elements showing a temp path outside every mask').toEqual([])
-      await expect(page).toHaveScreenshot(snapshotName(state, theme), {
-        mask: masksFor(state).map((selector) => page.locator(selector))
+      const name = snapshotName(state, theme)
+      const mask = masksFor(state).map((selector) => page.locator(selector))
+      await expect(page).toHaveScreenshot(name, { mask })
+      // Taken with the options `toHaveScreenshot` sets by itself
+      const picture = await page.screenshot({
+        mask,
+        animations: 'disabled',
+        caret: 'hide',
+        scale: 'css'
       })
+      await expectReference(app, picture, name, testInfo)
       const after = await markTemporaryPaths(page, paths)
       expect(after.unmasked).toEqual([])
       expect(twin.pageErrors).toEqual([])

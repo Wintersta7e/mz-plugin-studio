@@ -66,6 +66,9 @@ npm run e2e:visual:update             # retake the reference screenshots
 npm run e2e:visual:update -- --check  # only compare, write nothing
 ```
 
+Not one pixel may differ. Playwright's own comparison lets a wrong pixel on a smoothed edge pass, so a second
+one follows it that does not, and names the first pixels that differ.
+
 ### Tests in RPG Maker MZ
 
 `npm run e2e:mz` installs test plugins in a copy of a local RPG Maker MZ project, starts the game in a

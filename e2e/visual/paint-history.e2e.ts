@@ -1,6 +1,6 @@
 // A picture shows the page as it is, with nothing left of what was painted before. Compared on the
 // pixels right of the preview's line numbers, which only the colour fringe of a number reaches.
-import type { ElectronApplication, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import {
   expect,
   type LaunchedApp,
@@ -10,6 +10,7 @@ import {
   settle,
   test
 } from '../fixtures/app'
+import { differingPixels } from './pictures'
 
 const PREVIEW = '[data-testid="code-preview"]'
 const NUMBERS = `${PREVIEW} .line-numbers`
@@ -46,25 +47,6 @@ async function repaint(page: Page): Promise<void> {
     }, visibility)
     await painted(page)
   }
-}
-
-/**
-How many pixels differ between two PNGs of one size
-*/
-async function differing(app: ElectronApplication, one: Buffer, other: Buffer): Promise<number> {
-  return app.evaluate(
-    ({ nativeImage }, { left, right }) => {
-      const a = nativeImage.createFromBuffer(Buffer.from(left, 'base64')).toBitmap()
-      const b = nativeImage.createFromBuffer(Buffer.from(right, 'base64')).toBitmap()
-      if (a.length === 0 || a.length !== b.length) throw new Error('two pictures of one size')
-      let count = 0
-      for (let at = 0; at < a.length; at += 4) {
-        if (a.readUInt32LE(at) !== b.readUInt32LE(at)) count += 1
-      }
-      return count
-    },
-    { left: one.toString('base64'), right: other.toString('base64') }
-  )
 }
 
 /**
@@ -111,8 +93,8 @@ test('a picture shows nothing of what was painted before', async ({ twin }) => {
   await repaint(page)
   const fresh = await strip()
 
-  const fringe = await differing(app, numbered, fresh)
-  const stale = await differing(app, cleared, fresh)
+  const { count: fringe } = await differingPixels(app, numbered, fresh)
+  const { count: stale } = await differingPixels(app, cleared, fresh)
   process.stdout.write(`visual: fringe pixels ${String(fringe)}, left behind ${String(stale)}\n`)
   // Without a fringe outside the box nothing could be left behind
   expect(fringe).toBeGreaterThan(0)

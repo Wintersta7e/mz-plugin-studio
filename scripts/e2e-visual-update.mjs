@@ -55,8 +55,8 @@ export function isCopyBack(relativePath) {
 @returns {string} the command the image runs in the copy
 */
 export function imageCommand(isCheck) {
-  // `all`, not `changed`: the comparison forgives a pixel it takes for the edge of a glyph, so
-  // `changed` would keep a reference that differs there and let the references drift apart
+  // `all`, not `changed`: Playwright's comparison forgives a pixel it takes for the edge of a
+  // glyph, so `changed` would keep a reference that the exact comparison after it then refuses
   const visual = [
     `${VISUAL_IMAGE_ENV}=1`,
     XVFB,
