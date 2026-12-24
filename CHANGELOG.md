@@ -74,6 +74,7 @@
 - In the light code editor, brackets inside other brackets are a darker green and a bracket without a partner a darker red, so both are as easy to read as other small text.
 - The Analysis view says **No dependency issues among the plugins read** while a plugin file could not be read. Before, it said **No dependency issues**, though nobody had checked that file.
 - A plugin that needs another plugin, or should load before or after it, is no longer told that the other one was not found in the project when its file is there but could not be read. The Analysis view, its report and the status bar now say that the file could not be read, as a warning.
+- Opening another project while the plugins of the one before are still being scanned no longer shows the findings of the first project under the name of the second. The project you open is scanned on its own, and until that scan ends no earlier findings are shown or exported.
 
 ### Security
 

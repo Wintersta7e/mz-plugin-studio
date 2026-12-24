@@ -330,3 +330,191 @@ describe('projectStore: what a scan could not read', () => {
     })
   })
 })
+
+type HeaderScan = Awaited<ReturnType<ScanHeaders>>
+type Pending = ReturnType<typeof Promise.withResolvers<HeaderScan>>
+
+// Each scan started, with the project it reads, held until the test answers it
+const started: { path: string; answer: Pending }[] = []
+
+const open = (path: string): void => {
+  useProjectStore.getState().setProject(sampleProject(path))
+}
+const scan = async (): Promise<void> => useProjectStore.getState().scanDependencies()
+
+// What a scan finds in a folder: one plugin, named after it
+const found = (name: string): HeaderScan => ({
+  headers: [
+    { filename: `${name}.js`, name, base: [], orderAfter: [], orderBefore: [], overrides: [] }
+  ],
+  skipped: [{ filename: `Not${name}.js`, reason: 'not UTF-8' }]
+})
+
+// The findings the store holds, by the plugin and the file they name
+const shown = (): object => {
+  const state = useProjectStore.getState()
+  return {
+    plugins: state.dependencyReport?.pluginNames ?? null,
+    hasConflictReport: state.conflictReport !== null,
+    skipped: state.scanSkipped.map(({ filename }) => filename),
+    failure: state.scanFailure,
+    isScanning: state.isScanning
+  }
+}
+const nothing = {
+  plugins: null,
+  hasConflictReport: false,
+  skipped: [],
+  failure: null,
+  isScanning: false
+}
+const findings = (name: string): object => ({
+  plugins: [name],
+  hasConflictReport: true,
+  skipped: [`Not${name}.js`],
+  failure: null,
+  isScanning: false
+})
+
+function setUpHeldScans(): void {
+  setUp()
+  started.length = 0
+  stubScanHeaders(async (path) => {
+    const answer = Promise.withResolvers<HeaderScan>()
+    started.push({ path, answer })
+    return answer.promise
+  })
+}
+
+describe('projectStore: a scan and the project it was started for', () => {
+  beforeEach(setUpHeldScans)
+
+  afterEach(tearDown)
+
+  it('scans a project opened while another one is scanned, and shows only its own findings', async () => {
+    expect.hasAssertions()
+
+    open('/games/a')
+    const first = scan()
+    open('/games/b')
+    const second = scan()
+
+    expect(started.map(({ path }) => path)).toStrictEqual(['/games/a', '/games/b'])
+
+    started[0]?.answer.resolve(found('A'))
+    await first
+
+    expect(shown()).toStrictEqual({ ...nothing, isScanning: true })
+
+    started[1]?.answer.resolve(found('B'))
+    await second
+
+    expect(shown()).toStrictEqual(findings('B'))
+  })
+
+  it('keeps the findings of the open project when the scan of an earlier one ends last', async () => {
+    expect.hasAssertions()
+
+    open('/games/a')
+    const first = scan()
+    open('/games/b')
+    const second = scan()
+    started[1]?.answer.resolve(found('B'))
+    await second
+
+    expect(shown()).toStrictEqual(findings('B'))
+
+    started[0]?.answer.reject(new Error('EACCES'))
+    await first
+
+    expect(shown()).toStrictEqual(findings('B'))
+  })
+
+  it('keeps why the scan of the open project failed when an earlier one ends after it', async () => {
+    expect.hasAssertions()
+
+    open('/games/a')
+    const first = scan()
+    open('/games/b')
+    const second = scan()
+    started[1]?.answer.reject(new Error('EACCES'))
+    await second
+    started[0]?.answer.resolve(found('A'))
+    await first
+
+    expect(shown()).toStrictEqual({ ...nothing, failure: 'EACCES' })
+  })
+})
+
+describe('projectStore: findings and scans of a project no longer open', () => {
+  beforeEach(setUpHeldScans)
+
+  afterEach(tearDown)
+
+  it('shows none of the findings of the project open before', async () => {
+    expect.hasAssertions()
+
+    open('/games/a')
+    const first = scan()
+    started[0]?.answer.resolve(found('A'))
+    await first
+
+    expect(shown()).toStrictEqual(findings('A'))
+
+    open('/games/b')
+
+    expect(shown()).toStrictEqual(nothing)
+  })
+
+  it.each([
+    [
+      'closed',
+      () => {
+        useProjectStore.getState().clearProject()
+      }
+    ],
+    [
+      'unset',
+      () => {
+        useProjectStore.getState().setProject(null)
+      }
+    ]
+  ])('drops the findings of a project %s while it was scanned', async (_how, close) => {
+    expect.hasAssertions()
+
+    open('/games/a')
+    const first = scan()
+    close()
+
+    expect(shown()).toStrictEqual(nothing)
+
+    started[0]?.answer.resolve(found('A'))
+    await first
+
+    expect(shown()).toStrictEqual(nothing)
+  })
+
+  it('takes up the scan still running for a project that is opened again', async () => {
+    expect.hasAssertions()
+
+    open('/games/a')
+    const first = scan()
+    open('/games/b')
+    const second = scan()
+    open('/games/a')
+    await scan()
+
+    expect(started.map(({ path }) => path)).toStrictEqual(['/games/a', '/games/b'])
+    expect(shown()).toStrictEqual({ ...nothing, isScanning: true })
+
+    started[0]?.answer.resolve(found('A'))
+    await first
+
+    expect(shown()).toStrictEqual(findings('A'))
+
+    started[1]?.answer.resolve(found('B'))
+    await second
+
+    expect(shown()).toStrictEqual(findings('A'))
+  })
+})

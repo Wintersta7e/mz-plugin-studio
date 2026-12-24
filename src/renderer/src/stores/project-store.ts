@@ -44,7 +44,14 @@ interface ProjectState extends GameData {
   Why the last scan failed as a whole, or null; kept in memory only
   */
   scanFailure: string | null
+  /**
+  True while the open project is scanned; a scan of a project open before does not count
+  */
   isScanning: boolean
+  /**
+  The folders being scanned now, each at most once: the open project's and those open before it
+  */
+  scanningPaths: readonly string[]
 
   setProject: (project: MZProject | null) => void
   addRecentProject: (path: string) => void
@@ -91,6 +98,29 @@ const noGameData = (): GameData => ({
   troops: []
 })
 
+// The findings of no scan
+const noFindings = (): Pick<
+  ProjectState,
+  'dependencyReport' | 'conflictReport' | 'scanSkipped' | 'scanFailure'
+> => ({ dependencyReport: null, conflictReport: null, scanSkipped: [], scanFailure: null })
+
+// Reads and checks the plugins of the project at `path`. A failed scan reads nothing, so no
+// earlier findings may stand for it.
+async function scanFindings(path: string): Promise<ReturnType<typeof noFindings>> {
+  try {
+    const { headers, skipped } = await globalThis.api.plugin.scanHeaders(path)
+    return {
+      dependencyReport: validateDependencies(headers, skipped),
+      conflictReport: detectConflicts(headers, mzClasses),
+      scanSkipped: skipped,
+      scanFailure: null
+    }
+  } catch (error) {
+    log.error('Dependency scan failed:', error)
+    return { ...noFindings(), scanFailure: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 const PROJECT_MIGRATIONS: readonly MigrationStep[] = [(state) => state]
 
 const PROJECT_PERSIST = definePersist<ProjectState, Pick<ProjectState, 'recentProjects'>>({
@@ -110,18 +140,18 @@ export const useProjectStore = create<ProjectState>()(
       isLoading: false,
       error: null,
       ...noGameData(),
-      dependencyReport: null,
-      conflictReport: null,
-      scanSkipped: [],
-      scanFailure: null,
+      ...noFindings(),
       isScanning: false,
+      scanningPaths: [],
 
-      setProject: (project) => {
-        set({ project, error: null })
-        if (!project) {
-          set({ dependencyReport: null, conflictReport: null, scanSkipped: [], scanFailure: null })
-        }
-      },
+      setProject: (project) =>
+        set((state) => ({
+          project,
+          error: null,
+          // Findings belong to the project they were read from
+          ...((project === null || project.path !== state.project?.path) && noFindings()),
+          isScanning: project !== null && state.scanningPaths.includes(project.path)
+        })),
       addRecentProject: (path) =>
         set((state) => ({
           recentProjects: [path, ...state.recentProjects.filter((p) => p !== path)].slice(0, 10)
@@ -147,40 +177,22 @@ export const useProjectStore = create<ProjectState>()(
         set({
           project: null,
           ...noGameData(),
-          dependencyReport: null,
-          conflictReport: null,
-          scanSkipped: [],
-          scanFailure: null,
+          ...noFindings(),
           isScanning: false,
           error: null
         }),
       scanDependencies: async () => {
-        const { project, isScanning } = get()
-        if (!project || isScanning) return
+        const { project, scanningPaths } = get()
+        if (!project || scanningPaths.includes(project.path)) return
+        const { path } = project
 
-        set({ isScanning: true })
-        try {
-          const { headers, skipped } = await globalThis.api.plugin.scanHeaders(project.path)
-          const report = validateDependencies(headers, skipped)
-          const conflicts = detectConflicts(headers, mzClasses)
-          set({
-            dependencyReport: report,
-            conflictReport: conflicts,
-            scanSkipped: skipped,
-            scanFailure: null,
-            isScanning: false
-          })
-        } catch (error) {
-          log.error('Dependency scan failed:', error)
-          // A failed scan reads nothing, so no earlier report may stand for it
-          set({
-            dependencyReport: null,
-            conflictReport: null,
-            scanSkipped: [],
-            scanFailure: error instanceof Error ? error.message : String(error),
-            isScanning: false
-          })
-        }
+        set({ isScanning: true, scanningPaths: [...scanningPaths, path] })
+        const findings = await scanFindings(path)
+        set((state) => ({
+          scanningPaths: state.scanningPaths.filter((scanning) => scanning !== path),
+          // By now another project may be open, or none
+          ...(state.project?.path === path && { ...findings, isScanning: false })
+        }))
       },
       clearDependencyReport: () => set({ dependencyReport: null, conflictReport: null })
     }),
