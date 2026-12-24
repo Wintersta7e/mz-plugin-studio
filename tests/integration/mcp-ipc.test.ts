@@ -20,6 +20,7 @@ import { handleAll } from '../../src/main/ipc/registration'
 import { createMcpController } from '../../src/main/mcp-controller'
 import * as settingsFile from '../../src/main/mcp-settings'
 import type { McpStatus } from '../../src/shared/ipc-types'
+import { MCP_MAX_RESULT_CHARS, MCP_QUEUE_CAP, type McpToolCall } from '../../src/shared/mcp-tools'
 import {
   createAppPage,
   createFakeRegistrar,
@@ -36,10 +37,15 @@ const unused = (): never => {
 }
 const allDialogs = { showMessageBox, showOpenDialog: unused, showSaveDialog: unused }
 const writeClipboard = vi.fn<(text: string) => Promise<void>>()
+/**
+Takes each call main sends to the window; a test's page answers it
+*/
+const sendCall = vi.fn<(call: McpToolCall) => void>()
 
 interface Running {
   directory: string
   ipc: FakeRegistrar
+  pageReset: () => void
   status: () => Promise<McpStatus>
   stop: () => Promise<void>
 }
@@ -82,7 +88,8 @@ async function prepare(settings?: Saved | string): Promise<void> {
     appVersion: '1.2.3',
     log,
     dialog,
-    writeClipboard
+    writeClipboard,
+    sendCall
   })
   const page = createAppPage()
   const ipc = createFakeRegistrar(page.frame)
@@ -91,6 +98,9 @@ async function prepare(settings?: Saved | string): Promise<void> {
   state.running = {
     directory,
     ipc,
+    pageReset: () => {
+      controller.pageReset()
+    },
     status: async () => controller.status(),
     stop: async () => controller.stop()
   }
@@ -186,6 +196,7 @@ function clear(): void {
   vi.clearAllMocks()
   showMessageBox.mockReset().mockRejectedValue(new Error('no answer queued'))
   writeClipboard.mockReset().mockResolvedValue()
+  sendCall.mockReset()
   seen.keys.clear()
   seen.answers.length = 0
 }
@@ -580,4 +591,178 @@ describe('requests about the MCP server', () => {
 
     await expect(invoke('mcp:copy-connection')).rejects.toThrow('clipboard busy')
   })
+})
+
+interface CallAnswer {
+  isError?: boolean
+  structuredContent?: { kind?: string; message?: string }
+}
+
+/**
+Calls a tool as a client does, and answers what the server says of it
+*/
+async function callTool(url: string, name = 'get_studio_state'): Promise<CallAnswer> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${KEY}`,
+      'Content-Type': 'application/json',
+      'MCP-Protocol-Version': '2025-11-25'
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name } })
+  })
+  const answer: unknown = await response.json()
+  const result: unknown =
+    typeof answer === 'object' && answer !== null && 'result' in answer ? answer.result : undefined
+  return typeof result === 'object' && result !== null ? result : {}
+}
+
+/**
+The id of the call the window was sent last, once it was sent `count` calls
+*/
+async function sentCall(count = 1): Promise<string> {
+  await expect.poll(() => sendCall.mock.calls.length).toBe(count)
+  return sendCall.mock.lastCall?.[0].callId ?? ''
+}
+
+/**
+The server on, with a page that takes calls; answers its address
+*/
+async function attached(): Promise<string> {
+  await prepare({ enabled: true, key: KEY })
+  seen.keys.add(KEY)
+  await invoke('mcp:attach')
+  return address()
+}
+
+describe('calls of the MCP server, through the window', () => {
+  beforeEach(clear)
+
+  afterEach(finish)
+
+  it('are refused until the page takes calls, and again once it is gone', async () => {
+    expect.assertions(5)
+
+    await prepare({ enabled: true, key: KEY })
+    const url = await address()
+
+    await expect(callTool(url)).resolves.toMatchObject({ structuredContent: { kind: 'not-ready' } })
+
+    await invoke('mcp:attach')
+    const cut = callTool(url)
+    await sentCall()
+    running().pageReset()
+
+    await expect(cut).resolves.toMatchObject({ structuredContent: { kind: 'not-ready' } })
+    await expect(callTool(url)).resolves.toMatchObject({ isError: true })
+    expect(sendCall).toHaveBeenCalledTimes(1)
+  })
+
+  it('get the answer of the page', async () => {
+    expect.assertions(4)
+
+    const url = await attached()
+    const answers = [callTool(url)]
+    await invoke('mcp:tool-result', await sentCall(), { ok: true, value: { tabs: [] } })
+    answers.push(callTool(url, 'list_project_plugins'))
+    const refusal = { kind: 'failed', message: 'no luck' }
+    await invoke('mcp:tool-result', await sentCall(2), { ok: false, ...refusal })
+
+    await expect(Promise.all(answers)).resolves.toMatchObject([
+      { structuredContent: { tabs: [] } },
+      { isError: true, structuredContent: refusal }
+    ])
+    expect(sendCall.mock.calls.flat()).toMatchObject([
+      { tool: 'get_studio_state', args: {} },
+      { tool: 'list_project_plugins', args: {} }
+    ])
+  })
+
+  it('hold up neither a look at the server nor a change to it', async () => {
+    expect.assertions(4)
+
+    const url = await attached()
+    const waiting = callTool(url)
+    await sentCall()
+
+    await expect(invoke('mcp:status')).resolves.toStrictEqual(listening(url))
+    await expect(configure({ enabled: true })).resolves.toStrictEqual(listening(url))
+
+    await configure({ enabled: false })
+
+    await expect(waiting).resolves.toMatchObject({ isError: true })
+  })
+
+  it.each([
+    ['turned off', { enabled: false }],
+    ['given a new key', { newKey: true }],
+    ['given a new port', { newPort: true }]
+  ])('are answered before the server is %s', async (_name, change) => {
+    expect.assertions(4)
+
+    const url = await attached()
+    const running = callTool(url)
+    await sentCall()
+    const later = Array.from({ length: MCP_QUEUE_CAP + 1 }, async () => callTool(url))
+
+    // One is over the limit and turned away at once, so by then all the others wait
+    await expect(Promise.race(later)).resolves.toStrictEqual({})
+
+    await configure(change)
+
+    await expect(running).resolves.toMatchObject({
+      isError: true,
+      structuredContent: {
+        kind: 'server-off',
+        message: expect.stringContaining('outcome unknown') as unknown
+      }
+    })
+
+    const answers = await Promise.all(later)
+    const reasons = answers.map(({ structuredContent }) => structuredContent?.message ?? '')
+
+    expect(reasons.filter((reason) => reason.includes('not run'))).toHaveLength(MCP_QUEUE_CAP)
+  })
+})
+
+describe('what the window may tell the MCP server', () => {
+  beforeEach(clear)
+
+  afterEach(finish)
+
+  it.each([
+    ['no id', [undefined, { ok: true, value: {} }]],
+    ['an id that is a number', [1, { ok: true, value: {} }]],
+    ['no result', ['1']],
+    ['a value that is no object', ['1', { ok: true, value: 'text' }]],
+    ['neither yes nor no', ['1', { value: {} }]],
+    ['a kind only main may give', ['1', { ok: false, kind: 'server-off', message: '' }]],
+    ['a refusal without a word', ['1', { ok: false, kind: 'failed' }]],
+    [
+      'more than its size limit',
+      ['1', { ok: true, value: { text: 'x'.repeat(MCP_MAX_RESULT_CHARS) } }]
+    ]
+  ])('is no result with %s', async (_name, args) => {
+    expect.assertions(1)
+
+    await prepare()
+
+    await expect(invoke('mcp:tool-result', ...args)).rejects.toThrow(
+      'Invalid arguments: mcp:tool-result'
+    )
+  })
+
+  it.each(['mcp:attach', 'mcp:tool-result', 'mcp:status'])(
+    'does not come from another page: %s',
+    async (channel) => {
+      expect.assertions(1)
+
+      await prepare()
+      const frame = { url: 'https://evil.example/' }
+
+      await expect(
+        running().ipc.invokeFrom(frame, channel, '1', { ok: true, value: {} })
+      ).rejects.toThrow('Access denied: sender')
+    }
+  )
 })

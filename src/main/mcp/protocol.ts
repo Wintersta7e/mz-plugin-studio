@@ -8,6 +8,7 @@ import {
   type McpProtocolVersion,
   type McpToolName,
   type McpToolRequest,
+  type McpToolResult,
   type TransportRefusalKind
 } from '../../shared/mcp-tools'
 import { assertSubset, checkSchema, isRecord } from './schema-check'
@@ -26,9 +27,8 @@ interface UncheckedRequest {
 /**
 The outcome of a call: the tool's value, or why there is none
 */
-type McpCallAnswer =
-  | { ok: true; value: Record<string, unknown> }
-  | { ok: false; kind: TransportRefusalKind; message: string }
+export type McpCallAnswer =
+  McpToolResult | { ok: false; kind: TransportRefusalKind; message: string }
 
 /**
 Where the endpoint writes its log lines: never the key, a header, a body or an argument
@@ -40,7 +40,10 @@ export interface McpLog {
 
 export interface ProtocolDependencies {
   appVersion: string
-  onCall(request: McpToolRequest): McpCallAnswer | Promise<McpCallAnswer>
+  /**
+  Runs a call; `queue-full` when it is not taken, as too many wait already
+  */
+  onCall(request: McpToolRequest): Promise<McpCallAnswer | 'queue-full'>
   log: McpLog
 }
 
@@ -51,7 +54,7 @@ A message's answer: its HTTP status, the JSON-RPC message to send if any, and, f
 message, the reason to log
 */
 interface MessageAnswer {
-  status: 200 | 202 | 400
+  status: 200 | 202 | 400 | 503
   body?: object
   refusal?: string
 }
@@ -61,9 +64,11 @@ const INVALID_REQUEST = -32_600
 const METHOD_NOT_FOUND = -32_601
 const INVALID_PARAMS = -32_602
 /**
-The code of a request refused before its message was read
+The code of a request refused before its message was read, or before its call was taken
 */
 const REFUSED = -32_000
+
+const QUEUE_FULL = 'Too many calls are waiting. Send this one again once another has been answered.'
 
 const NOT_JSON = 'The body is not JSON in UTF-8'
 
@@ -125,7 +130,7 @@ function isAllowed(
 async function answerCall(
   request: UncheckedRequest,
   dependencies: ProtocolDependencies
-): Promise<McpCallAnswer> {
+): Promise<McpCallAnswer | 'queue-full'> {
   let message = ''
   const isRun = isAllowed(request, (reason) => {
     message = reason
@@ -138,8 +143,15 @@ async function answerRequest(
   method: string,
   params: Record<string, unknown>,
   dependencies: ProtocolDependencies
-): Promise<object> {
-  const result = (value: object): object => ({ jsonrpc: '2.0', id, result: value })
+): Promise<MessageAnswer> {
+  const result = (value: object): MessageAnswer => ({
+    status: 200,
+    body: { jsonrpc: '2.0', id, result: value }
+  })
+  const failure = (code: number, reason: string): MessageAnswer => ({
+    status: 200,
+    body: errorBody(code, reason, id)
+  })
   switch (method) {
     case 'initialize': {
       const { protocolVersion } = params
@@ -157,15 +169,18 @@ async function answerRequest(
     }
     case 'tools/call': {
       const tool = toolNamed(params['name'])
-      if (tool === undefined) return errorBody(INVALID_PARAMS, 'Unknown tool', id)
+      if (tool === undefined) return failure(INVALID_PARAMS, 'Unknown tool')
       const args = params['arguments'] ?? {}
-      if (!isRecord(args)) return errorBody(INVALID_PARAMS, 'arguments must be an object', id)
+      if (!isRecord(args)) return failure(INVALID_PARAMS, 'arguments must be an object')
       const answer = await answerCall({ tool, args }, dependencies)
+      if (answer === 'queue-full') {
+        return { status: 503, body: errorBody(REFUSED, QUEUE_FULL, id), refusal: QUEUE_FULL }
+      }
       dependencies.log.info(`[mcp] ${tool}: ${answer.ok ? 'ok' : answer.kind}`)
       return result(callResult(answer))
     }
     default: {
-      return errorBody(METHOD_NOT_FOUND, 'Method not found', id)
+      return failure(METHOD_NOT_FOUND, 'Method not found')
     }
   }
 }
@@ -218,5 +233,5 @@ export async function answerMessage(
   // A notification or a response is taken, and gets no answer
   return id === undefined || method === undefined
     ? { status: 202 }
-    : { status: 200, body: await answerRequest(id, method, params, dependencies) }
+    : answerRequest(id, method, params, dependencies)
 }

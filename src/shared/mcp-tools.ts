@@ -37,6 +37,26 @@ Largest request body the server reads: room for the custom code of a very large 
 export const MCP_MAX_REQUEST_BYTES = 1_048_576
 
 /**
+Most characters of JSON a tool's value may have: about what a client reads of one answer
+*/
+const MAX_VALUE_CHARS = 64_000
+
+/**
+Most characters of JSON the window's answer to a call may have: one value and what is around it
+*/
+export const MCP_MAX_RESULT_CHARS = MAX_VALUE_CHARS + 2048
+
+/**
+Most calls that wait while another one runs
+*/
+export const MCP_QUEUE_CAP = 8
+
+/**
+How long a call may run, and how long one waits for its turn
+*/
+export const MCP_CALL_TIMEOUT_MS = 30_000
+
+/**
 Most lines of a text one call may ask for
 */
 const MAX_WINDOW_LINES = 400
@@ -56,6 +76,20 @@ export interface McpStatus {
 Why a call was answered without its tool running
 */
 export type TransportRefusalKind = 'not-ready' | 'timeout' | 'server-off' | 'invalid-arguments'
+
+/**
+Why the window did not do what a call asked for
+*/
+export const RENDERER_REFUSAL_KINDS = ['failed'] as const
+
+type RendererRefusalKind = (typeof RENDERER_REFUSAL_KINDS)[number]
+
+/**
+What the window answers a call: the tool's value, or why there is none
+*/
+export type McpToolResult =
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false; kind: RendererRefusalKind; message: string }
 
 export const MCP_TOOLS = [
   'get_studio_state',
@@ -163,7 +197,7 @@ interface ListPage {
 /**
 The arguments of every tool
 */
-interface McpToolArgs {
+export interface McpToolArgs {
   get_studio_state: NoArguments
   get_project_data: { kind: ProjectDataKind; offset?: number }
   list_project_plugins: NoArguments
@@ -183,6 +217,11 @@ A call with the arguments its tool takes
 export type McpToolRequest = {
   [T in McpToolName]: { tool: T; args: McpToolArgs[T] }
 }[McpToolName]
+
+/**
+A call as the window gets it; its answer names the same `callId`
+*/
+export type McpToolCall = { callId: string } & McpToolRequest
 
 /**
 The part of JSON Schema 2020-12 the tools' schemas use

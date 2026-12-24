@@ -1,11 +1,18 @@
 // The MCP endpoint's listener: loopback only, and a front door that refuses every request not
 // from a client on this computer that holds the key, before it reads the request's body.
 import { timingSafeEqual } from 'node:crypto'
+import { once } from 'node:events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { Socket } from 'node:net'
 import { MCP_MAX_REQUEST_BYTES, MCP_PATH } from '../../shared/mcp-tools'
 import { answerMessage, refusalBody, type ProtocolDependencies } from './protocol'
 
 const LOOPBACK = '127.0.0.1'
+
+/**
+How long a client has to take the answers still going out before its connection is dropped
+*/
+const LAST_ANSWERS_MS = 500
 
 export interface McpServerDependencies extends ProtocolDependencies {
   getKey(): string
@@ -17,11 +24,12 @@ export interface McpServer {
   */
   listen(port: number): Promise<number>
   /**
-  Drops every open connection and goes on listening, for a key that is no longer good
+  Drops every open connection and goes on listening, for a key that is no longer good. A call that
+  runs gets its answer out first, so whoever runs it has to answer it soon.
   */
-  dropConnections(): void
+  dropConnections(): Promise<void>
   /**
-  Stops listening and drops every connection
+  Stops listening and drops every connection, in the same way
   */
   close(): Promise<void>
 }
@@ -119,9 +127,54 @@ function send(response: ServerResponse, { status, body, headers }: Reply): void 
     .end(JSON.stringify(body))
 }
 
+/**
+The open connections of a server, and which of them wait for an answer
+*/
+interface Connections {
+  add: (socket: Socket) => void
+  /**
+  The request of `response` was read whole, and is being answered
+  */
+  addAnswering(response: ServerResponse): void
+  /**
+  Drops every connection: one with an answer under way once that is out, the others now
+  */
+  drop(server: Server): Promise<void>
+}
+
+function createConnections(): Connections {
+  const open = new Set<Socket>()
+  const answering = new Set<ServerResponse>()
+  return {
+    add: (socket) => {
+      open.add(socket)
+      socket.once('close', () => {
+        open.delete(socket)
+      })
+    },
+    addAnswering: (response) => {
+      answering.add(response)
+      response.once('close', () => {
+        answering.delete(response)
+      })
+    },
+    drop: async (server) => {
+      const last = [...answering]
+      const kept = new Set(last.map(({ socket }) => socket))
+      for (const socket of open) if (!kept.has(socket)) socket.destroy()
+      // The answer then says that it is the connection's last, and nothing is read after it
+      for (const response of last) response.shouldKeepAlive = false
+      const signal = AbortSignal.timeout(LAST_ANSWERS_MS)
+      await Promise.allSettled(last.map(async (response) => once(response, 'close', { signal })))
+      server.closeAllConnections()
+    }
+  }
+}
+
 export function createMcpServer(dependencies: McpServerDependencies): McpServer {
   const { log } = dependencies
   const current: { server?: Server } = {}
+  const connections = createConnections()
   // The reasons are the fixed texts of this folder, so a client cannot fill the log
   const loggedReasons = new Set<string>()
   const logOnce = (reason: string): void => {
@@ -130,7 +183,11 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
     log.warn(`[mcp] Refused a request: ${reason}`)
   }
 
-  const replyTo = async (request: IncomingMessage, port: number): Promise<Reply> => {
+  const replyTo = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+    port: number
+  ): Promise<Reply> => {
     const refuse = ({ status, reason, headers }: Refusal): Reply => {
       logOnce(reason)
       // The body may be unread, so what follows on this connection cannot be told apart from it
@@ -140,6 +197,7 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
     if (refusal !== undefined) return refuse(refusal)
     const body = await readBody(request)
     if (body === undefined) return refuse(TOO_LARGE)
+    connections.addAnswering(response)
     const version = request.headers['mcp-protocol-version']
     const answer = await answerMessage(body, version?.toString(), dependencies)
     if (answer.refusal !== undefined) logOnce(answer.refusal)
@@ -152,7 +210,7 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
     port: number
   ): Promise<void> => {
     try {
-      send(response, await replyTo(request, port))
+      send(response, await replyTo(request, response, port))
     } catch {
       // The client went away mid-request, or a call failed; the error may quote what was sent
       logOnce('It could not be answered')
@@ -172,6 +230,7 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
           server.on('error', (error) => {
             log.warn(`[mcp] The listener failed: ${error.message}`)
           })
+          server.on('connection', connections.add)
           server.on('request', (request, response) => {
             void answer(request, response, bound)
           })
@@ -179,19 +238,19 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
           resolve(bound)
         })
       }),
-    dropConnections: () => {
-      current.server?.closeAllConnections()
+    dropConnections: async () => {
+      if (current.server !== undefined) await connections.drop(current.server)
     },
     close: async () => {
       const { server } = current
       if (server === undefined) return
       delete current.server
-      await new Promise<void>((resolve) => {
-        server.close(() => {
-          resolve()
-        })
-        server.closeAllConnections()
+      const closed = Promise.withResolvers<undefined>()
+      server.close(() => {
+        closed.resolve(undefined)
       })
+      await connections.drop(server)
+      await closed.promise
     }
   }
 }

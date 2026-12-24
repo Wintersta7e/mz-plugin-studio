@@ -50,7 +50,8 @@ describe('ipc contract', () => {
     )
     expect([...EVENT_CHANNELS]).toStrictEqual([
       'window-maximized-changed',
-      'window-save-all-and-close'
+      'window-save-all-and-close',
+      'mcp:tool-call'
     ])
   })
 

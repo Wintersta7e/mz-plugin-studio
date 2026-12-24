@@ -3,8 +3,15 @@
 // version, as that folder reads no file.
 import type { Dialog } from 'electron'
 import type { McpConfigureChange } from '../shared/ipc-types'
-import { MCP_PATH, MCP_SETTINGS_FILE, type McpStatus } from '../shared/mcp-tools'
+import {
+  MCP_PATH,
+  MCP_SETTINGS_FILE,
+  type McpStatus,
+  type McpToolCall,
+  type McpToolResult
+} from '../shared/mcp-tools'
 import { createMcpKey, readMcpSettings, writeMcpSettings, type McpSettings } from './mcp-settings'
+import { createCallQueue, type CallQueue } from './mcp/calls'
 import type { McpLog } from './mcp/protocol'
 import { createMcpServer, type McpServer } from './mcp/server'
 
@@ -17,6 +24,10 @@ interface McpControllerDependencies {
   log: McpLog
   dialog: Pick<Dialog, 'showMessageBox'>
   writeClipboard: (text: string) => Promise<void>
+  /**
+  Hands a tool call to the window's page
+  */
+  sendCall: (call: McpToolCall) => void
 }
 
 export interface McpController {
@@ -24,6 +35,9 @@ export interface McpController {
   Listens if the settings file says so; never rejects, `status` tells how it went
   */
   start(): Promise<void>
+  /**
+  Stops at once, whatever else is under way: for the end of the app
+  */
   stop(): Promise<void>
   /**
   What the server is doing, once the start is through
@@ -39,6 +53,18 @@ export interface McpController {
   Puts the address and the key on the clipboard; rejects unless the server listens
   */
   copyConnection(): Promise<void>
+  /**
+  The window's page takes tool calls from now on
+  */
+  attach(): void
+  /**
+  The window's page is gone, or a new one loads: no tool runs until `attach`
+  */
+  pageReset(): void
+  /**
+  Takes the page's answer to the call it was sent as `callId`
+  */
+  result(callId: string, result: McpToolResult): void
 }
 
 const reasonOf = (error: unknown): string =>
@@ -80,6 +106,7 @@ The server and what is true of it now; each step below reads and changes it
 */
 interface Running {
   readonly server: McpServer
+  readonly calls: CallQueue
   readonly userData: string
   readonly log: McpLog
   status: McpStatus
@@ -92,10 +119,19 @@ function refused(mcp: Running, reason: string): McpStatus {
 }
 
 /**
+Stops the server, or only drops its connections. Every call is answered first, so that its client
+learns what became of it.
+*/
+async function cutOff({ calls, server }: Running, how: 'close' | 'dropConnections'): Promise<void> {
+  calls.stop()
+  await server[how]()
+}
+
+/**
 Listens as `settings` say, on a free port when they name none; answers them with the port it got
 */
 async function listen(mcp: Running, settings: McpSettings): Promise<McpSettings> {
-  await mcp.server.close()
+  await cutOff(mcp, 'close')
   mcp.key = settings.key
   try {
     const port = await mcp.server.listen(settings.port ?? 0)
@@ -115,7 +151,7 @@ function logListening({ status, log }: Running, port: number | undefined): void 
 }
 
 async function startSaved(mcp: Running): Promise<void> {
-  const { server, userData, log } = mcp
+  const { userData, log } = mcp
   const read = await readMcpSettings(userData)
   if (read.kind === 'absent') return
   if (read.kind !== 'ok') {
@@ -130,7 +166,7 @@ async function startSaved(mcp: Running): Promise<void> {
     if (settings.port !== read.settings.port) await writeMcpSettings(userData, settings, true)
     logListening(mcp, settings.port)
   } catch (error) {
-    await server.close()
+    await cutOff(mcp, 'close')
     mcp.status = { state: 'error', error: reasonOf(error) }
     log.warn(`[mcp] Not listening: ${reasonOf(error)}`)
   }
@@ -150,7 +186,7 @@ async function turnOn(mcp: Running, dialog: Pick<Dialog, 'showMessageBox'>): Pro
   try {
     await writeMcpSettings(mcp.userData, settings, read.kind !== 'absent')
   } catch (error) {
-    await mcp.server.close()
+    await cutOff(mcp, 'close')
     mcp.status = before
     return notTurnedOn(mcp, reasonOf(error))
   }
@@ -176,7 +212,7 @@ async function saveOff(userData: string): Promise<string | undefined> {
 
 async function turnOff(mcp: Running): Promise<McpStatus> {
   // First of all, and whatever comes of the file: the user asked for a closed door
-  await mcp.server.close()
+  await cutOff(mcp, 'close')
   mcp.status = { state: 'off' }
   const reason = await saveOff(mcp.userData)
   if (reason === undefined) {
@@ -199,7 +235,7 @@ async function takeNewKey(mcp: Running, settings: McpSettings): Promise<McpStatu
   }
   mcp.key = key
   // One that is open was let in with the old key
-  mcp.server.dropConnections()
+  await cutOff(mcp, 'dropConnections')
   mcp.log.info('[mcp] New access key')
   return mcp.status
 }
@@ -246,19 +282,15 @@ function createTurns(): <T>(step: () => Promise<T>) => Promise<T> {
 }
 
 export function createMcpController(dependencies: McpControllerDependencies): McpController {
-  const { userData, appVersion, log, dialog, writeClipboard } = dependencies
+  const { userData, appVersion, log, dialog, writeClipboard, sendCall } = dependencies
+  const calls = createCallQueue({ send: sendCall, log })
   const server = createMcpServer({
     getKey: () => mcp.key,
     appVersion,
-    // No tool can run yet: nothing in the window takes calls
-    onCall: () => ({
-      ok: false,
-      kind: 'not-ready',
-      message: 'The studio window is not ready to run tools.'
-    }),
+    onCall: async (request) => calls.submit(request),
     log
   })
-  const mcp: Running = { server, userData, log, status: { state: 'off' }, key: '' }
+  const mcp: Running = { server, calls, userData, log, status: { state: 'off' }, key: '' }
   const inTurn = createTurns()
   const begun = { start: Promise.resolve() }
 
@@ -267,11 +299,11 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
       begun.start = inTurn(async () => startSaved(mcp))
       await begun.start
     },
-    stop: async () =>
-      inTurn(async () => {
-        await server.close()
-        mcp.status = { state: 'off' }
-      }),
+    // Not in turn: a question to the user that is still open would hold back the end of the app
+    stop: async () => {
+      await cutOff(mcp, 'close')
+      mcp.status = { state: 'off' }
+    },
     status: async () => {
       await begun.start
       return mcp.status
@@ -286,6 +318,15 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
         const { url } = mcp.status
         if (url === undefined) throw new Error('The MCP server is not on')
         await writeClipboard(`URL: ${url}\nAuthorization: Bearer ${mcp.key}\n`)
-      })
+      }),
+    attach: () => {
+      calls.attach()
+    },
+    pageReset: () => {
+      calls.pageReset()
+    },
+    result: (callId, result) => {
+      calls.result(callId, result)
+    }
   }
 }

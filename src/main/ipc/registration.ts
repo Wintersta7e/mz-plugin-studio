@@ -19,7 +19,7 @@ import {
   type SendChannel
 } from '../../shared/ipc-types'
 
-import { invalidArguments } from './arguments'
+import { invalidArguments, jsonLength } from './arguments'
 
 /**
 @internal exported for tests
@@ -266,17 +266,6 @@ function isLogName(value: unknown): boolean {
       !Reflect.has({}, value) &&
       value !== 'prototype')
   )
-}
-
-/**
-The length of `value` as JSON, or Infinity when it has none (a cycle, a BigInt)
-*/
-function jsonLength(value: unknown): number {
-  try {
-    return JSON.stringify(value).length
-  } catch {
-    return Infinity
-  }
 }
 
 /**

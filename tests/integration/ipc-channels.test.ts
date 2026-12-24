@@ -48,7 +48,9 @@ const EXPECTED_ACCESS: Record<InvokeChannel, AccessClass> = {
   'log:open-folder': 'none',
   'mcp:status': 'none',
   'mcp:configure': 'none',
-  'mcp:copy-connection': 'none'
+  'mcp:copy-connection': 'none',
+  'mcp:attach': 'none',
+  'mcp:tool-result': 'none'
 }
 
 /*
@@ -203,7 +205,9 @@ async function mcpAnswers(
   return [
     await invoke('mcp:status'),
     await invoke('mcp:configure', { enabled: false }),
-    await invoke('mcp:copy-connection')
+    await invoke('mcp:copy-connection'),
+    await invoke('mcp:attach'),
+    await invoke('mcp:tool-result', '1', { ok: true, value: {} })
   ]
 }
 
@@ -277,7 +281,7 @@ describe('ipc channels: valid calls', () => {
       isMaximized: false,
       logFolder: undefined,
       logFolderCalls: 1,
-      mcp: [{ state: 'off' }, { state: 'off' }, undefined],
+      mcp: [{ state: 'off' }, { state: 'off' }, undefined, undefined, undefined],
       sent: [1, 1, 1, 1],
       levels: [['debug']]
     })

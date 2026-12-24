@@ -57,7 +57,7 @@ function prepareOrigin(): ReturnType<typeof startHandoverRead> | undefined {
 
 const handoverRead = hasLock && !isDevelopmentServer ? prepareOrigin() : undefined
 
-function createWindow(): void {
+function createWindow(mcp: McpController): void {
   const mainWindow = new BrowserWindow({
     width: DEFAULT_WINDOW_SIZE.width,
     height: DEFAULT_WINDOW_SIZE.height,
@@ -107,6 +107,14 @@ function createWindow(): void {
     )
   })
 
+  // Whatever page comes next, it says for itself when it takes tool calls
+  const resetPage = (): void => {
+    mcp.pageReset()
+  }
+  win.webContents.on('did-start-loading', resetPage)
+  win.webContents.on('render-process-gone', resetPage)
+  win.on('closed', resetPage)
+
   mainWindow.webContents.setWindowOpenHandler(
     createWindowOpenHandler(async (url) => shell.openExternal(url))
   )
@@ -118,6 +126,22 @@ function createWindow(): void {
   } else {
     void carryStorage(mainWindow, mainWindow.loadURL(HANDOVER_APP_URL), handoverRead)
   }
+}
+
+/**
+The MCP server's controller, over this app's profile, dialogs, clipboard and window
+*/
+function createController(): McpController {
+  return createMcpController({
+    userData: app.getPath('userData'),
+    appVersion: app.getVersion(),
+    log,
+    dialog,
+    writeClipboard: async (text) => clipboard.writeText(text),
+    sendCall: (call) => {
+      if (windows.main) emit(windows.main.webContents, IPC_CHANNELS.MCP_TOOL_CALL, call)
+    }
+  })
 }
 
 async function start(): Promise<void> {
@@ -161,13 +185,7 @@ async function start(): Promise<void> {
     protocol.handle(APP_SCHEME, handler)
   }
 
-  const mcp = createMcpController({
-    userData: app.getPath('userData'),
-    appVersion: app.getVersion(),
-    log,
-    dialog,
-    writeClipboard: async (text) => clipboard.writeText(text)
-  })
+  const mcp = createController()
   const dependencies: MainDependencies = {
     dialog,
     mcp,
@@ -200,7 +218,7 @@ async function start(): Promise<void> {
   // electron-log's own channel, which it registered unchecked on import, takes the same check
   routeLogChannel(isTrustedSender)
 
-  createWindow()
+  createWindow(mcp)
   log.info('Main window created')
 
   // Send maximize state changes to renderer
@@ -212,7 +230,7 @@ async function start(): Promise<void> {
   })
 
   app.on('activate', function () {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) createWindow(mcp)
   })
 
   startMcp(mcp)
@@ -224,9 +242,25 @@ up the same whether the server does or not.
 */
 function startMcp(controller: McpController): void {
   void controller.start()
+  const end = { isStopped: false }
+  const stopThenQuit = async (): Promise<void> => {
+    try {
+      await controller.stop()
+    } finally {
+      end.isStopped = true
+      // Electron ignores a quit asked for inside this event, and a stop with nothing to wait for
+      // is over before the event is
+      setImmediate(() => {
+        app.quit()
+      })
+    }
+  }
+  // Holds the app back while the last answers go out, for half a second at most.
   // Not 'before-quit': the close prompt can still call that quit off, and the app then runs on
-  app.on('will-quit', () => {
-    void controller.stop()
+  app.on('will-quit', (event) => {
+    if (end.isStopped) return
+    event.preventDefault()
+    void stopThenQuit()
   })
 }
 

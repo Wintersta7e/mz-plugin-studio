@@ -56,7 +56,6 @@ const isMissingMainBlock = (rawSource: string | undefined): boolean =>
 
 /**
 Whether the tab with this id is in raw mode; false when no such tab is open.
-@internal exported for tests
 */
 export function isTabRawMode(tabId: string): boolean {
   const tab = findTab(tabId)

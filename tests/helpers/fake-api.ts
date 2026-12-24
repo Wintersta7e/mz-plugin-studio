@@ -42,6 +42,17 @@ const notWritten: SaveResult = {
 
 export type FakeApiOverrides = { [K in keyof Window['api']]?: Partial<Window['api'][K]> }
 
+type McpApi = Window['api']['mcp']
+
+const fakeMcpApi = (): McpApi => ({
+  status: vi.fn<McpApi['status']>().mockResolvedValue({ state: 'off' }),
+  configure: vi.fn<McpApi['configure']>().mockResolvedValue({ state: 'off' }),
+  copyConnection: vi.fn<McpApi['copyConnection']>().mockResolvedValue(),
+  onToolCall: vi.fn<McpApi['onToolCall']>(() => vi.fn<() => void>()),
+  toolResult: vi.fn<McpApi['toolResult']>().mockResolvedValue(),
+  attach: vi.fn<McpApi['attach']>().mockResolvedValue()
+})
+
 export function createFakeApi(overrides: FakeApiOverrides = {}): Window['api'] {
   type Api = Window['api']
   const api: Window['api'] = {
@@ -105,11 +116,7 @@ export function createFakeApi(overrides: FakeApiOverrides = {}): Window['api'] {
     storage: {
       flush: vi.fn<Api['storage']['flush']>()
     },
-    mcp: {
-      status: vi.fn<Api['mcp']['status']>().mockResolvedValue({ state: 'off' }),
-      configure: vi.fn<Api['mcp']['configure']>().mockResolvedValue({ state: 'off' }),
-      copyConnection: vi.fn<Api['mcp']['copyConnection']>().mockResolvedValue()
-    }
+    mcp: fakeMcpApi()
   }
   return {
     project: { ...api.project, ...overrides.project },

@@ -1,0 +1,173 @@
+// The calls on their way to the window. One runs there at a time, in the order they came in, and
+// each is answered once: by its result, or by the reason there is none. The client is a program
+// that reads the reason and decides what to do, so each says whether the call may have run, and
+// what to do next.
+import {
+  MCP_CALL_TIMEOUT_MS,
+  MCP_QUEUE_CAP,
+  type McpToolCall,
+  type McpToolRequest,
+  type McpToolResult,
+  type TransportRefusalKind
+} from '../../shared/mcp-tools'
+import type { McpCallAnswer, McpLog } from './protocol'
+
+interface CallQueueDependencies {
+  /**
+  Hands a call to the window's page, which answers it through `result`
+  */
+  send: (call: McpToolCall) => void
+  log: McpLog
+}
+
+export interface CallQueue {
+  /**
+  Takes calls from now on: the page is ready to run them
+  */
+  attach(): void
+  /**
+  Runs a call once every earlier one is through; `queue-full` when too many wait already
+  */
+  submit(request: McpToolRequest): Promise<McpCallAnswer | 'queue-full'>
+  /**
+  Takes the page's answer to the call it was sent as `callId`
+  */
+  result(callId: string, result: McpToolResult): void
+  /**
+  Answers every call, as the page that would have run them is gone, and takes none until `attach`
+  */
+  pageReset(): void
+  /**
+  Answers every call, as their clients are about to be cut off
+  */
+  stop(): void
+}
+
+interface Call {
+  readonly sent: McpToolCall
+  readonly answer: (answer: McpCallAnswer) => void
+  readonly timer: NodeJS.Timeout
+  isAnswered: boolean
+}
+
+const UNKNOWN =
+  'outcome unknown. Call get_studio_state and get_plugin to see what was done before you repeat it.'
+const NOT_RUN = 'not run, so it changed nothing.'
+
+/**
+Why a call ends without its result: when it runs already, and when it still waits
+*/
+const CUT_SHORT: Record<
+  Exclude<TransportRefusalKind, 'invalid-arguments'>,
+  { running: string; waiting: string }
+> = {
+  timeout: {
+    running: `The call took too long: ${UNKNOWN}`,
+    waiting: `The studio was busy with an earlier call for too long: ${NOT_RUN} Send it again later.`
+  },
+  'not-ready': {
+    running: `The studio window was reloaded or stopped while the call ran: ${UNKNOWN}`,
+    waiting: `The studio window was reloaded or stopped before the call ran: ${NOT_RUN} Send it again.`
+  },
+  'server-off': {
+    running: `The MCP server was stopped, or its key was changed, while the call ran. Once you are connected again: ${UNKNOWN}`,
+    waiting: `The MCP server was stopped, or its key was changed, before the call ran: ${NOT_RUN} Send it again once you are connected again.`
+  }
+}
+
+const NOT_READY: McpCallAnswer = {
+  ok: false,
+  kind: 'not-ready',
+  message:
+    'The studio window is not ready to run tools. Try again in a few seconds; if that does not help, ask the user to look at the studio.'
+}
+
+export function createCallQueue({ send, log }: CallQueueDependencies): CallQueue {
+  const state: { isAttached: boolean; running?: Call; waiting: Call[]; count: number } = {
+    isAttached: false,
+    waiting: [],
+    count: 0
+  }
+  const unknownResult = { isLogged: false }
+
+  const settle = (call: Call, answer: McpCallAnswer): void => {
+    clearTimeout(call.timer)
+    call.isAnswered = true
+    call.answer(answer)
+  }
+
+  const cutShort = (call: Call, kind: keyof typeof CUT_SHORT): void => {
+    const { running, waiting } = CUT_SHORT[kind]
+    settle(call, { ok: false, kind, message: call === state.running ? running : waiting })
+  }
+
+  const runNext = (): void => {
+    if (state.running !== undefined) return
+    const next = state.waiting.shift()
+    if (next === undefined) return
+    state.running = next
+    // The time it waited does not count against it
+    next.timer.refresh()
+    send(next.sent)
+  }
+
+  // A call that ran out of time stays the running one: the page may still work on it, and a next
+  // one would then run beside it
+  const expire = (callId: string): void => {
+    const late = [state.running, ...state.waiting].find((call) => call?.sent.callId === callId)
+    if (late === undefined) return
+    cutShort(late, 'timeout')
+    state.waiting = state.waiting.filter((call) => call !== late)
+  }
+
+  const cutAllShort = (kind: keyof typeof CUT_SHORT): void => {
+    const { running } = state
+    if (running?.isAnswered === false) cutShort(running, kind)
+    for (const call of state.waiting.splice(0)) cutShort(call, kind)
+  }
+
+  return {
+    attach: () => {
+      state.isAttached = true
+    },
+    submit: async (request) => {
+      if (!state.isAttached) return NOT_READY
+      if (state.waiting.length >= MCP_QUEUE_CAP) return 'queue-full'
+      state.count += 1
+      const callId = String(state.count)
+      const { promise, resolve } = Promise.withResolvers<McpCallAnswer>()
+      state.waiting.push({
+        sent: { callId, ...request },
+        answer: resolve,
+        timer: setTimeout(expire, MCP_CALL_TIMEOUT_MS, callId),
+        isAnswered: false
+      })
+      runNext()
+      return promise
+    },
+    result: (callId, result) => {
+      const { running } = state
+      if (running?.sent.callId !== callId) {
+        // The id is the page's own text, so it is not repeated
+        if (!unknownResult.isLogged) log.warn('[mcp] Dropped a result that answers no running call')
+        unknownResult.isLogged = true
+        return
+      }
+      if (running.isAnswered) {
+        log.warn(`[mcp] ${running.sent.tool}: its result came too late and was dropped`)
+      } else {
+        settle(running, result)
+      }
+      delete state.running
+      runNext()
+    },
+    pageReset: () => {
+      state.isAttached = false
+      cutAllShort('not-ready')
+      delete state.running
+    },
+    stop: () => {
+      cutAllShort('server-off')
+    }
+  }
+}

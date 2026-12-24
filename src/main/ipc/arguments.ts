@@ -15,6 +15,17 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+The length of `value` as JSON, or Infinity when it has none (a cycle, a BigInt)
+*/
+export function jsonLength(value: unknown): number {
+  try {
+    return JSON.stringify(value).length
+  } catch {
+    return Infinity
+  }
+}
+
+/**
 The argument at `index`, required to be a string
 */
 export function stringArg(channel: string, raw: readonly unknown[], index: number): string {

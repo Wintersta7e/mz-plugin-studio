@@ -99,7 +99,7 @@ async function startWith(key: string): Promise<void> {
 
 async function startServer(): Promise<void> {
   lines.length = 0
-  onCall.mockReset().mockReturnValue({ ok: false, ...NOT_READY })
+  onCall.mockReset().mockResolvedValue({ ok: false, ...NOT_READY })
   await startWith(KEY)
 }
 
@@ -418,5 +418,75 @@ describe('protocol of the MCP server: calls', () => {
       structuredContent: NOT_READY,
       isError: true
     })
+  })
+})
+
+describe('protocol of the MCP server: calls it cannot take', () => {
+  beforeEach(startServer)
+
+  afterEach(stopServer)
+
+  it('answers 503 while its queue is full, and says to send the call again', async () => {
+    expect.assertions(3)
+
+    onCall.mockResolvedValue('queue-full')
+    const body = message('tools/call', { name: 'get_studio_state' })
+    const answers = [await send({ body }), await send({ body })]
+
+    expect(answers.map(({ status }) => status)).toStrictEqual([503, 503])
+    expect(JSON.parse(answers[0]?.body ?? '')).toStrictEqual({
+      jsonrpc: '2.0',
+      id: 7,
+      error: { code: -32_000, message: expect.stringMatching(/Send this one again/) as unknown }
+    })
+    expect(lines.filter((line) => line.startsWith('[mcp] Refused a request:'))).toHaveLength(1)
+  })
+
+  it.each([
+    ['stops', async (server: McpServer) => server.close()],
+    ['drops its connections', async (server: McpServer) => server.dropConnections()]
+  ])('lets the answer of a running call out before it %s', async (_name, cut) => {
+    expect.assertions(3)
+
+    const running = Promise.withResolvers<{ ok: true; value: { text: string } }>()
+    const started = Promise.withResolvers<undefined>()
+    onCall.mockImplementationOnce(async () => {
+      started.resolve(undefined)
+      return running.promise
+    })
+    const answer = send({ body: message('tools/call', { name: 'get_studio_state' }) })
+    await started.promise
+    const cutOff = current.server === undefined ? undefined : cut(current.server)
+    // Far more than one write to the connection takes
+    const value = { text: 'x'.repeat(500_000) }
+    running.resolve({ ok: true, value })
+    const { status, headers, body } = await answer
+    await cutOff
+
+    expect({ status, connection: headers.connection }).toStrictEqual({
+      status: 200,
+      connection: 'close'
+    })
+    expect(JSON.parse(body)).toMatchObject({ result: { structuredContent: value } })
+    expect(onCall).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not wait for ever for a call that is not answered', async () => {
+    expect.assertions(2)
+
+    const started = Promise.withResolvers<undefined>()
+    onCall.mockImplementationOnce(async () => {
+      started.resolve(undefined)
+      return Promise.withResolvers<never>().promise
+    })
+    const answer = send({ body: message('tools/call', { name: 'get_studio_state' }) })
+    await started.promise
+    const outcomes = await Promise.allSettled([answer, current.server?.close()])
+
+    expect(outcomes).toMatchObject([
+      { status: 'rejected', reason: { code: 'ECONNRESET' } },
+      { status: 'fulfilled' }
+    ])
+    expect(onCall).toHaveBeenCalledTimes(1)
   })
 })

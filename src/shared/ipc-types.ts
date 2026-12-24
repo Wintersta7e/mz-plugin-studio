@@ -5,7 +5,7 @@
 // check, with a shape check.
 import type { PluginDefinition } from './types/plugin'
 import type { MZProject } from './types/mz'
-import type { McpStatus } from './mcp-tools'
+import type { McpStatus, McpToolCall, McpToolResult } from './mcp-tools'
 
 export type { McpStatus } from './mcp-tools'
 
@@ -57,7 +57,10 @@ export const IPC_CHANNELS = {
   // MCP server
   MCP_STATUS: 'mcp:status',
   MCP_CONFIGURE: 'mcp:configure',
-  MCP_COPY_CONNECTION: 'mcp:copy-connection'
+  MCP_COPY_CONNECTION: 'mcp:copy-connection',
+  MCP_ATTACH: 'mcp:attach',
+  MCP_TOOL_CALL: 'mcp:tool-call',
+  MCP_TOOL_RESULT: 'mcp:tool-result'
 } as const
 
 /**
@@ -258,6 +261,8 @@ interface InvokeContract {
   [IPC_CHANNELS.MCP_STATUS]: () => McpStatus
   [IPC_CHANNELS.MCP_CONFIGURE]: (change: McpConfigureChange) => McpStatus
   [IPC_CHANNELS.MCP_COPY_CONNECTION]: () => void
+  [IPC_CHANNELS.MCP_ATTACH]: () => void
+  [IPC_CHANNELS.MCP_TOOL_RESULT]: (callId: string, result: McpToolResult) => void
 }
 
 /**
@@ -277,6 +282,7 @@ One-way channels from main to the window
 interface EventContract {
   [IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED]: [isMaximized: boolean]
   [IPC_CHANNELS.WINDOW_SAVE_ALL_AND_CLOSE]: []
+  [IPC_CHANNELS.MCP_TOOL_CALL]: [call: McpToolCall]
 }
 
 export type InvokeChannel = keyof InvokeContract
@@ -306,7 +312,9 @@ export const INVOKE_CHANNELS = [
   IPC_CHANNELS.LOG_OPEN_FOLDER,
   IPC_CHANNELS.MCP_STATUS,
   IPC_CHANNELS.MCP_CONFIGURE,
-  IPC_CHANNELS.MCP_COPY_CONNECTION
+  IPC_CHANNELS.MCP_COPY_CONNECTION,
+  IPC_CHANNELS.MCP_ATTACH,
+  IPC_CHANNELS.MCP_TOOL_RESULT
 ] as const satisfies readonly InvokeChannel[]
 
 export const SEND_CHANNELS = [
@@ -322,7 +330,8 @@ export const SEND_CHANNELS = [
 */
 export const EVENT_CHANNELS = [
   IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED,
-  IPC_CHANNELS.WINDOW_SAVE_ALL_AND_CLOSE
+  IPC_CHANNELS.WINDOW_SAVE_ALL_AND_CLOSE,
+  IPC_CHANNELS.MCP_TOOL_CALL
 ] as const satisfies readonly EventChannel[]
 
 type Invoker<C extends InvokeChannel> = (...args: InvokeArgs<C>) => Promise<InvokeResult<C>>
@@ -390,6 +399,18 @@ interface McpAPI {
   Has main put the server's address and access key on the clipboard; rejects unless it listens
   */
   copyConnection: Invoker<typeof IPC_CHANNELS.MCP_COPY_CONNECTION>
+  /**
+  Calls back with each tool call for the page to run; each is answered once through `toolResult`
+  */
+  onToolCall: Subscriber<typeof IPC_CHANNELS.MCP_TOOL_CALL>
+  /**
+  Rejects a result of the wrong shape or over the size limit, which then answers nothing
+  */
+  toolResult: Invoker<typeof IPC_CHANNELS.MCP_TOOL_RESULT>
+  /**
+  Tells main that the page takes tool calls from now on
+  */
+  attach: Invoker<typeof IPC_CHANNELS.MCP_ATTACH>
 }
 
 /**

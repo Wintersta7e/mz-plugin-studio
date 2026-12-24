@@ -3,12 +3,14 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import type {
   API,
+  EventArgs,
   InvokeArgs,
   InvokeChannel,
   InvokeResult,
   McpConfigureChange,
   McpStatus
 } from '../../src/shared/ipc-types'
+import type { McpToolCall, McpToolResult, RENDERER_REFUSAL_KINDS } from '../../src/shared/mcp-tools'
 
 describe('messages about the MCP server, between the window and main', () => {
   it('have no room for the access key', () => {
@@ -32,7 +34,7 @@ describe('messages about the MCP server, between the window and main', () => {
 
     const checks = [
       expectTypeOf<McpChannel>().toEqualTypeOf<
-        'mcp:status' | 'mcp:configure' | 'mcp:copy-connection'
+        'mcp:status' | 'mcp:configure' | 'mcp:copy-connection' | 'mcp:attach' | 'mcp:tool-result'
       >(),
       expectTypeOf<TextField<McpConfigureChange>>().toEqualTypeOf<never>(),
       expectTypeOf<TextField<McpStatus>>().toEqualTypeOf<'state' | 'url' | 'error'>(),
@@ -42,7 +44,19 @@ describe('messages about the MCP server, between the window and main', () => {
       expectTypeOf<InvokeResult<'mcp:status'>>().toEqualTypeOf<McpStatus>(),
       expectTypeOf<InvokeArgs<'mcp:configure'>>().toEqualTypeOf<[change: McpConfigureChange]>(),
       expectTypeOf<InvokeResult<'mcp:configure'>>().toEqualTypeOf<McpStatus>(),
-      expectTypeOf<API['mcp']['copyConnection']>().toEqualTypeOf<() => Promise<void>>()
+      expectTypeOf<API['mcp']['copyConnection']>().toEqualTypeOf<() => Promise<void>>(),
+      expectTypeOf<API['mcp']['attach']>().toEqualTypeOf<() => Promise<void>>(),
+      // A call and its result hold a client's own texts, and nothing of the server beside them
+      expectTypeOf<EventArgs<'mcp:tool-call'>>().toEqualTypeOf<[call: McpToolCall]>(),
+      expectTypeOf<keyof McpToolCall>().toEqualTypeOf<'callId' | 'tool' | 'args'>(),
+      expectTypeOf<InvokeArgs<'mcp:tool-result'>>().toEqualTypeOf<
+        [callId: string, result: McpToolResult]
+      >(),
+      expectTypeOf<InvokeResult<'mcp:tool-result'>>().toBeVoid(),
+      expectTypeOf<McpToolResult>().toEqualTypeOf<
+        | { ok: true; value: Record<string, unknown> }
+        | { ok: false; kind: (typeof RENDERER_REFUSAL_KINDS)[number]; message: string }
+      >()
     ]
     process.stdout.write(`channel types checked ${String(checks.length)}\n`)
 

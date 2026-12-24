@@ -12,7 +12,7 @@ import { APP_PAGE_URL, HANDOVER_APP_URL } from '../../src/shared/app-origin'
 type IpcListener = (event: { senderFrame: unknown }, ...args: unknown[]) => unknown
 
 const record = vi.hoisted(() => {
-  type Listener = () => void
+  type Listener = (event: { preventDefault: () => void }) => void
   const state = { hasLock: true, isMinimized: false, isDestroyed: false, userData: '' }
   // When the app is ready, unless a test puts a later moment here
   const ready: { promise: Promise<unknown> } = { promise: Promise.resolve() }
@@ -22,22 +22,32 @@ const record = vi.hoisted(() => {
   // Every call main makes on electron, in order, by name
   const calls: string[] = []
   const appListeners = new Map<string, Listener>()
+  const pageListeners = new Map<string, () => void>()
   const called =
     <T>(name: string, answer: T) =>
     (): T => {
       calls.push(name)
       return answer
     }
-  const listen = { on: called('listen', undefined) }
-  return { state, ready, mainFrame, calls, called, appListeners, ipcHandlers, listen }
+  const lists = { appListeners, pageListeners, ipcHandlers }
+  return { state, ready, mainFrame, calls, called, ...lists }
 })
 
 const BrowserWindow = vi.hoisted(() => {
-  const { state, mainFrame, calls, called, listen } = record
+  const { state, mainFrame, calls, called, pageListeners } = record
   return class {
-    readonly on = listen.on
+    readonly on = (event: string, listener: () => void): void => {
+      calls.push('listen')
+      pageListeners.set(event, listener)
+    }
+
     readonly webContents = {
-      ...listen,
+      on: (event: string, listener: () => void) => {
+        pageListeners.set(event, listener)
+      },
+      send: (channel: string) => {
+        calls.push(`window.send ${channel}`)
+      },
       mainFrame,
       setWindowOpenHandler: called('setHandler', undefined),
       executeJavaScript: called('window.runTask', Promise.resolve('copied'))
@@ -78,7 +88,7 @@ const fake = vi.hoisted(() => {
       calls.push('app.getPath')
       return state.userData
     },
-    on: (event: string, listener: () => void) => {
+    on: (event: string, listener: (event: { preventDefault: () => void }) => void) => {
       calls.push('app.on')
       appListeners.set(event, listener)
     }
@@ -167,7 +177,7 @@ async function secondStart(): Promise<string[]> {
   await startMain()
   await expect.poll(() => fake.calls).toContain(`window.load ${APP_PAGE_URL}`)
   const before = fake.calls.length
-  fake.appListeners.get('second-instance')?.()
+  fake.appListeners.get('second-instance')?.({ preventDefault: vi.fn<() => void>() })
   return fake.calls.slice(before).filter((call) => !call.startsWith('log '))
 }
 
@@ -193,6 +203,7 @@ function prepare(): void {
   fake.toolkit.is.dev = false
   fake.calls.length = 0
   fake.appListeners.clear()
+  fake.pageListeners.clear()
   fake.ipcHandlers.clear()
   // Main's own log lines, in order between its calls on electron
   info.mockImplementation((line) => {
@@ -421,6 +432,55 @@ async function isAnswered(url: string): Promise<boolean> {
   }
 }
 
+const MCP_KEY = 'a1'.repeat(32)
+
+const listeningLine = (): string =>
+  fake.calls.find((call) => call.startsWith('log [mcp] Listening on 127.0.0.1:')) ?? ''
+
+/**
+Starts main with its MCP server turned on; answers the server's log line and its address
+*/
+async function startListening(): Promise<{ line: string; url: string }> {
+  const settings = { enabled: true, key: MCP_KEY }
+  writeFileSync(profile('mcp-server.json'), JSON.stringify(settings))
+  await startMain()
+  await expect.poll(listeningLine).not.toBe('')
+  const line = listeningLine()
+  return { line, url: `http://127.0.0.1:${line.split(':').at(-1) ?? ''}/mcp` }
+}
+
+/**
+Quits the app as Electron does, which asks again when it was held back; answers whether it was
+*/
+function isQuitHeldBack(): boolean {
+  const preventDefault = vi.fn<() => void>()
+  fake.appListeners.get('will-quit')?.({ preventDefault })
+  return preventDefault.mock.calls.length > 0
+}
+
+/**
+Has the page take calls, and a client make one that the page gets and never answers
+*/
+async function callInWindow(url: string): Promise<{ answer: Promise<string> }> {
+  fake.mainFrame.url = APP_PAGE_URL
+  await fake.ipcHandlers.get('mcp:attach')?.({ senderFrame: fake.mainFrame })
+  const request = async (): Promise<string> => {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${MCP_KEY}`,
+        'Content-Type': 'application/json',
+        'MCP-Protocol-Version': '2025-11-25'
+      },
+      body: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_studio_state"}}'
+    })
+    return response.text()
+  }
+  const answer = request()
+  await expect.poll(() => fake.calls).toContain('window.send mcp:tool-call')
+  return { answer }
+}
+
 describe('main start: MCP server', () => {
   beforeEach(prepare)
 
@@ -429,21 +489,58 @@ describe('main start: MCP server', () => {
   it('starts it after the window when it is turned on, and ends it with the app', async () => {
     expect.assertions(4)
 
-    const settings = { enabled: true, key: 'a1'.repeat(32) }
-    writeFileSync(profile('mcp-server.json'), JSON.stringify(settings))
-    await startMain()
-    const listeningLine = (): string =>
-      fake.calls.find((call) => call.startsWith('log [mcp] Listening on 127.0.0.1:')) ?? ''
-    await expect.poll(listeningLine).not.toBe('')
-    const line = listeningLine()
-    const url = `http://127.0.0.1:${line.split(':').at(-1) ?? ''}/mcp`
+    const { line, url } = await startListening()
 
     expect(fake.calls.indexOf('log Main window created')).toBeLessThan(fake.calls.indexOf(line))
     // Without the key it is turned away, which also shows it is there
     await expect(fetch(url)).resolves.toMatchObject({ status: 405 })
 
-    fake.appListeners.get('will-quit')?.()
+    isQuitHeldBack()
 
     await expect.poll(async () => isAnswered(url)).toBe(false)
   })
+
+  it('answers a running call before the app goes, and holds the app back only once', async () => {
+    expect.assertions(7)
+
+    const { url } = await startListening()
+    const { answer } = await callInWindow(url)
+
+    expect(isQuitHeldBack()).toBe(true)
+    await expect(answer).resolves.toContain('server-off')
+    await expect.poll(() => fake.calls).toContain('app.quit')
+    expect(isQuitHeldBack()).toBe(false)
+    expect(fake.calls.filter((call) => call === 'app.quit')).toHaveLength(1)
+  })
+
+  it('asks to quit again only when the event it held back is over, as Electron ignores it before', async () => {
+    expect.assertions(3)
+
+    await startMain()
+
+    expect(isQuitHeldBack()).toBe(true)
+
+    // The event is over once every promise that settles by itself has
+    for (let turn = 0; turn < 100; turn += 1) await Promise.resolve()
+
+    expect(fake.calls).not.toContain('app.quit')
+    await expect.poll(() => fake.calls).toContain('app.quit')
+  })
+
+  it.each(['did-start-loading', 'render-process-gone', 'closed'])(
+    'answers a running call when its page is gone: %s',
+    async (event) => {
+      expect.assertions(4)
+
+      const { url } = await startListening()
+      const { answer } = await callInWindow(url)
+      fake.pageListeners.get(event)?.()
+
+      await expect(answer).resolves.toContain('not-ready')
+
+      isQuitHeldBack()
+
+      await expect.poll(async () => isAnswered(url)).toBe(false)
+    }
+  )
 })

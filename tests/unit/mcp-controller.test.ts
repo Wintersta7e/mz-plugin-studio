@@ -30,7 +30,8 @@ async function started() {
     appVersion: '1.2.3',
     log,
     dialog: { showMessageBox: vi.fn<(...args: unknown[]) => Promise<MessageBoxReturnValue>>() },
-    writeClipboard: vi.fn<(text: string) => Promise<void>>()
+    writeClipboard: vi.fn<(text: string) => Promise<void>>(),
+    sendCall: vi.fn<() => void>()
   })
   await controller.start()
   return controller

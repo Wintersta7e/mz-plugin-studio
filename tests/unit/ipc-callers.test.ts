@@ -126,7 +126,13 @@ const fakeDependencies: MainDependencies = {
   openLogFolder: unused,
   setLogLevel: unused,
   flushStorage: unused,
-  mcp: { status: unused, configure: unused, copyConnection: unused }
+  mcp: {
+    status: unused,
+    configure: unused,
+    copyConnection: unused,
+    attach: unused,
+    result: unused
+  }
 }
 
 /**

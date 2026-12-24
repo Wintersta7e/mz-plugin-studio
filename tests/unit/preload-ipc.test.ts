@@ -239,12 +239,35 @@ describe('preload MCP server', () => {
 
     await callMember(mcp, 'configure', { newKey: true })
     await callMember(mcp, 'copyConnection')
+    await callMember(mcp, 'attach')
+    await callMember(mcp, 'toolResult', '1', { ok: true, value: {} })
 
     expect(electron.ipcRenderer.invoke.mock.calls).toStrictEqual([
       ['mcp:status'],
       ['mcp:configure', { newKey: true }],
-      ['mcp:copy-connection']
+      ['mcp:copy-connection'],
+      ['mcp:attach'],
+      ['mcp:tool-result', '1', { ok: true, value: {} }]
     ])
+  })
+
+  it('hands the page each call main sends, without the event it came with', async () => {
+    expect.assertions(2)
+
+    const exposed = await loadPreload()
+    const api = exposed.get('api')
+    const mcp: unknown =
+      typeof api === 'object' && api !== null ? Reflect.get(api, 'mcp') : undefined
+    const callback = vi.fn<(call: unknown) => void>()
+    callMember(mcp, 'onToolCall', callback)
+    const added = electron.ipcRenderer.on.mock.calls.filter(
+      ([channel]) => channel === 'mcp:tool-call'
+    )
+    const call = { callId: '1', tool: 'get_studio_state', args: {} }
+    added.at(0)?.[1]({ sender: 'main' }, call)
+
+    expect(added).toHaveLength(1)
+    expect(callback.mock.calls).toStrictEqual([[call]])
   })
 })
 

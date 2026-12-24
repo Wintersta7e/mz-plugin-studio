@@ -123,7 +123,9 @@ export function fakeMainDependencies(
     mcp: {
       status: vi.fn<MainDependencies['mcp']['status']>().mockResolvedValue({ state: 'off' }),
       configure: vi.fn<MainDependencies['mcp']['configure']>().mockResolvedValue({ state: 'off' }),
-      copyConnection: vi.fn<MainDependencies['mcp']['copyConnection']>().mockResolvedValue()
+      copyConnection: vi.fn<MainDependencies['mcp']['copyConnection']>().mockResolvedValue(),
+      attach: vi.fn<MainDependencies['mcp']['attach']>(),
+      result: vi.fn<MainDependencies['mcp']['result']>()
     }
   }
 }

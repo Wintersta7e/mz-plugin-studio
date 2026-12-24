@@ -58,7 +58,10 @@ const api: API = {
   mcp: {
     status: async () => invoke(IPC_CHANNELS.MCP_STATUS),
     configure: async (change) => invoke(IPC_CHANNELS.MCP_CONFIGURE, change),
-    copyConnection: async () => invoke(IPC_CHANNELS.MCP_COPY_CONNECTION)
+    copyConnection: async () => invoke(IPC_CHANNELS.MCP_COPY_CONNECTION),
+    onToolCall: (callback) => subscribe(IPC_CHANNELS.MCP_TOOL_CALL, callback),
+    toolResult: async (callId, result) => invoke(IPC_CHANNELS.MCP_TOOL_RESULT, callId, result),
+    attach: async () => invoke(IPC_CHANNELS.MCP_ATTACH)
   }
 }
 

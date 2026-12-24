@@ -2,6 +2,7 @@ import log from 'electron-log/renderer'
 import { Component, StrictMode, type ErrorInfo, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { startMcpExecutor } from './lib/mcp/executor'
 import { forwardPolicyViolations } from './lib/policy-violations'
 import { installDefaultPolicy } from './lib/trusted-types'
 import './styles/globals.css'
@@ -73,3 +74,5 @@ createRoot(root).render(
     </ErrorBoundary>
   </StrictMode>
 )
+
+void startMcpExecutor()
