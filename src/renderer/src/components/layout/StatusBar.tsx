@@ -84,7 +84,6 @@ function SkippedStatus({
     <>
       <button
         type="button"
-        aria-label={text}
         className="flex items-center gap-1 text-amber-400 hover:text-amber-300"
         onClick={() => {
           setIsShowingSkipped(true)
@@ -133,7 +132,6 @@ function DependencyStatus({
     <>
       <button
         type="button"
-        aria-label={isHealthy ? 'All dependencies satisfied' : issuesText}
         className={cn(
           'flex items-center gap-1',
           isHealthy && 'text-emerald-400',

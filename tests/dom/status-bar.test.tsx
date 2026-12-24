@@ -126,7 +126,7 @@ describe('status bar', () => {
     render(<StatusBar />)
     await openProject([header('Alpha'), header('Beta', ['Alpha'])])
 
-    expect(screen.getByRole('button', { name: 'All dependencies satisfied' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dependencies OK' })).toBeInTheDocument()
   })
 
   it('a project with two dependency issues counts them and lists both on click', async () => {

@@ -82,6 +82,7 @@
 - The status bar says **Saved** only after a save, and an edit right after it takes the word away. Before, it also said so when you left a plugin with unsaved changes for a saved one, or closed it without saving, and after such an edit it stood beside **(modified)**.
 - The status bar names no plugin while none is open. Before, it said **Plugin: NewPlugin** on the welcome screen and after you closed the last plugin.
 - In the template dialog, the note that stands in for the code until you choose a template, the selected **Favorites** and **Recent** entries, and the number beside the selected entry are as easy to read as other small text.
+- A screen reader reads the status bar's dependency entry as the words it shows, "Dependencies OK". Before, it had a name of its own that voice control could not match to them.
 
 ### Security
 
