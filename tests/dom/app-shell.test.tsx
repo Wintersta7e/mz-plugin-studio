@@ -608,6 +608,40 @@ describe('app shell: keyboard shortcuts', APP_TIMEOUT, () => {
   })
 })
 
+describe('app shell: keys that act on a plugin with none open', APP_TIMEOUT, () => {
+  beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)
+
+  beforeEach(shellSetUp)
+
+  afterEach(tearDown)
+
+  it('ctrl+S asks for no file and writes none', async () => {
+    expect.hasAssertions()
+
+    render(<App />)
+    await userEvent.setup().keyboard('{Control>}s{/Control}')
+
+    expect(globalThis.api.dialog.saveFile).not.toHaveBeenCalled()
+
+    act(() => {
+      useProjectStore.getState().setProject(sampleProject())
+    })
+    await userEvent.setup().keyboard('{Control>}s{/Control}')
+
+    expect(globalThis.api.plugin.save).not.toHaveBeenCalled()
+    expect(useToastStore.getState().toasts).toStrictEqual([])
+  })
+
+  it('f5 opens no plugin', async () => {
+    expect.hasAssertions()
+
+    render(<App />)
+    await userEvent.setup().keyboard('[F5]')
+
+    expect(usePluginStore.getState().openPlugins).toStrictEqual([])
+  })
+})
+
 const showButton = (): HTMLElement => screen.getByRole('button', { name: 'Show code preview' })
 const isCollapsed = (): boolean => useUIStore.getState().previewCollapsed
 

@@ -462,9 +462,13 @@ function restoreFromHistory(snapshot: Omit<PluginDefinition, 'rawSource'> | null
     )
 }
 
-// The plugin open in the editor
+// The plugin open in the editor; an empty one while none is open
 function currentPlugin(): PluginDefinition {
   return usePluginStore.getState().plugin
+}
+
+function hasOpenPlugin(): boolean {
+  return usePluginStore.getState().openPlugins.length > 0
 }
 
 // Runs one save at a time: a save asked for while one runs is dropped
@@ -497,6 +501,7 @@ function fileActions({
 }: ShortcutHandlers): Pick<CommandActions, FileCommand> {
   return {
     save: () => {
+      if (!hasOpenPlugin()) return
       runSave(isSavingRef, async () => {
         await savePlugin(currentPlugin().id, 'save')
       })
@@ -547,7 +552,7 @@ function shortcutActions(handlers: ShortcutHandlers): CommandActions {
       restoreFromHistory(useHistoryStore.getState().redo(currentPlugin()))
     },
     'regenerate-preview': () => {
-      usePluginStore.getState().setPlugin({ ...currentPlugin() })
+      if (hasOpenPlugin()) usePluginStore.getState().setPlugin({ ...currentPlugin() })
     },
     'open-settings': () => {
       handlers.openSettings('editor')
