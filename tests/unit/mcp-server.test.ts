@@ -387,7 +387,8 @@ describe('protocol of the MCP server: calls', () => {
     const args = { tabId: 'my-tab', operations: [{ op: 'setCustomCode', code: 7 }] }
     const refusal = {
       kind: 'invalid-arguments',
-      message: '/operations/0/code must be a string'
+      message:
+        '/operations/0/code must be a string. Nothing was done. Correct the arguments and call edit_plugin again.'
     }
 
     await expect(
@@ -396,6 +397,24 @@ describe('protocol of the MCP server: calls', () => {
     expect(onCall).not.toHaveBeenCalled()
     expect(lines).toStrictEqual(['[mcp] edit_plugin: invalid-arguments'])
   })
+
+  it.each(MCP_TOOLS)(
+    'says of a refused call to %s that nothing was done, and to send it corrected',
+    async (name) => {
+      expect.assertions(3)
+
+      const next = `Nothing was done. Correct the arguments and call ${name} again.`
+      const problem = new RegExp(String.raw`^/\w+ is (?:required|not a field here)\. ${next}$`)
+
+      await expect(ask('tools/call', { name, arguments: { nonsense: 1 } })).resolves.toMatchObject({
+        result: { structuredContent: { message: expect.stringMatching(problem) as unknown } }
+      })
+      await expect(ask('tools/call', { name, arguments: [] })).resolves.toMatchObject({
+        error: { message: `arguments must be an object. ${next}` }
+      })
+      expect(onCall).not.toHaveBeenCalled()
+    }
+  )
 
   it('talks to the official client', async () => {
     expect.assertions(3)

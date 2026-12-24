@@ -116,6 +116,12 @@ function callResult(answer: McpCallAnswer): object {
 }
 
 /**
+What a client is told of a call whose arguments are wrong
+*/
+const badArguments = (tool: McpToolName, problem: string): string =>
+  `${problem}. Nothing was done. Correct the arguments and call ${tool} again.`
+
+/**
 Whether a call's arguments are what its tool's published schema allows; `refuse` gets why not
 */
 function isAllowed(
@@ -123,7 +129,7 @@ function isAllowed(
   refuse: (reason: string) => void
 ): request is McpToolRequest {
   const problem = checkSchema(MCP_TOOL_DESCRIPTORS[request.tool].inputSchema, request.args)
-  if (problem !== undefined) refuse(problem)
+  if (problem !== undefined) refuse(badArguments(request.tool, problem))
   return problem === undefined
 }
 
@@ -171,7 +177,9 @@ async function answerRequest(
       const tool = toolNamed(params['name'])
       if (tool === undefined) return failure(INVALID_PARAMS, 'Unknown tool')
       const args = params['arguments'] ?? {}
-      if (!isRecord(args)) return failure(INVALID_PARAMS, 'arguments must be an object')
+      if (!isRecord(args)) {
+        return failure(INVALID_PARAMS, badArguments(tool, 'arguments must be an object'))
+      }
       const answer = await answerCall({ tool, args }, dependencies)
       if (answer === 'queue-full') {
         return { status: 503, body: errorBody(REFUSED, QUEUE_FULL, id), refusal: QUEUE_FULL }
