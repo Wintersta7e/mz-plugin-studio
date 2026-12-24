@@ -270,7 +270,7 @@ type Tone = Readonly<{ button: string; badge: string }>
 
 const PRIMARY_TONE: Tone = {
   button: 'bg-primary text-primary-foreground shadow-xs',
-  badge: 'bg-primary-foreground/20 text-primary-foreground'
+  badge: 'bg-primary-foreground text-primary'
 }
 
 const QUICK_VIEWS = [
@@ -279,14 +279,14 @@ const QUICK_VIEWS = [
     icon: Star,
     label: 'Favorites',
     spacing: '',
-    tone: { button: 'bg-amber-500 text-white shadow-xs', badge: 'bg-white/20 text-white' }
+    tone: { button: 'bg-amber-500 text-black shadow-xs', badge: 'bg-black text-amber-500' }
   },
   {
     mode: 'recent',
     icon: Clock,
     label: 'Recent',
     spacing: 'mt-0.5',
-    tone: { button: 'bg-blue-500 text-white shadow-xs', badge: 'bg-white/20 text-white' }
+    tone: { button: 'bg-blue-600 text-white shadow-xs', badge: 'bg-white text-blue-600' }
   },
   { mode: 'all', icon: Search, label: 'All', spacing: 'mt-0.5', tone: PRIMARY_TONE }
 ] as const
@@ -641,7 +641,7 @@ function PreviewBody({
     )
   }
   return (
-    <p className="font-mono text-sm text-gray-500">
+    <p className="font-mono text-sm text-gray-400">
       {hasTemplate
         ? '// Configure the fields above to generate code'
         : '// Select a template to preview the generated code'}
