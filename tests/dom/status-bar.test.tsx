@@ -146,6 +146,21 @@ describe('status bar', () => {
       within(dialog).getByText('"Beta" requires "Delta" but it was not found in the project')
     ).toBeInTheDocument()
   })
+
+  it('a project with a warning and no error counts it and lists it on click', async () => {
+    expect.hasAssertions()
+
+    const user = userEvent.setup()
+    render(<StatusBar />)
+    await openProject([header('Beta', ['Alpha']), header('Alpha')])
+    await user.click(screen.getByRole('button', { name: '1 dependency issue' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Dependency Issues' })
+
+    expect(within(dialog).getByText('1 issue found in project plugins')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('"Beta" depends on "Alpha" but loads before it')
+    ).toBeInTheDocument()
+  })
 })
 
 const edit = (): void => {
