@@ -144,6 +144,15 @@ function openTab(name?: string, description?: string): string {
   return plugin.id
 }
 
+// Opens a new, unsaved plugin named `name` with `code` in its Code tab.
+function openTabWithCode(name: string, code: string): string {
+  const id = openTab(name)
+  act(() => {
+    usePluginStore.getState().setCustomCode(code)
+  })
+  return id
+}
+
 // Opens `file` of `project` as the plugin browser does: the tab and the file it was read from.
 async function openFromProject(project: string, file: string): Promise<string> {
   const loaded = await globalThis.api.plugin.load(project, file)
@@ -892,13 +901,7 @@ describe('app save: save all of code with syntax the game engine lacks', APP_TIM
       ['Beta', 'const fine = 1;'],
       ['Gamma', 'const word = /a/d;']
     ]
-    const tabs = newer.map(([name, code]) => {
-      const id = openTab(name)
-      act(() => {
-        usePluginStore.getState().setCustomCode(code)
-      })
-      return id
-    })
+    const tabs = newer.map(([name, code]) => openTabWithCode(name, code))
     render(<App />)
     pressSaveAll()
     await toastsShow([
@@ -920,13 +923,7 @@ describe('app save: save all of code with syntax the game engine lacks', APP_TIM
       ['Gamma', 'let broken = ;'],
       ['Delta', 'const word = /a/d;']
     ]
-    const tabs = codes.map(([name, code]) => {
-      const id = openTab(name)
-      act(() => {
-        usePluginStore.getState().setCustomCode(code)
-      })
-      return id
-    })
+    const tabs = codes.map(([name, code]) => openTabWithCode(name, code))
     render(<App />)
     pressSaveAll()
     await toastCount(1)
