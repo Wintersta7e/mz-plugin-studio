@@ -92,11 +92,15 @@ async function ask(method: string, params?: object): Promise<unknown> {
   return JSON.parse(body)
 }
 
+async function startWith(key: string): Promise<void> {
+  current.server = createMcpServer({ getKey: () => key, appVersion: '1.2.3', onCall, log })
+  current.port = await current.server.listen(0)
+}
+
 async function startServer(): Promise<void> {
   lines.length = 0
   onCall.mockReset().mockReturnValue({ ok: false, ...NOT_READY })
-  current.server = createMcpServer({ getKey: () => KEY, appVersion: '1.2.3', onCall, log })
-  current.port = await current.server.listen(0)
+  await startWith(KEY)
 }
 
 async function stopServer(): Promise<void> {
@@ -185,6 +189,30 @@ describe('front door of the MCP server: what it says', () => {
   beforeEach(startServer)
 
   afterEach(stopServer)
+
+  it.each([
+    ['no key', undefined],
+    ['an empty key', 'Bearer '],
+    ['any key', `Bearer ${KEY}`]
+  ])('turns %s away while it has no key of its own', async (_name, Authorization) => {
+    expect.hasAssertions()
+
+    await stopServer()
+    await startWith('')
+
+    await expect(send({ headers: { Authorization }, body: PING })).resolves.toMatchObject({
+      status: 401
+    })
+  })
+
+  it('turns a body that says it is over the limit away before any of it comes', async () => {
+    expect.hasAssertions()
+
+    // Nothing follows the headers, so a server that waited for the body would never answer
+    const headers = { 'Content-Length': String(MCP_MAX_REQUEST_BYTES + 1) }
+
+    await expect(send({ headers })).resolves.toMatchObject({ status: 413 })
+  })
 
   it('says which method and which kind of key it takes', async () => {
     expect.assertions(2)

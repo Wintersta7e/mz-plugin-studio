@@ -30,8 +30,14 @@ interface Refusal {
 
 const TOO_LARGE: Refusal = { status: 413, reason: 'The body is too large' }
 
+/**
+Whether a request holds the key. A request that names none and a server that has none never match,
+not even each other.
+*/
 function isKeyHeld(authorization: string | undefined, key: string): boolean {
-  const given = Buffer.from(/^Bearer (\S+)$/i.exec(authorization ?? '')?.[1] ?? '')
+  const bearer = /^Bearer (\S+)$/i.exec(authorization ?? '')?.[1]
+  if (bearer === undefined || key === '') return false
+  const given = Buffer.from(bearer)
   const expected = Buffer.from(key)
   return given.length === expected.length && timingSafeEqual(given, expected)
 }
