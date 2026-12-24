@@ -25,6 +25,7 @@ import { createDialogHandlers, type DialogPort } from '../../src/main/ipc/dialog
 import { savePluginFile } from '../../src/main/ipc/plugin'
 import { generatePlugin } from '../../src/renderer/src/lib/generator'
 import { didReloadFromProject } from '../../src/renderer/src/lib/raw-mode'
+import { saveTabToProject } from '../../src/renderer/src/lib/save-plugin'
 import {
   useHistoryStore,
   usePluginStore,
@@ -836,6 +837,122 @@ describe('app save: an edit during a save', APP_TIMEOUT, () => {
     expect(baseOf(id)).toStrictEqual({ path: fileIn('Alpha.js'), sha256: sha(bytes) })
   })
 })
+
+// The line of `code` that holds `text`, counted from 1.
+const lineOf = (code: string, text: string): number =>
+  code.split('\n').findIndex((line) => line.includes(text)) + 1
+
+describe('app save: one tab into the project, for its caller to record', APP_TIMEOUT, () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('writes the tab and returns its record, leaving the store and the toasts alone', async () => {
+    expect.hasAssertions()
+
+    vi.stubGlobal('api', createMainApi())
+    const id = openTabWithCode('Alpha', 'const word = /a/d;')
+    const code = generatePlugin(openTabOf(id))
+    const before = usePluginStore.getState()
+
+    await expect(saveTabToProject(id, temporary.root)).resolves.toStrictEqual({
+      status: 'saved',
+      record: {
+        id,
+        saved: openTabOf(id),
+        path: fileIn('Alpha.js'),
+        sha256: sha(code),
+        written: code
+      },
+      parseError: null,
+      engineResidual: ['the regular expression flag d']
+    })
+    await expect(readText(fileIn('Alpha.js'))).resolves.toBe(code)
+    expect(usePluginStore.getState()).toBe(before)
+    expect(toasts()).toStrictEqual([])
+  })
+
+  it('leaves an error of the write to its caller', async () => {
+    expect.hasAssertions()
+
+    vi.stubGlobal('api', createMainApi({ overrides: { plugin: { save: saveFailingGamma() } } }))
+    const id = openTab('Gamma')
+
+    await expect(saveTabToProject(id, temporary.root)).rejects.toThrow('disk full')
+    expect(isDirty(id)).toBe(true)
+  })
+})
+
+describe(
+  'app save: one tab into the project, for its caller to record: faults and refusals',
+  APP_TIMEOUT,
+  () => {
+    beforeEach(setUp)
+
+    afterEach(tearDown)
+
+    it('returns what is wrong with written code, and the line where later code would break the file', async () => {
+      expect.hasAssertions()
+
+      vi.stubGlobal('api', createMainApi())
+      const broken = 'let broken = ;'
+      const id = openTabWithCode('Alpha', broken)
+      const line = lineOf(generatePlugin(openTabOf(id)), broken)
+
+      const saved = await saveTabToProject(id, temporary.root)
+
+      expect(saved).toMatchObject({
+        status: 'saved',
+        syntaxWarning: { line, message: "Unexpected token ';'" }
+      })
+      expect('parseError' in saved && saved.parseError).toMatch(/^Unexpected token \(/)
+
+      const compiles = 'var a = 1;'
+      await writeFile(fileIn('Alpha.js'), compiles)
+      act(() => {
+        usePluginStore.setState({
+          baseByPluginId: { [id]: { path: fileIn('Alpha.js'), sha256: sha(compiles) } }
+        })
+      })
+
+      await expect(saveTabToProject(id, temporary.root)).resolves.toStrictEqual({
+        status: 'refused',
+        kind: 'would-break',
+        line
+      })
+      await expect(readText(fileIn('Alpha.js'))).resolves.toBe(compiles)
+    })
+
+    it('refuses without asking when it cannot tell what the file held, or regenerating is unconfirmed', async () => {
+      expect.hasAssertions()
+
+      vi.stubGlobal('api', createMainApi())
+      const project = await copyProject()
+      const loaded = await globalThis.api.plugin.load(project, FILE)
+      const { id } = loaded.plugin
+      act(() => {
+        usePluginStore.getState().openPlugin(loaded.plugin, { path: loaded.path, sha256: null })
+      })
+      editMeta({ description: 'Edited' })
+
+      await expect(saveTabToProject(id, project)).resolves.toStrictEqual({
+        status: 'refused',
+        kind: 'unconfirmed'
+      })
+
+      act(() => {
+        useUIStore.getState().setRawModeForPlugin(id, false)
+      })
+
+      await expect(saveTabToProject(id, project)).resolves.toStrictEqual({
+        status: 'refused',
+        kind: 'needs-confirmation'
+      })
+      expect(sha(await readBytes(loaded.path))).toBe(loaded.sha256)
+      expect(messages()).toStrictEqual([])
+    })
+  }
+)
 
 describe('app save: save all', APP_TIMEOUT, () => {
   beforeAll(loadPreview, LOAD_PREVIEW_TIMEOUT_MS)

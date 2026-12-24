@@ -3,7 +3,7 @@ import { usePluginStore, type SaveRecord } from '../stores/plugin-store'
 import { useProjectStore } from '../stores/project-store'
 import { NOTICE_MS, useToastStore } from '../stores/toast-store'
 import type { PluginDefinition } from '../types/plugin'
-import type { SaveGuard, SaveResult } from '../../../shared/ipc-types'
+import type { SaveGuard, SaveResult, SyntaxProblem } from '../../../shared/ipc-types'
 import type { NotSavedKind, SaveRefusal } from '../../../shared/save-refusal'
 import {
   fileNameMismatch,
@@ -12,7 +12,13 @@ import {
   type ParseFindings,
   saveFileName
 } from './plugin-output'
-import { didReloadFromProject, isSameFile, prepareSave, showDiff } from './raw-mode'
+import {
+  didReloadFromProject,
+  isSameFile,
+  prepareSave,
+  type SavePreparation,
+  showDiff
+} from './raw-mode'
 import { userMessage } from './utilities'
 
 /**
@@ -60,14 +66,6 @@ function findOpenPlugin(pluginId: string): PluginDefinition {
 
 const guardFor = (pluginId: string): SaveGuard => ({
   base: usePluginStore.getState().baseByPluginId[pluginId] ?? null
-})
-
-const recordOf = (plugin: PluginDefinition, result: Written, written: string): SaveRecord => ({
-  id: plugin.id,
-  saved: plugin,
-  path: result.path,
-  sha256: result.sha256,
-  written
 })
 
 /**
@@ -255,22 +253,36 @@ async function chooseFilePath(
 }
 
 /**
-A plugin's written file: main's result, the code in it and what the parse of that code tells
+A plugin's written file: its record for the store and what is wrong with the code in it
 */
 interface SavedFile extends ParseFindings {
-  plugin: PluginDefinition
-  result: Written
-  code: string
+  record: SaveRecord
+  syntaxWarning?: SyntaxProblem
+}
+
+/**
+The file main wrote, as `result` tells, from the code `prepared` for it
+*/
+function savedFile(
+  { plugin, code, parseError, engineResidual }: Extract<SavePreparation, { status: 'ready' }>,
+  { path, sha256, syntaxWarning }: Written
+): SavedFile {
+  return {
+    record: { id: plugin.id, saved: plugin, path, sha256, written: code },
+    parseError,
+    engineResidual,
+    ...(syntaxWarning !== undefined && { syntaxWarning })
+  }
 }
 
 /**
 What is wrong with a saved file's code, one warning per fault: that it does not compile, or else
 that it is not valid at the level of the game's engine, and the syntax that engine lacks.
 */
-function saveWarnings({ result, parseError, engineResidual }: SavedFile): string[] {
+function saveWarnings({ syntaxWarning, parseError, engineResidual }: SavedFile): string[] {
   const warnings: string[] = []
-  if (result.syntaxWarning !== undefined) {
-    const { line, message } = result.syntaxWarning
+  if (syntaxWarning !== undefined) {
+    const { line, message } = syntaxWarning
     const at = line === null ? '' : ` (line ${String(line)})`
     warnings.push(`Saved, but the file does not compile${at}: ${message}`)
   } else if (parseError !== null) {
@@ -290,7 +302,7 @@ function saveWarnings({ result, parseError, engineResidual }: SavedFile): string
 Records a written save and reports it in a toast, with a warning for each fault of its code.
 */
 function reportSave(mode: SaveMode, project: { path: string } | null, saved: SavedFile): void {
-  const { plugin, result, code } = saved
+  const { saved: plugin, path } = saved.record
   const addToast = useToastStore.getState().addToast
   // An export to the file Ctrl+S writes is a save; else, with a project open, Export writes a
   // copy and the tab's file is still the project's
@@ -298,18 +310,18 @@ function reportSave(mode: SaveMode, project: { path: string } | null, saved: Sav
     mode === 'save' ||
     (project !== null &&
       plugin.meta.name !== '' &&
-      isSameFile(result.path, `${project.path}/js/plugins/${saveFileName(plugin)}`))
+      isSameFile(path, `${project.path}/js/plugins/${saveFileName(plugin)}`))
   if (isSaved || project === null) {
-    usePluginStore.getState().recordSaves([recordOf(plugin, result, code)])
+    usePluginStore.getState().recordSaves([saved.record])
   }
   addToast({
     type: 'success',
-    message: isSaved ? 'Plugin saved' : `Exported to ${result.path}`
+    message: isSaved ? 'Plugin saved' : `Exported to ${path}`
   })
   for (const message of saveWarnings(saved)) {
     addToast({ type: 'warning', message, duration: NOTICE_MS })
   }
-  log.info(`[save] Saved ${result.path}`)
+  log.info(`[save] Saved ${path}`)
 }
 
 // What one save of a tab did: wrote it, was refused before writing, or was ended in a prompt, by
@@ -338,7 +350,9 @@ async function saveAsking(pluginId: string, mode: SaveMode): Promise<TabSave> {
     write = async (guard) => globalThis.api.plugin.saveToPath(chosen, code, guard)
   }
   const result = await writeAsking(plugin, write)
-  return typeof result === 'string' ? { status: result } : { ...prepared, status: 'saved', result }
+  return typeof result === 'string'
+    ? { status: result }
+    : { status: 'saved', ...savedFile(prepared, result) }
 }
 
 /**
@@ -390,44 +404,62 @@ function skip(
 Notes in `outcome` a tab Save All wrote, with what `saveWarnings` would warn of.
 */
 function noteSaved(outcome: SaveAllOutcome, saved: SavedFile): void {
-  const { plugin, result, code, parseError, engineResidual } = saved
-  outcome.records.push(recordOf(plugin, result, code))
+  const { record, syntaxWarning, parseError, engineResidual } = saved
+  outcome.records.push(record)
   const faults = [...engineResidual]
-  if (result.syntaxWarning !== undefined) {
-    const { line, message } = result.syntaxWarning
+  if (syntaxWarning !== undefined) {
+    const { line, message } = syntaxWarning
     faults.unshift(line === null ? message : `line ${String(line)}: ${message}`)
   } else if (parseError !== null) faults.unshift(parseError)
-  if (faults.length > 0) outcome.unrunnable.push(`${plugin.meta.name} (${faults.join(', ')})`)
+  if (faults.length > 0) outcome.unrunnable.push(`${record.saved.meta.name} (${faults.join(', ')})`)
+}
+
+// What a save that asks nothing did with a tab: wrote it, or left the file as it was; `line` is the
+// line of the new code that would stop the file compiling, when known
+type TabSaveOutcome =
+  ({ status: 'saved' } & SavedFile) | { status: 'refused'; kind: NotSavedKind; line?: number }
+
+/**
+Writes one open tab into the project at `projectPath` without asking: a save that needs an answer
+is refused. The caller records what was written and reports it; an error of the write is thrown.
+@internal exported for tests
+*/
+export async function saveTabToProject(
+  tabId: string,
+  projectPath: string
+): Promise<TabSaveOutcome> {
+  const prepared = await prepareSave(tabId, { ask: false })
+  if (prepared.status !== 'ready') {
+    // A save ended in a prompt is one nobody confirmed; without prompts none ends that way
+    const kind = prepared.status === 'refused' ? prepared.refusal : 'needs-confirmation'
+    return { status: 'refused', kind }
+  }
+  const { plugin, code } = prepared
+  const guard = guardFor(tabId)
+  const result = await globalThis.api.plugin.save(projectPath, saveFileName(plugin), code, guard)
+  if (result.success) return { status: 'saved', ...savedFile(prepared, result) }
+  const line = result.conflict === 'would-break' ? result.syntaxError?.line : undefined
+  return {
+    status: 'refused',
+    kind: isUnconfirmed(plugin, guard, result) ? 'unconfirmed' : result.conflict,
+    ...(typeof line === 'number' && { line })
+  }
 }
 
 /**
 Save All's save of one tab into the project at `projectPath`, noted in `outcome`.
 */
-async function saveTab(
-  tab: PluginDefinition,
-  projectPath: string,
-  outcome: SaveAllOutcome
-): Promise<void> {
-  const prepared = await prepareSave(tab.id, { ask: false })
-  if (prepared.status === 'refused') {
-    skip(outcome, tab, prepared.refusal, tab.meta.name)
+async function saveTab(tabId: string, projectPath: string, outcome: SaveAllOutcome): Promise<void> {
+  // As the save finds it: an earlier tab's save may have left time to rename this one
+  const plugin = findOpenPlugin(tabId)
+  const saved = await saveTabToProject(tabId, projectPath)
+  if (saved.status === 'saved') {
+    noteSaved(outcome, saved)
     return
   }
-  if (prepared.status !== 'ready') return
-  const { plugin, code } = prepared
-  const guard = guardFor(plugin.id)
-  const result = await globalThis.api.plugin.save(projectPath, saveFileName(plugin), code, guard)
-  if (result.success) {
-    noteSaved(outcome, { ...prepared, result })
-  } else {
-    const line = result.conflict === 'would-break' ? result.syntaxError?.line : undefined
-    skip(
-      outcome,
-      plugin,
-      isUnconfirmed(plugin, guard, result) ? 'unconfirmed' : result.conflict,
-      typeof line === 'number' ? `${plugin.meta.name} (line ${String(line)})` : plugin.meta.name
-    )
-  }
+  const { name } = plugin.meta
+  const label = saved.line === undefined ? name : `${name} (line ${String(saved.line)})`
+  skip(outcome, plugin, saved.kind, label)
 }
 
 /**
@@ -529,7 +561,9 @@ export async function saveAllPlugins({
   }
   for (const [index, tab] of dirtyPlugins.entries()) {
     try {
-      await (project === null ? saveTabAsking(tab, outcome) : saveTab(tab, project.path, outcome))
+      await (project === null
+        ? saveTabAsking(tab, outcome)
+        : saveTab(tab.id, project.path, outcome))
     } catch (error: unknown) {
       log.error('[save-all]', tab.meta.name, error)
       outcome.failed.push(`${tab.meta.name} (${userMessage(error)})`)
