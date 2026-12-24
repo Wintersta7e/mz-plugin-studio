@@ -60,7 +60,6 @@
         "src/renderer/src/lib/generator/own-name.ts": 100,
         "src/renderer/src/lib/generator/custom-code.ts": 0,
         "src/renderer/src/lib/generator/rename-command.ts": 0,
-        "src/renderer/src/lib/generator/template-registry-loader.ts": 0,
         "src/renderer/src/lib/generator/templates/index.ts": 100,
         "src/renderer/src/lib/generator/templates/types.ts": 100,
         "src/renderer/src/lib/generator/templates/actor-party.ts": 100,

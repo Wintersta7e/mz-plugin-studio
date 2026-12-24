@@ -1,6 +1,5 @@
 import { lazy, Suspense, useState, type ReactElement } from 'react'
 import { HostSkeleton } from '../layout/HostSkeleton'
-import { loadTemplateRegistry } from '../../lib/generator/template-registry-loader'
 import type { CodeTemplate } from '../../lib/generator/templates'
 import { usePluginStore, useSettingsStore, useToastStore, useUIStore } from '../../stores'
 import { createEmptyPlugin, type PluginDefinition } from '../../types/plugin'
@@ -22,14 +21,6 @@ function openCreated(plugin: PluginDefinition): void {
   requestNameFocus(plugin.id)
 }
 
-async function announceCreated(templateId: string): Promise<void> {
-  const { getTemplate } = await loadTemplateRegistry()
-  useToastStore.getState().addToast({
-    type: 'success',
-    message: `Created a plugin from ${getTemplate(templateId)?.name ?? templateId}`
-  })
-}
-
 // Mounted while the dialog is open, so each time it makes a plugin of its own
 function QuickCreateDialog({ onClose }: Readonly<{ onClose: () => void }>): ReactElement {
   const [plugin] = useState(() => createEmptyPlugin(useSettingsStore.getState().defaultAuthor))
@@ -41,7 +32,9 @@ function QuickCreateDialog({ onClose }: Readonly<{ onClose: () => void }>): Reac
       customCode: code,
       commands: command === undefined ? [] : [command]
     })
-    void announceCreated(template.id)
+    useToastStore
+      .getState()
+      .addToast({ type: 'success', message: `Created a plugin from ${template.name}` })
   }
 
   return (
