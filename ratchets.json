@@ -14,7 +14,7 @@
         "branches": 95
       },
       "src/preload": {
-        "lines": 50,
+        "lines": 53,
         "branches": 0
       },
       "src/shared": {
@@ -27,7 +27,7 @@
       },
       "src/renderer/src/lib": {
         "lines": 97,
-        "branches": 92
+        "branches": 93
       },
       "src/renderer/src/lib/generator": {
         "lines": 99,

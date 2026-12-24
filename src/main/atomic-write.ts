@@ -32,12 +32,14 @@ async function renameRetrying(from: string, to: string): Promise<void> {
 /**
 Replaces `target` with `bytes` through a temporary file beside it, so a write that fails
 part-way leaves the file as it was. An existing target keeps its permissions, and a link is
-written through to the file it names.
+written through to the file it names. A new target gets the permissions `newMode`, as does the
+temporary file from the moment it is opened, so a secret is never in a file others can read.
 */
 export async function replaceFile(
   target: string,
   bytes: Uint8Array,
-  doesExist: boolean
+  doesExist: boolean,
+  newMode = 0o666
 ): Promise<void> {
   const destination = doesExist ? await realpath(target) : target
   // A rename replaces a read-only file on POSIX, so refuse it here as a direct write would
@@ -54,7 +56,7 @@ export async function replaceFile(
     `.${path.basename(destination)}.${suffix}.tmp`
   )
   try {
-    const handle = await open(temporary, 'wx')
+    const handle = await open(temporary, 'wx', newMode)
     try {
       await handle.writeFile(bytes)
       if (mode !== undefined) await handle.chmod(mode)

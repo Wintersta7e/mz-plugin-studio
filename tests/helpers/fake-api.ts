@@ -104,6 +104,11 @@ export function createFakeApi(overrides: FakeApiOverrides = {}): Window['api'] {
     },
     storage: {
       flush: vi.fn<Api['storage']['flush']>()
+    },
+    mcp: {
+      status: vi.fn<Api['mcp']['status']>().mockResolvedValue({ state: 'off' }),
+      configure: vi.fn<Api['mcp']['configure']>().mockResolvedValue({ state: 'off' }),
+      copyConnection: vi.fn<Api['mcp']['copyConnection']>().mockResolvedValue()
     }
   }
   return {
@@ -112,6 +117,7 @@ export function createFakeApi(overrides: FakeApiOverrides = {}): Window['api'] {
     dialog: { ...api.dialog, ...overrides.dialog },
     window: { ...api.window, ...overrides.window },
     log: { ...api.log, ...overrides.log },
-    storage: { ...api.storage, ...overrides.storage }
+    storage: { ...api.storage, ...overrides.storage },
+    mcp: { ...api.mcp, ...overrides.mcp }
   }
 }

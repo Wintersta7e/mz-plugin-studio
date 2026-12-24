@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, type ReactNode } from 'react'
-import { useProjectStore, usePluginStore } from '../../stores'
-import { CheckCircle, AlertTriangle, XCircle } from 'lucide-react'
+import { useMcpStatusStore, useProjectStore, usePluginStore } from '../../stores'
+import { CheckCircle, AlertTriangle, Plug, XCircle } from 'lucide-react'
 import { cn } from '../../lib/utilities'
+import { MCP_COPY } from '../../lib/mcp-copy'
 import type { DependencyIssue, DependencyReport } from '../../lib/dependency-analyzer'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog'
 import { ScrollArea } from '../ui/scroll-area'
@@ -197,7 +198,24 @@ function useIsShowingSaved(): boolean {
   return isShowingSaved
 }
 
-export function StatusBar() {
+// Says that programs on this computer can reach the plugins, and leads to where that is turned off
+function McpStatusButton({ onOpen }: Readonly<{ onOpen: () => void }>) {
+  const isListening = useMcpStatusStore((s) => s.status?.state === 'listening')
+  if (!isListening) return
+  return (
+    <button
+      type="button"
+      data-testid="status-mcp"
+      className="flex items-center gap-1 text-primary-text hover:underline"
+      onClick={onOpen}
+    >
+      <Plug className="h-3 w-3" />
+      {MCP_COPY.statusBar}
+    </button>
+  )
+}
+
+export function StatusBar({ onOpenMcpSettings }: Readonly<{ onOpenMcpSettings: () => void }>) {
   const project = useProjectStore((s) => s.project)
   const isDirty = usePluginStore((s) => s.isDirty)
   const savedPath = usePluginStore((s) => s.savedPath)
@@ -240,6 +258,7 @@ export function StatusBar() {
             setIsShowingSkipped={setIsShowingSkipped}
           />
         )}
+        <McpStatusButton onOpen={onOpenMcpSettings} />
       </div>
 
       <div className="flex items-center gap-4">

@@ -1,0 +1,35 @@
+// Every text the app shows about the MCP server, apart from the question main asks before it turns
+// the server on.
+import type { McpStatus } from '../../../shared/ipc-types'
+
+export const MCP_COPY = {
+  tab: 'MCP',
+  statusBar: 'MCP server on',
+  about:
+    'Lets a program on this computer, such as an AI assistant, work on the plugins you have open here. It uses MCP, the Model Context Protocol. The server is off until you turn it on, and other computers cannot reach it.',
+  access:
+    'A program that has the access key can read and change your open plugins and save them into the open project. A saved plugin is code that your game runs.',
+  switchLabel: 'MCP server',
+  copyConnection: 'Copy Connection',
+  newKey: 'New Key',
+  newPort: 'New Port',
+  buttonsHelp:
+    'Copy Connection puts the address and the access key on the clipboard, to paste into the program. Treat the key like a password. New Key makes the old key useless, so every program needs the new connection.',
+  copied: 'Connection copied. It holds the access key, so paste it only where you need it.',
+  keyMade: 'New access key made. Copy the connection again for each program that uses it.',
+  failed: 'The MCP server did not do that:'
+} as const
+
+/**
+What the server is doing and, on a line of its own, why the last change was not made if it was not
+*/
+export function mcpStatusText({ state, url = '', error = '' }: McpStatus): string {
+  if (state === 'error') return `Not running: ${error}`
+  const texts = {
+    off: 'Off.',
+    listening: `On, at ${url}`,
+    'port-in-use':
+      'Not running: its port is not available. Another program uses it, or the system keeps it for itself. Choose New Port, then copy the connection again for each program that uses it.'
+  }
+  return error === '' ? texts[state] : `${texts[state]}\nYour last change was not made: ${error}`
+}

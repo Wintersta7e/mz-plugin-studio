@@ -225,6 +225,29 @@ describe('preload saved state', () => {
   })
 })
 
+describe('preload MCP server', () => {
+  it("passes each request to Electron's invoke, a change as it is and the others with nothing", async () => {
+    expect.assertions(2)
+
+    const exposed = await loadPreload()
+    electron.ipcRenderer.invoke.mockResolvedValue({ state: 'off' })
+    const api = exposed.get('api')
+    const mcp: unknown =
+      typeof api === 'object' && api !== null ? Reflect.get(api, 'mcp') : undefined
+
+    await expect(callMember(mcp, 'status')).resolves.toStrictEqual({ state: 'off' })
+
+    await callMember(mcp, 'configure', { newKey: true })
+    await callMember(mcp, 'copyConnection')
+
+    expect(electron.ipcRenderer.invoke.mock.calls).toStrictEqual([
+      ['mcp:status'],
+      ['mcp:configure', { newKey: true }],
+      ['mcp:copy-connection']
+    ])
+  })
+})
+
 describe('preload zoom', () => {
   it("passes the page's zoom level to Electron's frame and asks main nothing", async () => {
     expect.assertions(2)

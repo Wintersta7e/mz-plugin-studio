@@ -45,7 +45,10 @@ const EXPECTED_ACCESS: Record<InvokeChannel, AccessClass> = {
   'dialog:open-file': 'none',
   'dialog:message': 'none',
   'window-is-maximized': 'none',
-  'log:open-folder': 'none'
+  'log:open-folder': 'none',
+  'mcp:status': 'none',
+  'mcp:configure': 'none',
+  'mcp:copy-connection': 'none'
 }
 
 /*
@@ -181,6 +184,29 @@ function scanHolding(plugin: string): unknown {
   }
 }
 
+/**
+One valid message on every one-way channel
+*/
+function sendAll(send: (channel: string, ...args: unknown[]) => void): void {
+  for (const channel of ['window-minimize', 'window-maximize', 'window-close', 'storage:flush']) {
+    send(channel)
+  }
+  send('log:set-level', true)
+}
+
+/**
+What the channels of the MCP server answer
+*/
+async function mcpAnswers(
+  invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
+): Promise<unknown[]> {
+  return [
+    await invoke('mcp:status'),
+    await invoke('mcp:configure', { enabled: false }),
+    await invoke('mcp:copy-connection')
+  ]
+}
+
 describe('ipc channels: valid calls', () => {
   beforeEach(clearCalls)
 
@@ -234,13 +260,12 @@ describe('ipc channels: valid calls', () => {
       logFolder: await invoke('log:open-folder'),
       logFolderCalls: openLogFolder.mock.calls.length
     }
-    for (const channel of ['window-minimize', 'window-maximize', 'window-close', 'storage:flush']) {
-      send(channel)
-    }
-    send('log:set-level', true)
+    sendAll(send)
+    const mcp = await mcpAnswers(invoke)
 
     expect({
       ...answers,
+      mcp,
       sent: [minimize, maximize, close, flushStorage].map((spy) => spy.mock.calls.length),
       levels: setLogLevel.mock.calls
     }).toStrictEqual({
@@ -252,6 +277,7 @@ describe('ipc channels: valid calls', () => {
       isMaximized: false,
       logFolder: undefined,
       logFolderCalls: 1,
+      mcp: [{ state: 'off' }, { state: 'off' }, undefined],
       sent: [1, 1, 1, 1],
       levels: [['debug']]
     })

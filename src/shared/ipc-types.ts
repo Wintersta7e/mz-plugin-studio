@@ -5,6 +5,9 @@
 // check, with a shape check.
 import type { PluginDefinition } from './types/plugin'
 import type { MZProject } from './types/mz'
+import type { McpStatus } from './mcp-tools'
+
+export type { McpStatus } from './mcp-tools'
 
 /**
 electron-log's channel for the page's log lines to main
@@ -49,7 +52,12 @@ export const IPC_CHANNELS = {
   LOG_SET_LEVEL: 'log:set-level',
 
   // Saved state
-  STORAGE_FLUSH: 'storage:flush'
+  STORAGE_FLUSH: 'storage:flush',
+
+  // MCP server
+  MCP_STATUS: 'mcp:status',
+  MCP_CONFIGURE: 'mcp:configure',
+  MCP_COPY_CONNECTION: 'mcp:copy-connection'
 } as const
 
 /**
@@ -213,6 +221,11 @@ export type OpenFolderResult =
   { kind: 'project'; root: string } | { kind: 'not-project'; picked: string; reason: string }
 
 /**
+A change to the MCP server. No message about it carries the access key, either way.
+*/
+export type McpConfigureChange = { enabled: boolean } | { newKey: true } | { newPort: true }
+
+/**
 Request/reply channels: the window calls, main answers; each entry is main's handler signature
 */
 interface InvokeContract {
@@ -241,6 +254,9 @@ interface InvokeContract {
   [IPC_CHANNELS.DIALOG_MESSAGE]: (options: MessageDialogOptions) => number
   [IPC_CHANNELS.WINDOW_IS_MAXIMIZED]: () => boolean
   [IPC_CHANNELS.LOG_OPEN_FOLDER]: () => void
+  [IPC_CHANNELS.MCP_STATUS]: () => McpStatus
+  [IPC_CHANNELS.MCP_CONFIGURE]: (change: McpConfigureChange) => McpStatus
+  [IPC_CHANNELS.MCP_COPY_CONNECTION]: () => void
 }
 
 /**
@@ -286,7 +302,10 @@ export const INVOKE_CHANNELS = [
   IPC_CHANNELS.DIALOG_OPEN_FILE,
   IPC_CHANNELS.DIALOG_MESSAGE,
   IPC_CHANNELS.WINDOW_IS_MAXIMIZED,
-  IPC_CHANNELS.LOG_OPEN_FOLDER
+  IPC_CHANNELS.LOG_OPEN_FOLDER,
+  IPC_CHANNELS.MCP_STATUS,
+  IPC_CHANNELS.MCP_CONFIGURE,
+  IPC_CHANNELS.MCP_COPY_CONNECTION
 ] as const satisfies readonly InvokeChannel[]
 
 export const SEND_CHANNELS = [
@@ -360,6 +379,18 @@ interface StorageAPI {
   flush: Sender<typeof IPC_CHANNELS.STORAGE_FLUSH>
 }
 
+interface McpAPI {
+  status: Invoker<typeof IPC_CHANNELS.MCP_STATUS>
+  /**
+  Turning the server on first asks the user in main's own dialog
+  */
+  configure: Invoker<typeof IPC_CHANNELS.MCP_CONFIGURE>
+  /**
+  Has main put the server's address and access key on the clipboard; rejects unless it listens
+  */
+  copyConnection: Invoker<typeof IPC_CHANNELS.MCP_COPY_CONNECTION>
+}
+
 /**
 What the preload exposes as `window.api`
 */
@@ -370,4 +401,5 @@ export interface API {
   window: WindowAPI
   log: LogAPI
   storage: StorageAPI
+  mcp: McpAPI
 }

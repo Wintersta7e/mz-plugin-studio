@@ -1,0 +1,529 @@
+// The MCP server as Settings drives it: every request goes through the registration wrapper to the
+// real controller, which listens on loopback and keeps its settings in a folder of the test's own.
+// Its keys are the ones main makes up; no answer and no log line may hold one.
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
+import { connect, createServer, type Server, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import { createInvokeHandlers } from '../../src/main/ipc/handlers'
+import { handleAll } from '../../src/main/ipc/registration'
+import { createMcpController } from '../../src/main/mcp-controller'
+import * as settingsFile from '../../src/main/mcp-settings'
+import type { McpStatus } from '../../src/shared/ipc-types'
+import {
+  createAppPage,
+  createFakeRegistrar,
+  fakeMainDependencies,
+  type FakeRegistrar
+} from '../helpers/fake-ipc'
+
+vi.mock<{ ipcMain: object }>(import('electron'), () => ({ ipcMain: {} }))
+
+const log = { info: vi.fn<(line: string) => void>(), warn: vi.fn<(line: string) => void>() }
+const showMessageBox = vi.fn<(...args: unknown[]) => Promise<MessageBoxReturnValue>>()
+const unused = (): never => {
+  throw new Error('not a dialog of the server')
+}
+const allDialogs = { showMessageBox, showOpenDialog: unused, showSaveDialog: unused }
+const writeClipboard = vi.fn<(text: string) => Promise<void>>()
+
+interface Running {
+  directory: string
+  ipc: FakeRegistrar
+  status: () => Promise<McpStatus>
+  stop: () => Promise<void>
+}
+
+const state: { running?: Running; holder?: Server } = {}
+/**
+Every key the settings file held, and every answer of main, for the check after each test
+*/
+const seen = { keys: new Set<string>(), answers: [] as string[] }
+
+function running(): Running {
+  if (state.running === undefined) throw new Error('nothing was started')
+  return state.running
+}
+
+const file = (): string => path.join(running().directory, 'mcp-server.json')
+
+interface Saved {
+  enabled?: unknown
+  port?: unknown
+  key?: unknown
+}
+
+function saved(): Saved {
+  const value: unknown = JSON.parse(readFileSync(file(), 'utf8'))
+  const settings: Saved = typeof value === 'object' && value !== null ? value : {}
+  if (typeof settings.key === 'string') seen.keys.add(settings.key)
+  return settings
+}
+
+async function prepare(settings?: Saved | string): Promise<void> {
+  const directory = mkdtempSync(path.join(tmpdir(), 'mcp-ipc-'))
+  if (settings !== undefined) {
+    const text = typeof settings === 'string' ? settings : JSON.stringify(settings)
+    writeFileSync(path.join(directory, 'mcp-server.json'), text)
+  }
+  const dialog = { showMessageBox }
+  const controller = createMcpController({
+    userData: directory,
+    appVersion: '1.2.3',
+    log,
+    dialog,
+    writeClipboard
+  })
+  const page = createAppPage()
+  const ipc = createFakeRegistrar(page.frame)
+  const dependencies = { ...fakeMainDependencies(allDialogs), mcp: controller }
+  handleAll(createInvokeHandlers(dependencies), page.isTrustedSender, ipc.registrar)
+  state.running = {
+    directory,
+    ipc,
+    status: async () => controller.status(),
+    stop: async () => controller.stop()
+  }
+  await controller.start()
+}
+
+async function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
+  const answer = await running().ipc.invoke(channel, ...args)
+  seen.answers.push(JSON.stringify([answer]))
+  return answer
+}
+
+const configure = async (change: unknown): Promise<unknown> => invoke('mcp:configure', change)
+
+/**
+The server's address as main answers it, or an empty text while there is none
+*/
+async function address(): Promise<string> {
+  await invoke('mcp:status')
+  const { url = '' } = await running().status()
+  return url
+}
+
+/**
+The question main asked, from the options it gave the message box
+*/
+function asked(options: unknown): Required<Pick<MessageBoxOptions, 'buttons'>> & MessageBoxOptions {
+  const question: Partial<MessageBoxOptions> =
+    typeof options === 'object' && options !== null ? options : {}
+  return { message: '', buttons: [], ...question }
+}
+
+/**
+Chooses the confirm's button with this label
+*/
+function choose(label: string): void {
+  showMessageBox.mockImplementationOnce(async (options) => {
+    await Promise.resolve()
+    return { response: asked(options).buttons.indexOf(label), checkboxChecked: false }
+  })
+}
+
+async function turnOn(): Promise<unknown> {
+  choose('Turn On')
+  return configure({ enabled: true })
+}
+
+const PING = '{"jsonrpc":"2.0","id":1,"method":"ping"}'
+
+async function pingStatus(url: string, key: unknown): Promise<number> {
+  const { status } = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${String(key)}`,
+      'Content-Type': 'application/json',
+      'MCP-Protocol-Version': '2025-11-25'
+    },
+    body: PING
+  })
+  return status
+}
+
+async function isAnswered(url: string): Promise<boolean> {
+  try {
+    await fetch(url)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+Has the next write of the settings file fail, and answers the record of the writes
+*/
+function failNextSave(): MockInstance<typeof settingsFile.writeMcpSettings> {
+  return vi.spyOn(settingsFile, 'writeMcpSettings').mockRejectedValueOnce(new Error('disk full'))
+}
+
+/**
+A port another program holds
+*/
+async function takenPort(): Promise<number> {
+  const holder = createServer()
+  state.holder = holder
+  await new Promise<void>((resolve) => {
+    holder.listen(0, '127.0.0.1', resolve)
+  })
+  const address = holder.address()
+  return typeof address === 'object' && address !== null ? address.port : 0
+}
+
+function clear(): void {
+  vi.clearAllMocks()
+  showMessageBox.mockReset().mockRejectedValue(new Error('no answer queued'))
+  writeClipboard.mockReset().mockResolvedValue()
+  seen.keys.clear()
+  seen.answers.length = 0
+}
+
+async function finish(): Promise<void> {
+  vi.restoreAllMocks()
+  const { directory, stop } = running()
+  if (existsSync(file()) && !existsSync(path.join(file(), 'x'))) {
+    try {
+      saved()
+    } catch {
+      // A folder or damaged text in its place holds no key
+    }
+  }
+  await stop()
+  state.holder?.close()
+  delete state.holder
+  rmSync(directory, { recursive: true, force: true })
+
+  const told = [...seen.answers, ...log.info.mock.calls.flat(), ...log.warn.mock.calls.flat()]
+  expect([...seen.keys].filter((key) => told.some((text) => text.includes(key)))).toStrictEqual([])
+}
+
+const KEY = 'a1'.repeat(32)
+const listening = (url: string): McpStatus => ({ state: 'listening', url })
+
+describe('turning the MCP server on', () => {
+  beforeEach(clear)
+
+  afterEach(finish)
+
+  it('asks first, with Cancel on Enter and Esc, and Cancel changes nothing', async () => {
+    expect.assertions(5)
+
+    await prepare()
+    choose('Cancel')
+
+    await expect(configure({ enabled: true })).resolves.toStrictEqual({ state: 'off' })
+    expect(showMessageBox).toHaveBeenCalledTimes(1)
+
+    const { buttons, defaultId, cancelId, detail } = asked(showMessageBox.mock.lastCall?.[0])
+    const cancel = buttons.indexOf('Cancel')
+
+    expect({ count: buttons.length, defaultId, cancelId }).toStrictEqual({
+      count: 2,
+      defaultId: cancel,
+      cancelId: cancel
+    })
+    expect(detail).toMatch(/on this computer.*access key.*change.*save/s)
+    expect(existsSync(file())).toBe(false)
+  })
+
+  it('makes a key, keeps the choice and listens', async () => {
+    expect.assertions(5)
+
+    await prepare()
+    const status = await turnOn()
+    const { enabled, port, key } = saved()
+    const url = `http://127.0.0.1:${String(port)}/mcp`
+
+    expect(enabled).toBe(true)
+    expect(key).toMatch(/^[0-9a-f]{64}$/)
+    expect(status).toStrictEqual(listening(url))
+    await expect(invoke('mcp:status')).resolves.toStrictEqual(status)
+    await expect(pingStatus(url, key)).resolves.toBe(200)
+  })
+
+  it('asks again after it was turned off, and keeps the port and the key', async () => {
+    expect.assertions(5)
+
+    await prepare()
+    const first = await turnOn()
+    const url = await address()
+    const { key } = saved()
+
+    await expect(configure({ enabled: false })).resolves.toStrictEqual({ state: 'off' })
+    expect(saved()).toMatchObject({ enabled: false, key })
+    await expect(isAnswered(url)).resolves.toBe(false)
+
+    const again = await turnOn()
+
+    expect({ again, key: saved().key }).toStrictEqual({ again: first, key })
+    expect(showMessageBox).toHaveBeenCalledTimes(2)
+  })
+
+  it('writes over a damaged file once the user says yes', async () => {
+    expect.hasAssertions()
+
+    await prepare('{"enabled":')
+
+    await expect(turnOn()).resolves.toMatchObject({ state: 'listening' })
+    expect(saved().enabled).toBe(true)
+  })
+})
+
+describe('turning the MCP server on: what gets in the way', () => {
+  beforeEach(clear)
+
+  afterEach(finish)
+
+  it('takes two requests one after the other, and asks once', async () => {
+    expect.hasAssertions()
+
+    await prepare()
+    choose('Turn On')
+    const change = { enabled: true }
+    const [first, second] = await Promise.all([configure(change), configure(change)])
+
+    expect(first).toMatchObject({ state: 'listening' })
+    expect(second).toStrictEqual(first)
+    expect(showMessageBox).toHaveBeenCalledTimes(1)
+  })
+
+  it('ends off when it is turned off while it is still coming on', async () => {
+    expect.hasAssertions()
+
+    await prepare()
+    choose('Turn On')
+    const answers = await Promise.all([configure({ enabled: true }), configure({ enabled: false })])
+
+    expect(answers).toMatchObject([{ state: 'listening' }, { state: 'off' }])
+
+    const { enabled, port } = saved()
+
+    expect(enabled).toBe(false)
+    await expect(isAnswered(`http://127.0.0.1:${String(port)}/mcp`)).resolves.toBe(false)
+  })
+
+  it('stays off, says why and leaves no server behind when the choice cannot be saved', async () => {
+    expect.hasAssertions()
+
+    await prepare()
+    const write = failNextSave()
+
+    await expect(turnOn()).resolves.toStrictEqual({ state: 'off', error: 'disk full' })
+    await expect(invoke('mcp:status')).resolves.toStrictEqual({ state: 'off' })
+
+    const { port = 0 } = write.mock.lastCall?.[1] ?? {}
+    const isServed = await isAnswered(`http://127.0.0.1:${String(port)}/mcp`)
+
+    expect(port).toBeGreaterThan(0)
+    expect({ isServed, isFileMade: existsSync(file()) }).toStrictEqual({
+      isServed: false,
+      isFileMade: false
+    })
+  })
+
+  it('leaves settings it cannot read alone, and stays off', async () => {
+    expect.hasAssertions()
+
+    // A folder in its place fails the read on every system, for an administrator too
+    await prepare()
+    mkdirSync(file())
+
+    await expect(turnOn()).resolves.toStrictEqual({
+      state: 'off',
+      error: expect.stringMatching(/\S/) as unknown
+    })
+    expect(statSync(file()).isDirectory()).toBe(true)
+  })
+})
+
+/**
+A connection to `url` that has had one request answered, and the moment it is closed
+*/
+async function openConnection(url: string): Promise<{ socket: Socket; closed: Promise<void> }> {
+  const { host, port } = new URL(url)
+  const socket = connect(Number(port), '127.0.0.1')
+  const closed = Promise.withResolvers<undefined>()
+  const answered = Promise.withResolvers<undefined>()
+  socket.once('close', () => {
+    closed.resolve(undefined)
+  })
+  socket.once('data', () => {
+    answered.resolve(undefined)
+  })
+  const head = [
+    'POST /mcp HTTP/1.1',
+    `Host: ${host}`,
+    `Authorization: Bearer ${KEY}`,
+    'Content-Type: application/json',
+    'MCP-Protocol-Version: 2025-11-25',
+    `Content-Length: ${String(PING.length)}`
+  ]
+  socket.write(`${head.join('\r\n')}\r\n\r\n${PING}`)
+  await answered.promise
+  return { socket, closed: closed.promise }
+}
+
+describe('changing the MCP server while it is on', () => {
+  beforeEach(clear)
+
+  afterEach(finish)
+
+  it('takes a new key: the old one and its connections are gone, the address stays', async () => {
+    expect.assertions(4)
+
+    await prepare({ enabled: true, key: KEY })
+    seen.keys.add(KEY)
+    const url = await address()
+    const { socket, closed } = await openConnection(url)
+    const wasOpen = !socket.destroyed
+
+    await expect(configure({ newKey: true })).resolves.toStrictEqual(listening(url))
+
+    await closed
+    const { key } = saved()
+
+    expect({ wasOpen, isOldKey: key === KEY }).toStrictEqual({ wasOpen: true, isOldKey: false })
+    await expect(Promise.all([pingStatus(url, KEY), pingStatus(url, key)])).resolves.toStrictEqual([
+      401, 200
+    ])
+    expect(showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('takes a new port when its own is taken', async () => {
+    expect.assertions(4)
+
+    const port = await takenPort()
+    await prepare({ enabled: true, port, key: KEY })
+
+    await expect(invoke('mcp:status')).resolves.toStrictEqual({ state: 'port-in-use' })
+    await expect(configure({ newPort: true })).resolves.toMatchObject({ state: 'listening' })
+
+    const settings = saved()
+
+    expect({ ...settings, isOldPort: settings.port === port }).toStrictEqual({
+      enabled: true,
+      port: expect.any(Number) as unknown,
+      key: KEY,
+      isOldPort: false
+    })
+    await expect(pingStatus(await address(), KEY)).resolves.toBe(200)
+  })
+
+  it('keeps going and says what is wrong when its settings file is gone', async () => {
+    expect.assertions(3)
+
+    await prepare({ enabled: true, key: KEY })
+    const url = await address()
+    rmSync(file())
+
+    await expect(configure({ newKey: true })).resolves.toStrictEqual({
+      ...listening(url),
+      error: expect.stringContaining('mcp-server.json') as unknown
+    })
+    await expect(pingStatus(url, KEY)).resolves.toBe(200)
+    await expect(configure({ enabled: false })).resolves.toStrictEqual({ state: 'off' })
+  })
+})
+
+describe('changes to the MCP server that are not made', () => {
+  beforeEach(clear)
+
+  afterEach(finish)
+
+  it.each([
+    ['turned off', { enabled: false }],
+    ['given a new key', { newKey: true }],
+    ['given a new port', { newPort: true }]
+  ])('stays as it was, and says so, when it cannot be saved as %s', async (_name, change) => {
+    expect.assertions(4)
+
+    await prepare({ enabled: true, key: KEY })
+    const url = await address()
+    const before = saved()
+    failNextSave()
+
+    await expect(configure(change)).resolves.toStrictEqual({
+      ...listening(url),
+      error: 'disk full'
+    })
+    await expect(invoke('mcp:status')).resolves.toStrictEqual(listening(url))
+    await expect(pingStatus(url, KEY)).resolves.toBe(200)
+    expect(saved()).toStrictEqual(before)
+  })
+
+  it.each([{ newKey: true }, { newPort: true }])(
+    'does not come on through %j while it is off',
+    async (change) => {
+      expect.assertions(3)
+
+      await prepare({ enabled: false, key: KEY })
+
+      await expect(configure(change)).resolves.toStrictEqual({ state: 'off' })
+      expect(saved().enabled).toBe(false)
+      expect(showMessageBox).not.toHaveBeenCalled()
+    }
+  )
+})
+
+describe('requests about the MCP server', () => {
+  beforeEach(clear)
+
+  afterEach(finish)
+
+  it.each([
+    ['nothing', undefined],
+    ['text', 'enabled'],
+    ['no member', {}],
+    ['two members', { enabled: true, newKey: true }],
+    ['a member it does not know', { port: 80 }],
+    ['a member it does not know beside one it does', { newKey: true, key: KEY }],
+    ['a flag that is text', { enabled: 'yes' }],
+    ['a new key that is not asked for', { newKey: false }],
+    ['a new port by number', { newPort: 80 }]
+  ])('refuses a change with %s', async (_name, change) => {
+    expect.assertions(2)
+
+    await prepare()
+
+    await expect(configure(change)).rejects.toThrow('Invalid arguments: mcp:configure')
+    expect(showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('copies the address and the key while it listens, and answers nothing', async () => {
+    expect.assertions(2)
+
+    await prepare({ enabled: true, key: KEY })
+    const url = await address()
+
+    await expect(invoke('mcp:copy-connection')).resolves.toBeUndefined()
+    expect(writeClipboard.mock.calls).toStrictEqual([
+      [`URL: ${url}\nAuthorization: Bearer ${KEY}\n`]
+    ])
+  })
+
+  it('refuses to copy while it is off, and when the clipboard does not take it', async () => {
+    expect.assertions(3)
+
+    await prepare()
+
+    await expect(invoke('mcp:copy-connection')).rejects.toThrow('The MCP server is not on')
+    expect(writeClipboard).not.toHaveBeenCalled()
+
+    await turnOn()
+    writeClipboard.mockRejectedValueOnce(new Error('clipboard busy'))
+
+    await expect(invoke('mcp:copy-connection')).rejects.toThrow('clipboard busy')
+  })
+})

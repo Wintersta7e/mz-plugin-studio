@@ -1,9 +1,12 @@
-// Decides whether the MCP server listens: only when its settings file says the user turned it on.
-// It hands the endpoint in `mcp/` the key and the app's version, as that folder reads no file.
-import { MCP_PATH, type McpStatus } from '../shared/mcp-tools'
-import { readMcpSettings, rewriteMcpSettings, type McpSettings } from './mcp-settings'
+// Turns the MCP server on and off, and decides whether it listens at a start: only when its
+// settings file says the user turned it on. It hands the endpoint in `mcp/` the key and the app's
+// version, as that folder reads no file.
+import type { Dialog } from 'electron'
+import type { McpConfigureChange } from '../shared/ipc-types'
+import { MCP_PATH, MCP_SETTINGS_FILE, type McpStatus } from '../shared/mcp-tools'
+import { createMcpKey, readMcpSettings, writeMcpSettings, type McpSettings } from './mcp-settings'
 import type { McpLog } from './mcp/protocol'
-import { createMcpServer } from './mcp/server'
+import { createMcpServer, type McpServer } from './mcp/server'
 
 interface McpControllerDependencies {
   /**
@@ -12,32 +15,220 @@ interface McpControllerDependencies {
   userData: string
   appVersion: string
   log: McpLog
+  dialog: Pick<Dialog, 'showMessageBox'>
+  writeClipboard: (text: string) => Promise<void>
 }
 
-interface McpController {
+export interface McpController {
   /**
   Listens if the settings file says so; never rejects, `status` tells how it went
   */
   start(): Promise<void>
   stop(): Promise<void>
-  status(): McpStatus
+  /**
+  What the server is doing, once the start is through
+  */
+  status(): Promise<McpStatus>
+  /**
+  Makes one change and answers the state after it. A change that cannot be saved is not made: the
+  answer is then the state as it was, with why.
+  */
+  configure(change: McpConfigureChange): Promise<McpStatus>
+  /**
+  Puts the address and the key on the clipboard; rejects unless the server listens
+  */
+  copyConnection(): Promise<void>
 }
 
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 
-const isPortInUse = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === 'EADDRINUSE'
+/**
+What a bind fails with when the port is not to be had: another program has it, or the system keeps it,
+as Windows does with ranges of ports that can change at a restart
+*/
+const PORT_REFUSED: ReadonlySet<unknown> = new Set(['EADDRINUSE', 'EACCES'])
+
+const isPortRefused = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && PORT_REFUSED.has(error.code)
+
+const NO_SETTINGS = `The settings file ${MCP_SETTINGS_FILE} is missing or damaged. Turn the server off and on again.`
+
+/**
+Asks in a native message box, main's own, so that no page can turn the server on without the user.
+Cancel is both the Enter and the Esc button. Returns whether the user chose to turn it on.
+*/
+async function isTurnOnConfirmed(dialog: Pick<Dialog, 'showMessageBox'>): Promise<boolean> {
+  const buttons = ['Turn On', 'Cancel']
+  const cancel = buttons.indexOf('Cancel')
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    title: 'MZ Plugin Studio',
+    message: 'Turn on the MCP server?',
+    detail:
+      'Programs on this computer that have the access key can then read and change the plugins open in the studio, and save them into the open project. A saved plugin is code that your game runs.\n\nOther computers cannot reach the server. You can turn it off again in Settings.',
+    buttons,
+    defaultId: cancel,
+    cancelId: cancel
+  })
+  return response === buttons.indexOf('Turn On')
+}
+
+/**
+The server and what is true of it now; each step below reads and changes it
+*/
+interface Running {
+  readonly server: McpServer
+  readonly userData: string
+  readonly log: McpLog
+  status: McpStatus
+  key: string
+}
+
+function refused(mcp: Running, reason: string): McpStatus {
+  mcp.log.warn(`[mcp] Not changed: ${reason}`)
+  return { ...mcp.status, error: reason }
+}
+
+/**
+Listens as `settings` say, on a free port when they name none; answers them with the port it got
+*/
+async function listen(mcp: Running, settings: McpSettings): Promise<McpSettings> {
+  await mcp.server.close()
+  mcp.key = settings.key
+  try {
+    const port = await mcp.server.listen(settings.port ?? 0)
+    mcp.status = { state: 'listening', url: `http://127.0.0.1:${String(port)}${MCP_PATH}` }
+    return { ...settings, port }
+  } catch (error) {
+    mcp.status = isPortRefused(error)
+      ? { state: 'port-in-use' }
+      : { state: 'error', error: reasonOf(error) }
+    mcp.log.warn(`[mcp] Not listening: ${reasonOf(error)}`)
+    return settings
+  }
+}
+
+function logListening({ status, log }: Running, port: number | undefined): void {
+  if (status.state === 'listening') log.info(`[mcp] Listening on 127.0.0.1:${String(port)}`)
+}
+
+async function startSaved(mcp: Running): Promise<void> {
+  const { server, userData, log } = mcp
+  const read = await readMcpSettings(userData)
+  if (read.kind === 'absent') return
+  if (read.kind !== 'ok') {
+    const reason = read.kind === 'unreadable' ? read.reason : 'it is not a settings file'
+    log.warn(`[mcp] Off, as its settings cannot be used: ${reason}`)
+    return
+  }
+  if (!read.settings.enabled) return
+  const settings = await listen(mcp, read.settings)
+  try {
+    // The port is what clients are set up with, so one that cannot be kept is not served
+    if (settings.port !== read.settings.port) await writeMcpSettings(userData, settings, true)
+    logListening(mcp, settings.port)
+  } catch (error) {
+    await server.close()
+    mcp.status = { state: 'error', error: reasonOf(error) }
+    log.warn(`[mcp] Not listening: ${reasonOf(error)}`)
+  }
+}
+
+async function turnOn(mcp: Running, dialog: Pick<Dialog, 'showMessageBox'>): Promise<McpStatus> {
+  const before = mcp.status
+  const isAnswered = before.state === 'listening' || !(await isTurnOnConfirmed(dialog))
+  if (isAnswered) return before
+  const read = await readMcpSettings(mcp.userData)
+  if (read.kind === 'unreadable') return refused(mcp, read.reason)
+  const kept = read.kind === 'ok' ? read.settings : { key: createMcpKey() }
+  const settings = await listen(mcp, { ...kept, enabled: true })
+  try {
+    await writeMcpSettings(mcp.userData, settings, read.kind !== 'absent')
+  } catch (error) {
+    await mcp.server.close()
+    mcp.status = before
+    return refused(mcp, reasonOf(error))
+  }
+  logListening(mcp, settings.port)
+  return mcp.status
+}
+
+async function turnOff(mcp: Running): Promise<McpStatus> {
+  const read = await readMcpSettings(mcp.userData)
+  if (read.kind === 'unreadable') return refused(mcp, read.reason)
+  try {
+    // With no file, or a damaged one, the next start finds the server off anyway
+    if (read.kind === 'ok') {
+      await writeMcpSettings(mcp.userData, { ...read.settings, enabled: false }, true)
+    }
+  } catch (error) {
+    return refused(mcp, reasonOf(error))
+  }
+  await mcp.server.close()
+  mcp.status = { state: 'off' }
+  mcp.log.info('[mcp] Off')
+  return mcp.status
+}
+
+async function takeNewKey(mcp: Running, settings: McpSettings): Promise<McpStatus> {
+  const key = createMcpKey()
+  try {
+    await writeMcpSettings(mcp.userData, { ...settings, key }, true)
+  } catch (error) {
+    return refused(mcp, reasonOf(error))
+  }
+  mcp.key = key
+  // One that is open was let in with the old key
+  mcp.server.dropConnections()
+  mcp.log.info('[mcp] New access key')
+  return mcp.status
+}
+
+async function takeNewPort(mcp: Running, settings: McpSettings): Promise<McpStatus> {
+  const { enabled, key } = settings
+  const moved = await listen(mcp, { enabled, key })
+  try {
+    await writeMcpSettings(mcp.userData, moved, true)
+  } catch (error) {
+    await listen(mcp, settings)
+    return refused(mcp, reasonOf(error))
+  }
+  logListening(mcp, moved.port)
+  return mcp.status
+}
+
+async function renew(mcp: Running, part: 'key' | 'port'): Promise<McpStatus> {
+  // Neither asks the user, so neither may be a way to turn the server on
+  if (mcp.status.state === 'off') return mcp.status
+  const read = await readMcpSettings(mcp.userData)
+  if (read.kind === 'unreadable') return refused(mcp, read.reason)
+  if (read.kind !== 'ok' || !read.settings.enabled) return refused(mcp, NO_SETTINGS)
+  return part === 'key' ? takeNewKey(mcp, read.settings) : takeNewPort(mcp, read.settings)
+}
+
+/**
+Answers a function that runs each step once every earlier one is through, failed or not
+*/
+function createTurns(): <T>(step: () => Promise<T>) => Promise<T> {
+  const queue = { last: Promise.resolve() }
+  return async (step) => {
+    const { last } = queue
+    const turn = Promise.withResolvers<undefined>()
+    queue.last = turn.promise
+    await last
+    try {
+      return await step()
+    } finally {
+      turn.resolve(undefined)
+    }
+  }
+}
 
 export function createMcpController(dependencies: McpControllerDependencies): McpController {
-  const { userData, appVersion, log } = dependencies
-  const current: { status: McpStatus; key: string; starting: Promise<void> } = {
-    status: { state: 'off' },
-    key: '',
-    starting: Promise.resolve()
-  }
+  const { userData, appVersion, log, dialog, writeClipboard } = dependencies
   const server = createMcpServer({
-    getKey: () => current.key,
+    getKey: () => mcp.key,
     appVersion,
     // No tool can run yet: nothing in the window takes calls
     onCall: () => ({
@@ -47,44 +238,34 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
     }),
     log
   })
-
-  const listen = async (settings: McpSettings): Promise<void> => {
-    current.key = settings.key
-    try {
-      const port = await server.listen(settings.port ?? 0)
-      // The port is what clients are set up with, so one that cannot be kept is not served
-      if (settings.port === undefined) await rewriteMcpSettings(userData, { ...settings, port })
-      current.status = { state: 'listening', url: `http://127.0.0.1:${String(port)}${MCP_PATH}` }
-      log.info(`[mcp] Listening on 127.0.0.1:${String(port)}`)
-    } catch (error) {
-      await server.close()
-      current.status = isPortInUse(error)
-        ? { state: 'port-in-use' }
-        : { state: 'error', error: reasonOf(error) }
-      log.warn(`[mcp] Not listening: ${reasonOf(error)}`)
-    }
-  }
-
-  const start = async (): Promise<void> => {
-    const read = await readMcpSettings(userData)
-    if (read.kind === 'ok') {
-      if (read.settings.enabled) await listen(read.settings)
-    } else if (read.kind !== 'absent') {
-      const reason = read.kind === 'unreadable' ? read.reason : 'it is not a settings file'
-      log.warn(`[mcp] Off, as its settings cannot be used: ${reason}`)
-    }
-  }
+  const mcp: Running = { server, userData, log, status: { state: 'off' }, key: '' }
+  const inTurn = createTurns()
+  const begun = { start: Promise.resolve() }
 
   return {
     start: async () => {
-      current.starting = start()
-      await current.starting
+      begun.start = inTurn(async () => startSaved(mcp))
+      await begun.start
     },
-    stop: async () => {
-      await current.starting
-      await server.close()
-      current.status = { state: 'off' }
+    stop: async () =>
+      inTurn(async () => {
+        await server.close()
+        mcp.status = { state: 'off' }
+      }),
+    status: async () => {
+      await begun.start
+      return mcp.status
     },
-    status: () => current.status
+    configure: async (change) =>
+      inTurn(async () => {
+        if ('enabled' in change) return change.enabled ? turnOn(mcp, dialog) : turnOff(mcp)
+        return renew(mcp, 'newKey' in change ? 'key' : 'port')
+      }),
+    copyConnection: async () =>
+      inTurn(async () => {
+        const { url } = mcp.status
+        if (url === undefined) throw new Error('The MCP server is not on')
+        await writeClipboard(`URL: ${url}\nAuthorization: Bearer ${mcp.key}\n`)
+      })
   }
 }

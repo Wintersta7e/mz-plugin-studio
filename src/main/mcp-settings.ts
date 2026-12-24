@@ -1,5 +1,6 @@
 // The MCP server's settings file in the app's user data folder: whether the server is on, its
 // port and its access key. Only main reads or writes it.
+import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { MCP_SETTINGS_FILE } from '../shared/mcp-tools'
@@ -27,6 +28,10 @@ type McpSettingsRead =
   | { kind: 'ok'; settings: McpSettings }
 
 const KEY = /^[0-9a-f]{64}$/
+/**
+Readable by the user alone, as the file holds the key
+*/
+const PRIVATE_MODE = 0o600
 const FIELDS: ReadonlySet<string> = new Set(['enabled', 'port', 'key'])
 
 const isPort = (value: unknown): value is number =>
@@ -57,10 +62,18 @@ export async function readMcpSettings(directory: string): Promise<McpSettingsRea
   }
 }
 
+export function createMcpKey(): string {
+  return randomBytes(32).toString('hex')
+}
+
 /**
-Writes over the settings file a read found
+Writes the settings file, whole or not at all; `doesExist` says whether a read found one
 */
-export async function rewriteMcpSettings(directory: string, settings: McpSettings): Promise<void> {
+export async function writeMcpSettings(
+  directory: string,
+  settings: McpSettings,
+  doesExist: boolean
+): Promise<void> {
   const bytes = Buffer.from(`${JSON.stringify(settings, undefined, 2)}\n`)
-  await replaceFile(path.join(directory, MCP_SETTINGS_FILE), bytes, true)
+  await replaceFile(path.join(directory, MCP_SETTINGS_FILE), bytes, doesExist, PRIVATE_MODE)
 }

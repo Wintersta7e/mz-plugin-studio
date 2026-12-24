@@ -73,7 +73,7 @@ describe('status bar', () => {
   it('names the open project once one is open', async () => {
     expect.hasAssertions()
 
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
 
     expect(screen.getByText('No project loaded')).toBeInTheDocument()
 
@@ -85,7 +85,7 @@ describe('status bar', () => {
 
   it('names the plugin and marks it modified while it has unsaved changes', () => {
     openTab()
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
 
     expect(screen.getByText('Plugin: Alpha')).toBeInTheDocument()
     expect(screen.queryByText('(modified)')).not.toBeInTheDocument()
@@ -102,7 +102,7 @@ describe('status bar', () => {
     act(() => {
       usePluginStore.getState().updateMeta({ description: 'Edited' })
     })
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
 
     expect(screen.queryByText('Saved')).not.toBeInTheDocument()
 
@@ -123,7 +123,7 @@ describe('status bar', () => {
   it('a project whose plugins all find what they need reports it', async () => {
     expect.hasAssertions()
 
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
     await openProject([header('Alpha'), header('Beta', ['Alpha'])])
 
     expect(screen.getByRole('button', { name: 'Dependencies OK' })).toBeInTheDocument()
@@ -133,7 +133,7 @@ describe('status bar', () => {
     expect.hasAssertions()
 
     const user = userEvent.setup()
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
     await openProject([header('Alpha', ['Gamma']), header('Beta', ['Delta'])])
     await user.click(screen.getByRole('button', { name: '2 dependency issues' }))
     const dialog = await screen.findByRole('dialog', { name: 'Dependency Issues' })
@@ -151,7 +151,7 @@ describe('status bar', () => {
     expect.hasAssertions()
 
     const user = userEvent.setup()
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
     await openProject([header('Beta', ['Alpha']), header('Alpha')])
     await user.click(screen.getByRole('button', { name: '1 dependency issue' }))
     const dialog = await screen.findByRole('dialog', { name: 'Dependency Issues' })
@@ -178,7 +178,7 @@ describe('status bar: Saved is said of a save only', () => {
     const saved = openTab()
     openTab()
     edit()
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
 
     expect(screen.getByText('(modified)')).toBeInTheDocument()
 
@@ -193,7 +193,7 @@ describe('status bar: Saved is said of a save only', () => {
   it('an edit right after a save takes it away', () => {
     const { id } = openTab()
     edit()
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
     act(() => {
       const { plugin, recordSaves } = usePluginStore.getState()
       recordSaves([{ id, saved: plugin, path: '/Alpha.js', sha256: '0', written: '' }])
@@ -216,7 +216,7 @@ describe('status bar: with no plugin open', () => {
   afterEach(unstubGlobals)
 
   it('names no plugin when the app starts with none', () => {
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
 
     expect(screen.getByText('No project loaded')).toBeInTheDocument()
     expect(screen.queryByText(/^Plugin:/)).not.toBeInTheDocument()
@@ -226,7 +226,7 @@ describe('status bar: with no plugin open', () => {
     expect.hasAssertions()
 
     const { id } = openTab()
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
     await openProject([])
 
     expect(screen.getByText('Plugin: Alpha')).toBeInTheDocument()
@@ -249,7 +249,7 @@ describe('status bar: the plugin files the scan could not read', () => {
     expect.hasAssertions()
 
     const user = userEvent.setup()
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
     await openProject(
       [header('Alpha')],
       [
@@ -272,7 +272,7 @@ describe('status bar: the plugin files the scan could not read', () => {
     expect.hasAssertions()
 
     const user = userEvent.setup()
-    render(<StatusBar />)
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
     const skipped = Array.from({ length: 50 }, (_, index) => ({
       filename: `Plugin${String(index)}.js`,
       reason: 'not UTF-8'

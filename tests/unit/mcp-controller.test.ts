@@ -4,8 +4,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { MessageBoxReturnValue } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMcpController } from '../../src/main/mcp-controller'
+import * as listener from '../../src/main/mcp/server'
 import * as settingsFile from '../../src/main/mcp-settings'
 
 const KEY = 'a1'.repeat(32)
@@ -23,7 +25,13 @@ const savedPort = (): unknown => {
 }
 
 async function started() {
-  const controller = createMcpController({ userData: state.directory, appVersion: '1.2.3', log })
+  const controller = createMcpController({
+    userData: state.directory,
+    appVersion: '1.2.3',
+    log,
+    dialog: { showMessageBox: vi.fn<(...args: unknown[]) => Promise<MessageBoxReturnValue>>() },
+    writeClipboard: vi.fn<(text: string) => Promise<void>>()
+  })
   await controller.start()
   return controller
 }
@@ -41,24 +49,28 @@ async function takenPort(): Promise<number> {
   return typeof address === 'object' && address !== null ? address.port : 0
 }
 
-describe('start of the MCP server', () => {
-  beforeEach(() => {
-    state.directory = mkdtempSync(path.join(tmpdir(), 'mcp-controller-'))
-    vi.clearAllMocks()
-  })
+function prepare(): void {
+  state.directory = mkdtempSync(path.join(tmpdir(), 'mcp-controller-'))
+  vi.clearAllMocks()
+}
 
-  afterEach(() => {
-    vi.restoreAllMocks()
-    for (const holder of holders.splice(0)) holder.close()
-    rmSync(state.directory, { recursive: true, force: true })
-  })
+function clear(): void {
+  vi.restoreAllMocks()
+  for (const holder of holders.splice(0)) holder.close()
+  rmSync(state.directory, { recursive: true, force: true })
+}
+
+describe('start of the MCP server', () => {
+  beforeEach(prepare)
+
+  afterEach(clear)
 
   it('stays off on a fresh profile, and leaves no file', async () => {
     expect.assertions(3)
 
     const controller = await started()
 
-    expect(controller.status()).toStrictEqual({ state: 'off' })
+    await expect(controller.status()).resolves.toStrictEqual({ state: 'off' })
     expect(existsSync(file())).toBe(false)
     expect(log.warn).not.toHaveBeenCalled()
   })
@@ -69,7 +81,7 @@ describe('start of the MCP server', () => {
     save({ enabled: false, port: 1 })
     const controller = await started()
 
-    expect(controller.status()).toStrictEqual({ state: 'off' })
+    await expect(controller.status()).resolves.toStrictEqual({ state: 'off' })
   })
 
   it('stays off when the file is damaged, and does not log what is in it', async () => {
@@ -78,7 +90,7 @@ describe('start of the MCP server', () => {
     writeFileSync(file(), `{"enabled":true,"key":"${KEY}"`)
     const controller = await started()
 
-    expect(controller.status()).toStrictEqual({ state: 'off' })
+    await expect(controller.status()).resolves.toStrictEqual({ state: 'off' })
     expect(log.warn.mock.calls).toStrictEqual([
       ['[mcp] Off, as its settings cannot be used: it is not a settings file']
     ])
@@ -89,16 +101,16 @@ describe('start of the MCP server', () => {
 
     save({ enabled: true })
     const first = await started()
-    const { state: status, url } = first.status()
+    const { state: status, url } = await first.status()
     const port = savedPort()
     await first.stop()
 
     expect(status).toBe('listening')
     expect(url).toBe(`http://127.0.0.1:${String(port)}/mcp`)
-    expect(first.status()).toStrictEqual({ state: 'off' })
+    await expect(first.status()).resolves.toStrictEqual({ state: 'off' })
 
     const second = await started()
-    const again = second.status()
+    const again = await second.status()
     await second.stop()
 
     expect(again).toStrictEqual({ state: 'listening', url })
@@ -111,7 +123,7 @@ describe('start of the MCP server', () => {
     save({ enabled: true, port })
     const controller = await started()
 
-    expect(controller.status()).toStrictEqual({ state: 'port-in-use' })
+    await expect(controller.status()).resolves.toStrictEqual({ state: 'port-in-use' })
     expect(savedPort()).toBe(port)
   })
 
@@ -119,10 +131,37 @@ describe('start of the MCP server', () => {
     expect.assertions(2)
 
     save({ enabled: true })
-    vi.spyOn(settingsFile, 'rewriteMcpSettings').mockRejectedValue(new Error('disk full'))
+    vi.spyOn(settingsFile, 'writeMcpSettings').mockRejectedValue(new Error('disk full'))
     const controller = await started()
 
-    expect(controller.status()).toStrictEqual({ state: 'error', error: 'disk full' })
+    await expect(controller.status()).resolves.toStrictEqual({ state: 'error', error: 'disk full' })
     expect(log.info).not.toHaveBeenCalled()
+  })
+})
+
+describe('start of the MCP server on a port it does not get', () => {
+  beforeEach(prepare)
+
+  afterEach(clear)
+
+  it.each([
+    ['another program has', 'EADDRINUSE', 'port-in-use'],
+    ['the system keeps for itself', 'EACCES', 'port-in-use'],
+    ['has no address', 'EADDRNOTAVAIL', 'error']
+  ])('answers for a port that %s', async (_name, code, answered) => {
+    expect.assertions(2)
+
+    save({ enabled: true, port: 50_000 })
+    const refused = Object.assign(new Error(`listen ${code}`), { code })
+    const close = vi.fn<listener.McpServer['close']>().mockResolvedValue()
+    vi.spyOn(listener, 'createMcpServer').mockReturnValue({
+      listen: vi.fn<listener.McpServer['listen']>().mockRejectedValue(refused),
+      close,
+      dropConnections: vi.fn<listener.McpServer['dropConnections']>()
+    })
+    const controller = await started()
+
+    await expect(controller.status()).resolves.toMatchObject({ state: answered })
+    expect(savedPort()).toBe(50_000)
   })
 })

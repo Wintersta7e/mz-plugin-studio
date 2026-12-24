@@ -3,6 +3,7 @@
 import type { BrowserWindow } from 'electron'
 import log from 'electron-log/main'
 import { createDialogFolderMemory, createDialogHandlers, type DialogPort } from './dialog'
+import { createMcpHandlers, type McpPort } from './mcp'
 import { pluginHandlers } from './plugin'
 import { createProjectHandlers } from './project'
 import type { InvokeHandlers, SendListeners } from './registration'
@@ -17,6 +18,7 @@ export type WindowPort = Pick<
 
 export interface MainDependencies {
   dialog: DialogPort
+  mcp: McpPort
   getWindow: () => WindowPort | undefined
   openLogFolder: () => Promise<void>
   setLogLevel: (level: 'debug' | 'info') => void
@@ -33,6 +35,7 @@ export function createInvokeHandlers(dependencies: MainDependencies): InvokeHand
     ...createProjectHandlers(dependencies.dialog, folders),
     ...pluginHandlers,
     ...createDialogHandlers(dependencies.dialog, folders),
+    ...createMcpHandlers(dependencies.mcp),
     'window-is-maximized': {
       access: 'none',
       check: () => [],

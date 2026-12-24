@@ -54,6 +54,11 @@ const api: API = {
     flush: () => {
       send(IPC_CHANNELS.STORAGE_FLUSH)
     }
+  },
+  mcp: {
+    status: async () => invoke(IPC_CHANNELS.MCP_STATUS),
+    configure: async (change) => invoke(IPC_CHANNELS.MCP_CONFIGURE, change),
+    copyConnection: async () => invoke(IPC_CHANNELS.MCP_COPY_CONNECTION)
   }
 }
 

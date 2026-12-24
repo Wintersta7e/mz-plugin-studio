@@ -1,7 +1,7 @@
 // The app's main views scanned for WCAG 2.1 A and AA violations, in the dark and in the light theme:
 // the start view, the dialog that makes a plugin from a template, a plugin's parameters, the command
-// builder, each menu of the menu row, the editor with its code preview hidden, the settings dialog, the
-// message about saved data the app could not read, and what the app says of a project with faults in
+// builder, each menu of the menu row, the editor with its code preview hidden, the settings dialog
+// with the MCP server off and on, the message about saved data the app could not read, and what the app says of a project with faults in
 // it. Every violation is printed with the elements it names, so one run lists them all.
 // The buttons that show on hover are also walked to with the Tab key: only a real page leaves an
 // element that is not shown out of the tab order. So is the fade between two plugins, as only a real
@@ -193,6 +193,30 @@ const MAIN_STATES: readonly ViewState[] = [
     show: async ({ page }) => {
       await page.getByTestId('settings-open').click()
       await expect(page.getByRole('dialog')).toBeVisible()
+    }
+  },
+  {
+    view: 'settings, MCP server off',
+    show: async ({ page }) => {
+      await page.getByTestId('settings-tab-mcp').click()
+      await expect(page.getByTestId('mcp-switch')).not.toBeChecked()
+    }
+  },
+  {
+    view: 'settings, MCP server on',
+    show: async ({ app, page }) => {
+      // Main asks before it turns the server on; the server then listens on a free loopback port
+      await queueDialog(app, 'showMessageBox', 'confirm')
+      await page.getByTestId('mcp-switch').click()
+      await expect(page.getByTestId('mcp-copy-connection')).toBeVisible()
+    }
+  },
+  {
+    view: 'MCP server on, in the status bar',
+    show: async ({ page }) => {
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toBeHidden()
+      await expect(page.getByTestId('status-mcp')).toBeVisible()
     }
   }
 ]

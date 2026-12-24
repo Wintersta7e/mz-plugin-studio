@@ -32,6 +32,7 @@ import {
   usePluginStore,
   useUIStore,
   useHistoryStore,
+  useMcpStatusStore,
   useSettingsStore,
   useToastStore
 } from './stores'
@@ -178,18 +179,30 @@ function useRestoreReport(openSettings: (tab: SettingsTab) => void): void {
 
 interface SettingsWindow {
   dialog: ComponentProps<typeof SettingsDialog>
+  statusBar: ComponentProps<typeof StatusBar>
   openSettings: (tab: SettingsTab) => void
 }
 
 // Whether the settings are open, and on which tab they open
 function useSettingsWindow(): SettingsWindow {
+  // The MCP server may be on from the last run, and the status bar says so
+  useEffect(() => {
+    void useMcpStatusStore.getState().refresh()
+  }, [])
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<SettingsTab>('editor')
   const openSettings = useCallback((next: SettingsTab) => {
     setTab(next)
     setIsOpen(true)
   }, [])
-  return { dialog: { open: isOpen, initialTab: tab, onOpenChange: setIsOpen }, openSettings }
+  const onOpenMcpSettings = (): void => {
+    openSettings('mcp')
+  }
+  return {
+    dialog: { open: isOpen, initialTab: tab, onOpenChange: setIsOpen },
+    statusBar: { onOpenMcpSettings },
+    openSettings
+  }
 }
 
 interface PreviewResize {
@@ -726,7 +739,7 @@ function App(): ReactElement {
           )}
         </div>
 
-        <StatusBar />
+        <StatusBar {...settings.statusBar} />
         <SettingsDialog {...settings.dialog} />
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         <QuickCreate open={quickCreateOpen} onOpenChange={setQuickCreateOpen} />

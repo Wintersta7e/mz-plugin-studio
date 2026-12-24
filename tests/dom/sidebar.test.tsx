@@ -80,7 +80,7 @@ function showSidebar(): Record<string, () => void> {
   render(
     <>
       <Sidebar {...callbacks} />
-      <StatusBar />
+      <StatusBar onOpenMcpSettings={vi.fn<() => void>()} />
     </>
   )
   return callbacks

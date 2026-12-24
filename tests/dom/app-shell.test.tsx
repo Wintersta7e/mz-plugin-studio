@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock }
 import App from '../../src/renderer/src/App'
 import { PluginParser } from '../../src/main/services/plugin-parser'
 import * as generator from '../../src/renderer/src/lib/generator'
+import { MCP_COPY } from '../../src/renderer/src/lib/mcp-copy'
 import {
   usePluginStore,
   useProjectStore,
@@ -605,6 +606,27 @@ describe('app shell: keyboard shortcuts', APP_TIMEOUT, () => {
 
     expect(after).not.toBe(before)
     expect(after).toStrictEqual(before)
+  })
+})
+
+describe('app shell: MCP server', APP_TIMEOUT, () => {
+  beforeEach(shellSetUp)
+
+  afterEach(tearDown)
+
+  it('says in the status bar that the MCP server is on, and leads to its settings', async () => {
+    expect.hasAssertions()
+
+    const status = vi
+      .fn<Window['api']['mcp']['status']>()
+      .mockResolvedValue({ state: 'listening', url: 'http://127.0.0.1:50000/mcp' })
+    vi.stubGlobal('api', createFakeApi({ mcp: { status } }))
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: MCP_COPY.statusBar }))
+    await screen.findByRole('dialog', { name: 'Settings' })
+
+    expect(screen.getByRole('tab', { name: MCP_COPY.tab })).toHaveAttribute('aria-selected', 'true')
   })
 })
 

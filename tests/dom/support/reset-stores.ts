@@ -3,6 +3,7 @@
 import type { StoreApi } from 'zustand'
 import {
   useHistoryStore,
+  useMcpStatusStore,
   usePluginStore,
   useProjectStore,
   useSettingsStore,
@@ -22,6 +23,7 @@ function resetterOf<T>(store: StoreApi<T>): () => void {
 // Captured at module load, before any test changes a store.
 const RESETTERS = [
   resetterOf(useHistoryStore),
+  resetterOf(useMcpStatusStore),
   resetterOf(usePluginStore),
   resetterOf(useProjectStore),
   resetterOf(useSettingsStore),

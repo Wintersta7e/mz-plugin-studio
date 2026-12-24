@@ -17,6 +17,10 @@ export interface McpServer {
   */
   listen(port: number): Promise<number>
   /**
+  Drops every open connection and goes on listening, for a key that is no longer good
+  */
+  dropConnections(): void
+  /**
   Stops listening and drops every connection
   */
   close(): Promise<void>
@@ -175,6 +179,9 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
           resolve(bound)
         })
       }),
+    dropConnections: () => {
+      current.server?.closeAllConnections()
+    },
     close: async () => {
       const { server } = current
       if (server === undefined) return

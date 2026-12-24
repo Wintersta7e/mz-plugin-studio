@@ -15,7 +15,12 @@ import {
 import { handleAll, onAll } from '../../src/main/ipc/registration'
 import { INVOKE_CHANNELS, type InvokeChannel, type SendChannel } from '../../src/shared/ipc-types'
 import { afterAllTests } from '../helpers/after-all-tests'
-import { createAppPage, createFakeRegistrar, type FakeRegistrar } from '../helpers/fake-ipc'
+import {
+  createAppPage,
+  createFakeRegistrar,
+  fakeMainDependencies,
+  type FakeRegistrar
+} from '../helpers/fake-ipc'
 
 vi.mock<{ ipcMain: object }>(import('electron'), () => ({ ipcMain: {} }))
 
@@ -34,7 +39,8 @@ const dependencies: MainDependencies = {
   getWindow: (): WindowPort | undefined => undefined,
   openLogFolder: vi.fn<MainDependencies['openLogFolder']>().mockResolvedValue(),
   setLogLevel,
-  flushStorage: vi.fn<MainDependencies['flushStorage']>()
+  flushStorage: vi.fn<MainDependencies['flushStorage']>(),
+  mcp: fakeMainDependencies({ showOpenDialog, showSaveDialog, showMessageBox }).mcp
 }
 const handlers = createInvokeHandlers(dependencies)
 const listeners = createSendListeners(dependencies)

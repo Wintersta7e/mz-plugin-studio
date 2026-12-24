@@ -42,7 +42,8 @@ Most lines of a text one call may ask for
 const MAX_WINDOW_LINES = 400
 
 /**
-What the server is doing; `url` is there while it listens, `error` when it could not
+What the server is doing. `url` is there while it listens; `error` says why it could not, or, beside
+any other state, why the change asked for was not made
 */
 export interface McpStatus {
   state: 'off' | 'listening' | 'port-in-use' | 'error'
