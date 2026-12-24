@@ -1,20 +1,25 @@
-// The app's main views scanned for WCAG 2.1 A and AA violations: the start view, a plugin's
-// parameters, the command builder and the settings dialog. Every violation is printed with the
-// elements it names, so one run lists them all. The buttons that show on hover are also walked to
-// with the Tab key: only a real page leaves an element that is not shown out of the tab order. So is
-// the fade between two plugins, as only a real page refuses the focus to a view that is leaving.
+// The app's main views scanned for WCAG 2.1 A and AA violations: the start view, the dialog that makes
+// a plugin from a template, a plugin's parameters, the command builder, each menu of the menu row, the
+// editor with its code preview hidden, the settings dialog and the message about saved data the app
+// could not read. Every violation is printed with the elements it names, so one run lists them all.
+// The buttons that show on hover are also walked to with the Tab key: only a real page leaves an
+// element that is not shown out of the tab order. So is the fade between two plugins, as only a real
+// page refuses the focus to a view that is leaving.
 import { AxeBuilder } from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
+import type { PersistedKey } from '../../src/renderer/src/stores/persist'
 import {
   animationsSettled,
   dialogCalls,
   expect,
+  flushSavedState,
   loadFixtureProject,
   newPlugin,
   openFromBrowser,
   previewShows,
   queueDialog,
-  test
+  test,
+  type LaunchedApp
 } from '../fixtures/app'
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
@@ -65,43 +70,156 @@ async function scan(page: Page, view: string): Promise<ViewResult> {
   return { view, violations: lines }
 }
 
-test('the main views have no accessibility violations', async ({ twin }) => {
-  const { app, page } = twin
+interface ViewState {
+  view: string
+  /**
+  Brings the app from the state before it in the list to this one
+  */
+  show: (twin: LaunchedApp) => Promise<void>
+}
+
+/**
+Scans each state of the list in turn and gives every violation found
+*/
+async function scanAll(twin: LaunchedApp, states: readonly ViewState[]): Promise<string[]> {
   const results: ViewResult[] = []
-
-  await expect(page.getByTestId('new-plugin')).toBeVisible()
-  results.push(await scan(page, 'start'))
-
-  await loadFixtureProject(app, page, 'Fixture Game')
-  await newPlugin(page)
-  await page.getByTestId('editor-tab-parameters').click()
-  // A new parameter's card opens expanded
-  await page.getByTestId('param-add').click()
-  await expect(page.getByTestId('param-add')).toBeVisible()
-  // The scan reads the preview once its text shows the added parameter's tag, not the text before
-  await previewShows(page, 'NewParameter')
-  results.push(await scan(page, 'parameters'))
-
-  await page.getByTestId('editor-tab-commands').click()
-  await page.getByTestId('command-add').click()
-  await page.getByTestId('command-arg-add').click()
-  // The preview shows the new argument's tag, the last edit, and still the parameter added
-  // above. Both sit in the header, in view in a window of the smallest screen; the command's
-  // handler below them is not.
-  await previewShows(page, 'NewParameter', 'arg')
-  results.push(await scan(page, 'commands'))
-
-  await page.getByTestId('settings-open').click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  results.push(await scan(page, 'settings'))
-
+  for (const { view, show } of states) {
+    await show(twin)
+    results.push(await scan(twin.page, view))
+  }
   const violations = results.flatMap(({ violations }) => violations)
   process.stdout.write(
     `axe: views ${String(results.length)}, violations ${String(violations.length)}\n`
   )
+  expect(states.length).toBeGreaterThan(0)
+  expect(results).toHaveLength(states.length)
+  return violations
+}
 
-  expect(results).toHaveLength(4)
-  expect(violations).toEqual([])
+const MAIN_STATES: readonly ViewState[] = [
+  {
+    view: 'start',
+    show: async ({ page }) => {
+      await expect(page.getByTestId('new-plugin')).toBeVisible()
+    }
+  },
+  {
+    view: 'parameters',
+    show: async ({ app, page }) => {
+      await loadFixtureProject(app, page, 'Fixture Game')
+      await newPlugin(page)
+      await page.getByTestId('editor-tab-parameters').click()
+      // A new parameter's card opens expanded
+      await page.getByTestId('param-add').click()
+      await expect(page.getByTestId('param-add')).toBeVisible()
+      // The scan reads the preview once its text shows the added parameter's tag, not the text before
+      await previewShows(page, 'NewParameter')
+    }
+  },
+  {
+    view: 'commands',
+    show: async ({ page }) => {
+      await page.getByTestId('editor-tab-commands').click()
+      await page.getByTestId('command-add').click()
+      await page.getByTestId('command-arg-add').click()
+      // The preview shows the new argument's tag, the last edit, and still the parameter added
+      // above. Both sit in the header, in view in a window of the smallest screen; the command's
+      // handler below them is not.
+      await previewShows(page, 'NewParameter', 'arg')
+    }
+  },
+  {
+    view: 'settings',
+    show: async ({ page }) => {
+      await page.getByTestId('settings-open').click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+    }
+  }
+]
+
+test('the main views have no accessibility violations', async ({ twin }) => {
+  expect(await scanAll(twin, MAIN_STATES)).toEqual([])
+})
+
+const QUICK_CREATE_STATES: readonly ViewState[] = [
+  {
+    view: 'quick create',
+    show: async ({ page }) => {
+      await page.getByTestId('welcome-new-from-template').click()
+      await expect(page.getByRole('dialog').getByTestId('template-card').first()).toBeVisible()
+    }
+  },
+  {
+    view: 'quick create, search',
+    show: async ({ page }) => {
+      const dialog = page.getByRole('dialog')
+      await dialog.locator('input').first().fill('Sound Effect Player')
+      await expect(dialog.getByTestId('template-card')).toHaveCount(1)
+    }
+  },
+  // The entries above the dialog's categories, each selected in colours of its own
+  ...['Favorites', 'Recent'].map((name): ViewState => ({
+    view: `quick create, ${name}`,
+    show: async ({ page }) => {
+      const entry = page.getByRole('dialog').locator('button').filter({ hasText: name })
+      await entry.click()
+      await expect(entry).toHaveClass(/shadow-xs/)
+    }
+  }))
+]
+
+test('the template dialog has no accessibility violations', async ({ twin }) => {
+  expect(await scanAll(twin, QUICK_CREATE_STATES)).toEqual([])
+})
+
+const MENU_ROW_STATES: readonly ViewState[] = [
+  {
+    view: 'hidden preview',
+    show: async ({ app, page }) => {
+      // With a project and a plugin open, so that no command in the menus is turned off
+      await loadFixtureProject(app, page, 'Fixture Game')
+      await newPlugin(page)
+      await page.keyboard.press('Control+b')
+      await expect(page.getByTestId('collapsed-preview').locator('button')).toBeVisible()
+    }
+  },
+  ...['File', 'Edit', 'View', 'Navigation', 'Help'].map((name): ViewState => ({
+    view: `menu ${name}`,
+    show: async ({ page }) => {
+      // An open menu takes the clicks beside it, so the one before is closed first
+      await page.keyboard.press('Escape')
+      const menu = page.locator('[role=menu]')
+      await expect(menu).toHaveCount(0)
+      await page.locator('[role=menubar] [role=menuitem]').filter({ hasText: name }).click()
+      await expect(menu).toHaveAccessibleName(name)
+    }
+  }))
+]
+
+test('the menus and the hidden preview have no accessibility violations', async ({ twin }) => {
+  expect(await scanAll(twin, MENU_ROW_STATES)).toEqual([])
+})
+
+const LAYOUT_KEY: PersistedKey = 'mz-plugin-studio-ui'
+
+/**
+Starts the page on saved layout data it cannot read, beside an earlier copy of other data: the app
+keeps that copy, so it offers to save what it could not copy to a file
+*/
+async function startDamaged({ page }: LaunchedApp): Promise<void> {
+  // A change the app still holds would be written over the seed
+  await flushSavedState(page)
+  await page.evaluate((key) => {
+    localStorage.setItem(key, '{"state":')
+    localStorage.setItem(`${key}.backup`, 'an earlier copy')
+  }, LAYOUT_KEY)
+  await page.reload()
+  const button = page.getByTestId('toast-viewport').locator('button')
+  await expect(button.filter({ hasText: 'Export original data' })).toBeVisible()
+}
+
+test('the message about damaged data has no accessibility violations', async ({ twin }) => {
+  expect(await scanAll(twin, [{ view: 'damaged data message', show: startDamaged }])).toEqual([])
 })
 
 // The button that shows on hover follows the one it belongs to
