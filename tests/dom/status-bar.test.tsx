@@ -195,6 +195,36 @@ describe('status bar: Saved is said of a save only', () => {
   })
 })
 
+describe('status bar: with no plugin open', () => {
+  beforeEach(setUp)
+
+  afterEach(unstubGlobals)
+
+  it('names no plugin when the app starts with none', () => {
+    render(<StatusBar />)
+
+    expect(screen.getByText('No project loaded')).toBeInTheDocument()
+    expect(screen.queryByText(/^Plugin:/)).not.toBeInTheDocument()
+  })
+
+  it('names no plugin once the last one is closed, with a project open', async () => {
+    expect.hasAssertions()
+
+    const { id } = openTab()
+    render(<StatusBar />)
+    await openProject([])
+
+    expect(screen.getByText('Plugin: Alpha')).toBeInTheDocument()
+
+    act(() => {
+      usePluginStore.getState().closePlugin(id)
+    })
+
+    expect(screen.getByText('Project: Sample Game')).toBeInTheDocument()
+    expect(screen.queryByText(/^Plugin:/)).not.toBeInTheDocument()
+  })
+})
+
 describe('status bar: the plugin files the scan could not read', () => {
   beforeEach(setUp)
 
