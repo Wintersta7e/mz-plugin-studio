@@ -447,7 +447,7 @@ const HUGE = 'x'.repeat(MCP_MAX_VALUE_CHARS)
 
 const tooLarge = (message: RegExp): object => ({
   ok: false,
-  kind: 'failed',
+  kind: 'too-large',
   message: expect.stringMatching(message) as unknown
 })
 

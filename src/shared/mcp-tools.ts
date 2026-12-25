@@ -104,11 +104,13 @@ export type TransportRefusalKind =
   'not-ready' | 'busy' | 'cancelled' | 'timeout' | 'server-off' | 'invalid-arguments'
 
 /**
-Why the window did not do what a call asked for
+Why the window did not do what a call asked for. `failed` is an error of the studio or the disk; every
+other kind says what about the call, or the state it met, is in the way.
 */
 export const RENDERER_REFUSAL_KINDS = [
   'failed',
   'invalid-arguments',
+  'too-large',
   'read-only',
   'no-project',
   'not-found',

@@ -297,49 +297,49 @@ What a client could send, how it is refused, and in which plugin
 const REFUSED: [string, string, McpEditOperation, RegExp, Partial<PluginDefinition>?][] = [
   [
     'an id the plugin does not have',
-    'failed',
+    'not-found',
     { op: 'updateParameter', parameterId: 'gone', changes: { desc: 'x' } },
     /names an id or a position the plugin does not have.*Call get_plugin/
   ],
   [
     'one unknown id among known ones',
-    'failed',
+    'not-found',
     { op: 'removeParameters', parameterIds: ['p1', 'gone'] },
     /names an id or a position.*Call get_plugin/
   ],
   [
     'an id its list has already',
-    'failed',
+    'invalid-arguments',
     { op: 'addParameter', parameter: { ...SPEED, id: 'p1' } },
     /an id that its list has already.*Leave the id out/
   ],
   [
     'the same id twice in one list',
-    'failed',
+    'invalid-arguments',
     { op: 'addStruct', struct: { name: 'Other', parameters: [TWIN, TWIN] } },
     /cannot keep: struct\.parameters \(the same id twice\)/
   ],
   [
     'the same argument id twice',
-    'failed',
+    'invalid-arguments',
     { op: 'updateCommand', commandId: 'c1', changes: { args: [TWIN, TWIN] } },
     /cannot keep: changes\.args \(the same id twice\)/
   ],
   [
     'a field of the wrong type',
-    'failed',
+    'invalid-arguments',
     { op: 'addParameter', parameter: Object.assign({ min: 0 }, SPEED, { min: 'low' }) },
     /cannot keep: parameter\.min\./
   ],
   [
     'a type there is not',
-    'failed',
+    'invalid-arguments',
     { op: 'addParameter', parameter: Object.assign({}, SPEED, { type: 'nonsense' }) },
     /cannot keep: parameter\./
   ],
   [
     'a header field of the wrong type',
-    'failed',
+    'invalid-arguments',
     { op: 'updateMeta', changes: Object.assign({ url: '' }, { url: 5 }) },
     /cannot keep: changes\.url\./
   ],

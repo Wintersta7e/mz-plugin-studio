@@ -52,7 +52,8 @@ const isStuck = ({ offset, nextOffset }: McpPage<unknown>): boolean => nextOffse
 const isStuckAt = ({ fromLine, nextLine }: McpLineWindow): boolean => nextLine === fromLine
 
 const tooLarge = (what: string, next: string): Refusal =>
-  failed(
+  refused(
+    'too-large',
     `${what} is too large for an answer. Go on with ${next}. Ask the user to look at this one in the studio.`
   )
 
@@ -214,7 +215,10 @@ function noRoomFor(
   const isNoLine = lines !== undefined && isStuckAt(lines)
   const isNoEntry = entries !== undefined && next !== undefined && isStuck(entries)
   if ((isNoLine && entries !== undefined) || (isNoEntry && lines !== undefined)) {
-    return failed('There is no room for both in one answer. Ask for page and text in two calls.')
+    return refused(
+      'too-large',
+      'There is no room for both in one answer. Ask for page and text in two calls.'
+    )
   }
   if (isNoLine) return lineTooLong(lines)
   return isNoEntry ? entryTooLarge(next.id, entries) : undefined
@@ -240,7 +244,8 @@ export function getPlugin({
   const outline = outlineOf(plugin)
   const room = roomBeside({ plugin: outline, text: 0 })
   if (room < LEAST_ROOM) {
-    return failed(
+    return refused(
+      'too-large',
       'The header of this plugin is too large for an answer, even without its help. Ask the user to look at the plugin in the studio, or to shorten its description or its translations there.'
     )
   }

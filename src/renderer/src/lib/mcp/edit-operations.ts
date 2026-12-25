@@ -229,12 +229,16 @@ const READ_ONLY: Readonly<Record<'code' | 'header', readonly [string, string]>> 
   ]
 }
 
-const NOT_MADE: Readonly<Record<EditRefusal, readonly [string, string]>> = {
+const NOT_MADE: Readonly<
+  Record<EditRefusal, readonly [kind: Refusal['kind'], reason: string, next: string]>
+> = {
   'unknown-target': [
+    'not-found',
     'names an id or a position the plugin does not have at that point of the list',
     'Call get_plugin for what it has, correct the operation and send the whole list again.'
   ],
   'taken-id': [
+    'invalid-arguments',
     'adds an item with an id that its list has already',
     'Leave the id out to get a new one, and send the whole list again.'
   ]
@@ -249,7 +253,8 @@ export function notMade(
   operations: readonly McpEditOperation[]
 ): Refusal {
   const op = operations.map((operation) => operation.op).at(index)
-  return refusedAt('failed', index, String(op), ...NOT_MADE[reason])
+  const [kind, why, next] = NOT_MADE[reason]
+  return refusedAt(kind, index, String(op), why, next)
 }
 
 /**
@@ -306,7 +311,7 @@ export function editsOf(
     })
     if (lost.length > 0) {
       return refusedAt(
-        'failed',
+        'invalid-arguments',
         index,
         operation.op,
         `has values the studio cannot keep: ${lost.slice(0, MOST_NAMED).join(', ')}`,
