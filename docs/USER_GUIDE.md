@@ -1112,6 +1112,12 @@ Shows the version of the app, its license and the RPG Maker trademark note. The 
 
 ---
 
+## Who Owns Your Plugins
+
+Plugins you make with the app are yours. You may use, change, sell and license the code the app writes into them, template text included, as you like. No notice or credit is needed. This does not cover code from other plugins that you open in the app.
+
+---
+
 ## Best Practices
 
 ### Naming Conventions

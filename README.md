@@ -343,6 +343,10 @@ latest release: versions before 1.6.1 have a
 [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md). The app shows both in **Settings**, on the **About**
 tab.
 
+Plugins you make with the app are yours. You may use, change, sell and license the code the app writes
+into them, template text included, as you like. No notice or credit is needed. This does not cover code
+from other plugins that you open in the app.
+
 RPG MAKER is a registered trademark or trademark owned by Gotcha Gotcha Games Inc. MZ Plugin Studio is an
 unofficial tool. It is not made, endorsed or supported by Gotcha Gotcha Games Inc.
 

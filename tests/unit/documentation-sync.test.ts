@@ -414,6 +414,16 @@ describe('the app and its published docs say the same of the legal side', () => 
     expect(section).toContain(`**${ABOUT_COPY.readLicenses}**`)
   })
 
+  it('the README and the guide promise the same about who owns a plugin', () => {
+    const promise = /Plugins you make with the app are yours\..+? that you open in the app\./
+    const [inReadme, inGuide] = ['README.md', 'docs/USER_GUIDE.md'].map((file) =>
+      promise.exec(wordsIn(file))?.at(0)
+    )
+
+    expect(inReadme).toContain('No notice or credit is needed.')
+    expect(inGuide).toBe(inReadme)
+  })
+
   it('both files on contributing state the same terms', () => {
     const terms = /By opening a pull request you agree [^.]+\./
     const [inReadme, inGuide] = ['README.md', 'docs/CONTRIBUTING_TEMPLATES.md'].map((file) =>
