@@ -4,6 +4,7 @@
 // in Vitest's node environment.
 import { describe, it, expect } from 'vitest'
 import { PluginParser } from '../../src/main/services/plugin-parser'
+import { compileCheck } from '../../src/main/services/syntax-check'
 import { loadFixture } from '../golden/corpus/raw-mode'
 
 const HELP_THEN_TAG = `/*:
@@ -849,9 +850,10 @@ describe('pluginParser: code after the last command', () => {
     ['a semicolon and the end of its block on the next line', '});\n}\n']
   ])('keeps the first letter of the code after a last command with %s', (_what, end) => {
     const after = 'after.x()'
+    const block = /\}\s*$/.test(end) ? 'if (a) { ' : ''
     const content = `${HEADER}
 (() => {
-    PluginManager.registerCommand('Test', 'DoThing', () => { run() ${end}${after}
+    ${block}PluginManager.registerCommand('Test', 'DoThing', () => { run() ${end}${after}
 })()
 `
 
@@ -1007,6 +1009,130 @@ describe('pluginParser: code beside the function around the code', () => {
 
   it('takes the function off code whose own brackets do not pair up', () => {
     expect(customCodeOf('(() => {\n  if (a) {\n    after()\n})();')).toBe('if (a) {\n  after()')
+  })
+})
+
+const REST = '\nafter()'
+// A block around the last command, and what is left of it
+const BLOCKS: [string, string, string][] = [
+  ['a function', `function f() {\n  ${COMMAND};\n}\nf()`, 'function f() {\n}\nf()'],
+  [
+    'a method given to a prototype',
+    `Test.prototype.start = function () {\n  ${COMMAND};\n};${REST}`,
+    `Test.prototype.start = function () {\n};${REST}`
+  ],
+  [
+    'a method of a class',
+    `class Test {\n  one() { two() }\n  start() {\n    ${COMMAND};\n  }\n}${REST}`,
+    `class Test {\n  one() { two() }\n  start() {\n  }\n}${REST}`
+  ],
+  [
+    'a method of an object',
+    `const Test = {\n  one: 1,\n  start() {\n    ${COMMAND};\n  }\n};${REST}`,
+    `const Test = {\n  one: 1,\n  start() {\n  }\n};${REST}`
+  ],
+  [
+    'an arrow function kept in a const',
+    `const f = () => {\n  ${COMMAND};\n};\nf()`,
+    'const f = () => {\n};\nf()'
+  ],
+  ['a function given to a call', `f(() => {\n  ${COMMAND};\n});${REST}`, `f(() => {\n});${REST}`],
+  ['if', `if (a) {\n  ${COMMAND};\n}${REST}`, 'after()'],
+  ['a block alone', `{\n  ${COMMAND};\n}${REST}`, 'after()'],
+  ['if with else', `if (a) {\n  ${COMMAND};\n} else {\n  b()\n}`, 'if (a) {\n} else {\n  b()\n}'],
+  ['else', `if (a) {\n  b()\n} else {\n  ${COMMAND};\n}`, 'if (a) {\n  b()\n} else {\n}'],
+  ['try', `try {\n  ${COMMAND};\n} catch (e) {\n  b()\n}`, 'try {\n} catch (e) {\n  b()\n}'],
+  ['do', `do {\n  ${COMMAND};\n} while (a())`, 'do {\n} while (a())'],
+  [
+    'two blocks',
+    `if (a) {\n  if (b) {\n    ${COMMAND};\n  }\n}${REST}`,
+    `if (a) {\n  if (b) {\n  }\n}${REST}`
+  ],
+  [
+    'code after the command in it',
+    `if (a) {\n  ${COMMAND};\n  more()\n}${REST}`,
+    `if (a) {\n  more()\n}${REST}`
+  ],
+  [
+    'code before the command in it',
+    `function f() {\n  const a = 1;\n  ${COMMAND};\n  more(a)\n}\nf()`,
+    'function f() {\n  const a = 1;\n  more(a)\n}\nf()'
+  ],
+  ['a comment after the call', `if (a) {\n  ${COMMAND}; // Do\n}${REST}`, `// Do\n${REST}`],
+  [
+    'a comment after the call in a function',
+    `function f() {\n  ${COMMAND}; // Do\n}\nf()`,
+    'function f() {\n   // Do\n}\nf()'
+  ],
+  [
+    'a comment before the call on its line',
+    `function f() { // Do\n  ${COMMAND}; more()\n}\nf()`,
+    'function f() { // Do\n   more()\n}\nf()'
+  ],
+  ['no semicolon', `function f() {\n  ${COMMAND}\n}\nf()`, 'function f() {\n}\nf()'],
+  ['no line break', `function f(){${COMMAND};}f()`, 'function f(){}f()'],
+  [
+    'two commands',
+    `function f() {\n  ${COMMAND};\n  more();\n  ${COMMAND};\n}\nf()`,
+    'function f() {\n  more();\n}\nf()'
+  ],
+  ['two commands and a condition', `if (a) {\n  ${COMMAND};\n  ${COMMAND};\n}${REST}`, 'after()'],
+  [
+    'a condition with no brackets in it',
+    `function f() {\n  if (a) ${COMMAND};\n  more()\n}\nf()`,
+    'function f() {\n  if (a) ;\n  more()\n}\nf()'
+  ],
+  [
+    'the engine named through window',
+    `function f() {\n  window.${COMMAND};\n}\nf()`,
+    'function f() {\n}\nf()'
+  ],
+  [
+    'statements before it that end with their line',
+    `a = b(1)\nfunction f() {\n  ${COMMAND}\n}\nf()`,
+    'function f() {\n}\nf()'
+  ],
+  [
+    'a condition before it with no brackets',
+    `if (a) b = 1\nelse b = () => {\n  ${COMMAND}\n}${REST}`,
+    `if (a) b = 1\nelse b = () => {\n}${REST}`
+  ]
+]
+
+describe('pluginParser: the block around the last command', () => {
+  it.each(BLOCKS)('keeps what the code needs of %s', (_form, code, custom) => {
+    const kept = '(function ($) {'
+
+    expect(customCodeOf(code)).toBe(custom)
+    expect(customCodeOf(`(() => {\n${code}\n})();`)).toBe(custom)
+    expect(customCodeOf(`${kept}\n${code}\n})(window);`)).toBe(
+      custom.startsWith('//') || custom.startsWith('after')
+        ? customCodeOf(`${kept}\n${COMMAND};\n${custom}\n})(window);`)
+        : `${kept}\n${custom}\n})(window);`
+    )
+  })
+
+  it.each([
+    [
+      'uses a value of the code before it',
+      `const a = 1;\nfunction f() {\n  ${COMMAND};\n  g(a)\n}\nf()`
+    ],
+    [
+      'keeps a method the code before it set',
+      `const a = T.b;\nT.b = () => {\n  a();\n  ${COMMAND};\n};\nf()`
+    ],
+    [
+      'is followed by a call of a function before it',
+      `function g() { h() }\nfunction f() {\n  ${COMMAND};\n}\ng()`
+    ],
+    ['has the command as one value of several', `function f() {\n  if (a) ${COMMAND}, g()\n}\nf()`],
+    ['is never closed', `function f() {\n  ${COMMAND};\nf()`],
+    ['has a command that is never closed', `function f() {\n  ${COMMAND.slice(0, -1)};\n}\nf()`]
+  ])('leaves code that does not compile when the block %s', (_what, code) => {
+    const custom = customCodeOf(code)
+
+    expect(custom?.split('\n').at(-1)).toBe(code.split('\n').at(-1))
+    expect(compileCheck(`(() => {\n${custom ?? ''}\n})();`, 'Test.js')).not.toBeNull()
   })
 })
 

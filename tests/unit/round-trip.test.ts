@@ -14,6 +14,7 @@ import { GENERATOR_ENTRIES } from '../golden/corpus/generator'
 import { compileCheck } from '../../src/main/services/syntax-check'
 import { fixturePath } from '../helpers/fixture-project'
 import { BOM } from '../helpers/characters'
+import { evaluatePlugin } from '../helpers/evaluate-plugin'
 
 const NAMES = [
   'unedited',
@@ -581,6 +582,51 @@ describe('saving an imported plugin with raw mode off after its last command hel
     const once = { problem: null, reads: 1, commands: 1, after: 1, last: 1 }
 
     expect(saved).toStrictEqual([once, once])
+  })
+})
+
+describe('saving an imported plugin with raw mode off after its last command stood in a block', () => {
+  const FILE = 'Nested.js'
+  const HEAL = "PluginManager.registerCommand('Nested', 'heal', () => { gain(); });"
+  const HURT = "PluginManager.registerCommand('Nested', 'hurt', () => { lose(); });"
+  // Counts the registrations and the statements run; `T` is there before the plugin
+  const COUNTERS =
+    'var T = {}; var log = []; var ran = (name) => { log.push(name) };\n' +
+    'PluginManager.registerCommand = (plugin, name) => { log.push(name) };\n'
+
+  /**
+  What the saved file does as it loads, and the error that stops it.
+  */
+  function runSaved(code: string): { threw: string | null; log: string } {
+    const header = '/*:\n * @target MZ\n * @plugindesc x\n * @command heal\n * @command hurt\n */\n'
+    const plugin = open(header + code, FILE)
+    const { compileProblem, threw, context } = evaluatePlugin(
+      COUNTERS + generatePlugin({ ...plugin, importedFrom: FILE }),
+      { mode: 'generator', filename: FILE }
+    )
+    return { threw: compileProblem?.message ?? threw, log: String(context?.['log']) }
+  }
+
+  it.each([
+    ['a function', `function registerAll() {\n  ${HEAL}\n}\nregisterAll();`, ''],
+    ['a function with more code', `function f() {\n  ${HEAL}\n  ran('in');\n}\nf();`, 'in'],
+    ['a method', `T.f = function () {\n  ${HEAL}\n};\nT.f();\nran('end');`, 'end'],
+    ['a class', `class T {\n  static f() {\n    ${HEAL}\n    ran('in');\n  }\n}\nT.f();`, 'in'],
+    ['an arrow function', `const f = () => {\n  ${HEAL}\n};\nf();\nran('end');`, 'end'],
+    ['if', `if (true) {\n  ${HEAL}\n  ran('in');\n}\nran('end');`, 'in,end'],
+    ['if with else', `if (false) {\n  ${HEAL}\n} else {\n  ran('else');\n}`, 'else'],
+    ['else', `if (true) {\n  ran('if');\n} else {\n  ${HEAL}\n}`, 'if'],
+    ['try', `try {\n  ${HEAL}\n  ran('in');\n} catch (e) {\n  ran('catch');\n}`, 'in'],
+    ['two blocks', `if (true) {\n  if (true) {\n    ${HEAL}\n  }\n  ran('in');\n}`, 'in'],
+    ['a function with two commands', `function f() {\n  ${HURT}\n  ${HEAL}\n}\nf();`, '']
+  ])('runs each statement once when it stood in %s', (_what, code, ran) => {
+    const wrapped = [code, `(() => {\n${code}\n})();`, `(function ($) {\n${code}\n})(1);`]
+    const saved = [...wrapped, ...wrapped.map((text) => text.replaceAll('\n', '\r\n'))].map(
+      (text) => runSaved(text)
+    )
+    const log = ['heal', 'hurt', ...(ran === '' ? [] : [ran])].join(',')
+
+    expect(saved).toStrictEqual(saved.map(() => ({ threw: null, log })))
   })
 })
 

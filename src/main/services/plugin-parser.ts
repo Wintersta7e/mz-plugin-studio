@@ -299,7 +299,7 @@ function extractCustomCode(codeBody: string): string {
   let wrapper = first
   if (first?.comesOff !== true) {
     const from = findBoilerplate(codeBody)?.from ?? -1
-    const around = wrapperAt(codeBody, bare, statementStart(bare, from))
+    const around = wrapperAt(codeBody, bare, statementAround(bare, from).start)
     wrapper = around && around.open <= from && from < around.close ? around : undefined
   }
   if (wrapper === undefined) {
@@ -402,20 +402,48 @@ function closeOf(bare: string, from: number, opener: string, closer: string): nu
   return -1
 }
 
+// What goes on with the statement before it, and a statement that may hold another without brackets
+const JOINED = /^(?:(?:else|catch|finally)\b|[,.=?:&|])/
+const HOLDS_STATEMENT = /^(?:if|for|while|with|else|do)\b/
+// The end of one word or value and the start of the next, with a line break between them
+const WORDS = /^[\w$)\]][\w$]/
+
 /**
-The index after the last `;` or `}` outside all brackets before `before`, 0 without one.
+The statement around `at`, up to where the next one begins, and whether `at` stands in a bracket
+of it. A statement ends at a `;`, a `}` or, between two words, at a line break.
 */
-function statementStart(bare: string, before: number): number {
-  let depth = 0
+function statementAround(
+  bare: string,
+  at: number
+): { start: number; end: number; isNested: boolean } {
   let start = 0
-  for (let index = 0; index < before; index++) {
+  let isNested = false
+  let depth = 0
+  let last = ';'
+  let isLineEnded = false
+  for (let index = 0; index < bare.length; index++) {
     const char = bare.charAt(index)
-    if ('([{'.includes(char)) depth++
-    if (')]}'.includes(char)) depth--
-    if (depth === 0 && (char === ';' || char === '}')) start = index + 1
+    if (char.trim() === '') {
+      isLineEnded ||= char === '\n'
+      continue
+    }
+    const pair = last + char
+    const isEnd =
+      /^[;}]/.test(pair) ||
+      (isLineEnded && WORDS.test(pair) && !HOLDS_STATEMENT.test(bare.slice(start, start + 6)))
+    if (depth === 0 && isEnd && !JOINED.test(bare.slice(index, index + 8))) {
+      if (index > at) return { start, end: index, isNested }
+      start = index
+    }
+    depth += Number('([{'.includes(char)) - Number(')]}'.includes(char))
+    if (index === at) isNested = depth > 0
+    last = char
+    isLineEnded = false
   }
-  return start
+  return { start, end: bare.length, isNested }
 }
+
+const COMMAND_CALL = 'PluginManager.registerCommand'
 
 /**
 Where the last boilerplate begins, and where the code after it does.
@@ -426,10 +454,80 @@ interface Boilerplate {
 }
 
 /**
-The code after its boilerplate, all of it when it has none.
+The code after its boilerplate, all of it when it has none. The statement around a last command that
+stands in a block stays, without the commands in it: it is what the code after it calls or goes on
+with. When it uses a name of the code before it, which is dropped, or the code after it a function of
+that code, only what follows the command is given: its brackets do not pair up, so it cannot be
+saved as if nothing were missing.
 */
 function withoutBoilerplate(code: string): string {
-  return code.slice(findBoilerplate(code)?.to ?? 0)
+  const { from, to } = findBoilerplate(code) ?? { from: 0, to: 0 }
+  const rest = code.slice(to)
+  const bare = stripCommentsAndStrings(code)
+  const { start, end, isNested } = statementAround(bare, from)
+  if (!isNested || !bare.startsWith(COMMAND_CALL, from)) return rest
+
+  const close = emptiedBlockEnd(bare.slice(0, end), start, to)
+  if (close !== undefined) return code.slice(to, close).trimStart() + code.slice(close + 1)
+
+  const kept = withoutCommands(code.slice(start, end), bare.slice(start, end))
+  const keptBare = stripCommentsAndStrings(kept)
+  const dropped = bare.slice(0, start)
+  return hasNameOf(dropped, ASSIGNED, keptBare) ||
+    hasNameOf(dropped, DECLARED, keptBare + bare.slice(end))
+    ? rest
+    : kept + code.slice(end)
+}
+
+/**
+The index of the `}` at `to` when it ends the statement at `start`, a block that nothing needs once
+its last command is gone: one that stands alone or after a condition.
+*/
+function emptiedBlockEnd(bare: string, start: number, to: number): number | undefined {
+  const isConditional = /^(?:if|for|while|with)\b/.test(bare.slice(start))
+  const open = isConditional ? afterSpace(bare, closeOf(bare, start, '(', ')') + 1) : start
+  const close = afterSpace(bare, to)
+  return bare.charAt(open) === '{' &&
+    closeOf(bare, open, '{', '}') === close &&
+    bare.slice(close + 1).trim() === ''
+    ? close
+    : undefined
+}
+
+// A registration, by any name that ends in the engine's: `window.PluginManager`, `_PluginManager`
+const COMMAND_START = /(?<![\w$.])[\w$.]*PluginManager\.registerCommand/g
+
+/**
+The code without its command registrations. A `;` takes the place of one that another statement
+holds, such as `if (a)`; one with no end stays.
+*/
+function withoutCommands(code: string, bare: string): string {
+  let kept = ''
+  let at = 0
+  for (const { index: from } of bare.matchAll(COMMAND_START)) {
+    if (from < at) continue
+    const close = closeOf(bare, from, '(', ')')
+    if (close === -1) break
+    kept += code.slice(at, from)
+    const isOwn = /(?:^|[{};])$/.test(bare.slice(at, from).trimEnd())
+    const [separator = ''] = /^\s*[;,]/.exec(bare.slice(close + 1)) ?? []
+    at = close + 1 + separator.length
+    if (!isOwn) kept += separator.endsWith(',') ? ',' : ';'
+    else if (/^\s*\n/.test(code.slice(at))) kept = kept.trimEnd()
+  }
+  return kept + code.slice(at)
+}
+
+// A function or class, and any name that is given a value, but for a method of the engine
+const DECLARED = /(?<![\w$])(?:function|class)\s+([\w$]+)/g
+const ASSIGNED = /(?<!\.prototype\.)(?<![\w$])([\w$]+)\s*=(?![=>])/g
+
+/**
+Whether `code` has a name that `names` finds in `dropped`.
+*/
+function hasNameOf(dropped: string, names: RegExp, code: string): boolean {
+  const used = new Set<string | undefined>(code.match(/[\w$]+/g))
+  return dropped.matchAll(names).some(([, name]) => used.has(name))
 }
 
 /**
@@ -442,7 +540,7 @@ function findBoilerplate(code: string): Boilerplate | undefined {
   const marker = findMarker(code)
   if (marker !== undefined) return { from: marker, to: marker }
 
-  const from = code.lastIndexOf('PluginManager.registerCommand')
+  const from = code.lastIndexOf(COMMAND_CALL)
   if (from === -1) return findParameterReads(code)
   const length = findBlockEnd(code.slice(from))
   return length === -1 ? undefined : { from, to: from + length }
@@ -565,12 +663,11 @@ function dedent(inner: string): string {
 }
 
 /**
-The index after the `}` at `index` and the closing `)` that may follow it, with one `;`, `,` or
-`}` after that, or a `;` and the `}` of the block the call stands in: none of these can begin the
-code that comes next.
+The index after the `}` at `index` and the closing `)` that may follow it, with one `;` or `,` after
+that: neither can begin the code that comes next.
 */
 function callEnd(code: string, index: number): number {
-  const close = /^\s*\)\s*(?:;\s*\}|[;,}])?/.exec(code.slice(index + 1))
+  const close = /^\s*\)\s*[;,]?/.exec(code.slice(index + 1))
   return index + 1 + (close?.[0].length ?? 0)
 }
 

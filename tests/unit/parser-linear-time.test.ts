@@ -54,6 +54,17 @@ const COMMAND_RUNS = [
   ['regular expressions left open', '=/[ ']
 ] as const
 
+// Runs beside a last command that stands in a block
+const SHORT_COMMAND = "PluginManager.registerCommand('T', 'x', () => {});"
+const BLOCK_RUNS = [
+  ['commands', 'function f() {', SHORT_COMMAND, '}'],
+  ['statements before it', '', 'a = b\n', `function f() {${SHORT_COMMAND}}`],
+  ['one word before it', 'function f() {', 'a', `;${SHORT_COMMAND}}`],
+  ['spaces before it', 'a', ' ', `;function f() {${SHORT_COMMAND}}`],
+  ['line breaks after it', `function f() {${SHORT_COMMAND}`, '\n', '}'],
+  ['blocks around it', '', '{', `${SHORT_COMMAND}}`]
+] as const
+
 const LEGS: [string, (size: number) => string][] = [
   ['help', (size) => '/*:\n * @help' + '\n '.repeat(size / 2) + '\n */\n'],
   [
@@ -78,6 +89,11 @@ const LEGS: [string, (size: number) => string][] = [
   ...COMMAND_RUNS.map(([run, piece]): [string, (size: number) => string] => [
     `last command, ${run}`,
     (size) => COMMAND_START + piece.repeat(size / piece.length)
+  ]),
+  ...BLOCK_RUNS.map(([run, before, piece, after]): [string, (size: number) => string] => [
+    `block around the last command, ${run}`,
+    (size) =>
+      `/*:\n * @plugindesc x\n */\n${before}${piece.repeat(size / piece.length)}${after}\nlast();\n`
   ]),
   ['last command, spaces after its end', (size) => `${COMMAND_START}}` + ' '.repeat(size) + 'x'],
   ...TAG_VALUE_TAGS.map((tag): [string, (size: number) => string] => [
