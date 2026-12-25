@@ -1,5 +1,6 @@
 // What the window and main may tell each other about the MCP server: no message has room for the
-// access key. The compiler checks each type; at run time each check returns true.
+// access key. The compiler checks each type; at run time each check returns true. And what the server
+// tells a client of its tools before the first call.
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import type {
   API,
@@ -10,7 +11,12 @@ import type {
   McpConfigureChange,
   McpStatus
 } from '../../src/shared/ipc-types'
-import type { McpToolCall, McpToolResult, RENDERER_REFUSAL_KINDS } from '../../src/shared/mcp-tools'
+import {
+  MCP_TOOL_DESCRIPTORS,
+  type McpToolCall,
+  type McpToolResult,
+  type RENDERER_REFUSAL_KINDS
+} from '../../src/shared/mcp-tools'
 
 describe('messages about the MCP server, between the window and main', () => {
   it('have no room for the access key', () => {
@@ -62,5 +68,22 @@ describe('messages about the MCP server, between the window and main', () => {
 
     expect(checks.every(Boolean)).toBe(true)
     expect(checks.length).toBeGreaterThan(0)
+  })
+})
+
+describe('what the MCP tools say of themselves', () => {
+  it.each(['get_studio_state', 'open_project_plugin', 'edit_plugin'] as const)(
+    '%s tells what raw mode keeps, before an edit is refused for it',
+    (tool) => {
+      expect(MCP_TOOL_DESCRIPTORS[tool].description).toMatch(
+        /raw mode an imported plugin keeps its code.*only after the user has turned raw mode off/
+      )
+    }
+  )
+
+  it('get_plugin tells that the custom code of an imported plugin can be a part, and where the rest is', () => {
+    expect(MCP_TOOL_DESCRIPTORS.get_plugin.description).toMatch(
+      /custom code of an imported plugin can be only a part.*generate_code has the whole file/
+    )
   })
 })

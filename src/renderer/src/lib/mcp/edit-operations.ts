@@ -211,14 +211,21 @@ const refusedAt = (
     `Operation ${String(index)} (${op}), counting from 0, ${reason}. ${NONE_APPLIED} ${next}`
   )
 
+/**
+What the user loses with raw mode off. The studio asks them before a save that does it, but by then
+the client has made its edits.
+*/
+const PRICE =
+  'First tell the user what that costs: a save then writes the whole file anew, without the code that is not in the custom code. generate_code has the whole file while raw mode is on.'
+
 const READ_ONLY: Readonly<Record<'code' | 'header', readonly [string, string]>> = {
   code: [
     "changes the plugin's own code or its translated texts, which raw mode keeps as the file has them",
-    "Send the list without it, or ask the user to turn raw mode off in the studio's preview and then send the list again."
+    `Send the list without it, or ask the user to turn raw mode off in the studio's preview and then send the list again. ${PRICE}`
   ],
   header: [
     'changes the header of a file that has no main annotation block (/*: or /*:en), which raw mode cannot save',
-    "Ask the user to turn raw mode off in the studio's preview, then send the list again."
+    `Ask the user to turn raw mode off in the studio's preview, then send the list again. ${PRICE}`
   ]
 }
 

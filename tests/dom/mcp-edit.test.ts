@@ -359,14 +359,14 @@ const REFUSED: [string, string, McpEditOperation, RegExp, Partial<PluginDefiniti
     'the code of a file in raw mode',
     'read-only',
     { op: 'setCustomCode', code: '' },
-    /raw mode keeps.*turn raw mode off/,
+    /raw mode keeps.*turn raw mode off.*costs: .*without the code that is not in the custom code/,
     FROM_FILE
   ],
   [
     'the header of a file without a main block',
     'read-only',
     { op: 'removeStruct', structId: 's1' },
-    /no main annotation block.*turn raw mode off/,
+    /no main annotation block.*turn raw mode off.*costs: .*without the code that is not in the custom code/,
     { ...FROM_FILE, rawSource: 'const a = 1\n' }
   ]
 ]

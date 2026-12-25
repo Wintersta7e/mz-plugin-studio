@@ -622,6 +622,12 @@ const READS = { readOnlyHint: true, destructiveHint: false, openWorldHint: false
 const EDITS = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const
 const WRITES = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const
 
+/**
+What raw mode means for a client, for each tool that gives it a plugin in raw mode or edits one
+*/
+const RAW_MODE =
+  'In raw mode an imported plugin keeps its code and its translated texts as the file has them. Its header, parameters, commands and structs can be edited if the file has a main annotation block; its code only after the user has turned raw mode off.'
+
 const NEXT_PAGE = 'In pages: call again with nextOffset as offset until an answer has none.'
 const IN_PAGES = `${NEXT_PAGE} A change between two calls can repeat or miss an entry.`
 
@@ -632,8 +638,7 @@ export const MCP_TOOL_DESCRIPTORS: {
   readonly [T in McpToolName]: McpToolDescriptor<McpToolArgs[T]>
 } = {
   get_studio_state: {
-    description:
-      'The project that is open and every open plugin, with the tabId other tools take. tabsLeftOut is how many more are open than fit into the answer.',
+    description: `The project that is open and every open plugin, with the tabId other tools take. tabsLeftOut is how many more are open than fit into the answer. rawMode: the plugin is in raw mode. ${RAW_MODE}`,
     inputSchema: objectOf({}, {}),
     annotations: READS
   },
@@ -652,7 +657,7 @@ export const MCP_TOOL_DESCRIPTORS: {
   },
   get_plugin: {
     description:
-      'An open plugin: its header, the first of its parameters, commands and structs, and the size of its help and custom code. For the rest of a list ask for page with its nextOffset; for the lines of the help or the custom code ask for text, and go on from nextLine: all lines in a row are the whole text. An answer to page or text leaves the lists not asked for empty. An edit between two calls can repeat or miss an entry or a line.',
+      'An open plugin: its header, the first of its parameters, commands and structs, and the size of its help and custom code. For the rest of a list ask for page with its nextOffset; for the lines of the help or the custom code ask for text, and go on from nextLine: all lines in a row are the whole text. The custom code of an imported plugin can be only a part of its code: generate_code has the whole file while raw mode is on. An answer to page or text leaves the lists not asked for empty. An edit between two calls can repeat or miss an entry or a line.',
     inputSchema: objectOf(
       {
         tabId,
@@ -702,13 +707,12 @@ export const MCP_TOOL_DESCRIPTORS: {
     annotations: EDITS
   },
   open_project_plugin: {
-    description:
-      "Opens a file of the open project's js/plugins folder in a background tab, or finds the tab that has it.",
+    description: `Opens a file of the open project's js/plugins folder in a background tab, or finds the tab that has it. It opens in raw mode. ${RAW_MODE}`,
     inputSchema: objectOf({ filename: nonEmptyText }, { filename: true }),
     annotations: EDITS
   },
   edit_plugin: {
-    description: `Applies a list of at most ${String(MAX_OPERATIONS)} operations to an open plugin, in their order, as one step the user can undo: all of them, or none. createdIds has the id of each item added, in the order of the list; createdIdsLeftOut is how many more there are than fit into the answer. Nothing is written until save_plugin. Each operation is an object with its name in op and these fields beside it: ${OPERATION_LIST}. A parameter, a command or a struct has the fields get_plugin shows of one, and changes only those to change.`,
+    description: `Applies a list of at most ${String(MAX_OPERATIONS)} operations to an open plugin, in their order, as one step the user can undo: all of them, or none. createdIds has the id of each item added, in the order of the list; createdIdsLeftOut is how many more there are than fit into the answer. Nothing is written until save_plugin. Each operation is an object with its name in op and these fields beside it: ${OPERATION_LIST}. A parameter, a command or a struct has the fields get_plugin shows of one, and changes only those to change. ${RAW_MODE}`,
     inputSchema: {
       ...objectOf<McpToolArgs['edit_plugin']>(
         {
