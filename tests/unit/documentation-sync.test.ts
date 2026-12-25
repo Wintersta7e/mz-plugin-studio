@@ -13,10 +13,12 @@ import {
 import { RELAY_SOURCE } from '../../scripts/compile-relay.mjs'
 import { ALL_PARAM_TYPES } from '../../src/shared/types/plugin'
 import { closePromptOptions } from '../../src/main/close-prompt'
+import { connectionText } from '../../src/main/mcp-connection'
 import { CATEGORIES } from '../../src/renderer/src/lib/generator/templates/types'
 import { ABOUT_COPY } from '../../src/renderer/src/lib/about-copy'
 import { MCP_COPY } from '../../src/renderer/src/lib/mcp-copy'
 import { keyedCommands, keyLabel } from '../../src/renderer/src/lib/shortcuts'
+import { connectionParts } from '../helpers/mcp-connection-text'
 import { TEST_DIRS } from '../helpers/test-directories'
 import { readJobs, runs } from '../helpers/workflow-reader'
 
@@ -406,6 +408,27 @@ describe('the published docs describe the MCP server', () => {
 
     expect(files.length).toBeGreaterThan(0)
     expect(promises).toStrictEqual([])
+  })
+})
+
+describe('the published docs describe the connection to the MCP server', () => {
+  it("the guide shows the JSON that Copy Connection gives, with the relay's folder filled in", async () => {
+    expect.assertions(2)
+
+    const section = sectionOf('docs/USER_GUIDE.md', `### ${MCP_COPY.tab} Tab`)
+    const shown = Array.from(section.matchAll(/```json (.+?) ```/g), ([, block = '']): unknown =>
+      JSON.parse(block)
+    )
+    const copied = await connectionText(
+      { url: 'http://127.0.0.1:50000/mcp', key: '<access key>' },
+      String.raw`C:\Data\mz-plugin-studio`,
+      { platform: 'win32', portableDirectory: undefined, appData: String.raw`C:\Data` }
+    )
+    // As the text says to do it: with each backslash of the folder written twice
+    const filledIn = copied.replaceAll('<folder>', () => String.raw`C:\\Tools`)
+
+    expect(shown).toHaveLength(2)
+    expect(shown).toStrictEqual(connectionParts(filledIn).blocks)
   })
 })
 

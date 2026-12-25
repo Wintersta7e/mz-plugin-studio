@@ -1081,14 +1081,43 @@ The MCP server lets a program on this computer, such as an AI assistant, work on
 To connect a program:
 
 1. Switch on **MCP server** and choose **Turn On** when the app asks. The tab then shows the server's address, and the status bar shows **MCP server on**, which opens this tab when you click it.
-2. Click **Copy Connection**. The copied text has the address, a line that starts with `Authorization:` and holds the access key, and on Windows also a command.
+2. Click **Copy Connection**. The copied text has the address, a line that starts with `Authorization:` and holds the access key, and on Windows also a command. It has the same as JSON.
 3. In the other program's MCP settings, enter the address, and the `Authorization:` line as a header. If the program can only start another program, enter the command instead.
 
-The command starts the relay, `mz-plugin-studio-mcp-relay.exe`, a small helper you download from the [latest release](https://github.com/Wintersta7e/mz-plugin-studio/releases/latest). If it is in the same folder as the app when you click **Copy Connection**, the command is complete. If not, replace `<folder>` in it with the folder the relay is in.
+If the other program reads its MCP servers from a JSON file, paste the JSON into that file instead of typing anything. If the file already has `mcpServers`, add only the `mz-plugin-studio` part to it. For a program that connects to an address, the JSON looks like this, with your key in it:
+
+```json
+{
+  "mcpServers": {
+    "mz-plugin-studio": {
+      "type": "http",
+      "url": "http://127.0.0.1:50000/mcp",
+      "headers": {
+        "Authorization": "Bearer <access key>"
+      }
+    }
+  }
+}
+```
+
+For a program that can only start another program, here with the relay in `C:\Tools`:
+
+```json
+{
+  "mcpServers": {
+    "mz-plugin-studio": {
+      "command": "C:\\Tools\\mz-plugin-studio-mcp-relay.exe",
+      "args": []
+    }
+  }
+}
+```
+
+The command starts the relay, `mz-plugin-studio-mcp-relay.exe`, a small helper you download from the [latest release](https://github.com/Wintersta7e/mz-plugin-studio/releases/latest). If it is in the same folder as the app when you click **Copy Connection**, the command is complete. If not, replace `<folder>` in it with the folder the relay is in. In the JSON, write each backslash of that folder twice.
 
 | Button              | Description                                                                                                                         |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Copy Connection** | Copies the address and the access key. Treat the key like a password                                                                |
+| **Copy Connection** | Copies the address and the access key, also as JSON. Treat the key like a password                                                  |
 | **New Key**         | Makes a new access key. The old one stops working, so every program needs the new connection                                        |
 | **New Port**        | Shown when the server's port is not available. Gives the server a new port and a new key, so every program needs the new connection |
 

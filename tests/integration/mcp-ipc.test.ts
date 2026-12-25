@@ -27,6 +27,7 @@ import {
   fakeMainDependencies,
   type FakeRegistrar
 } from '../helpers/fake-ipc'
+import { connectionParts } from '../helpers/mcp-connection-text'
 
 vi.mock<{ ipcMain: object }>(import('electron'), () => ({ ipcMain: {} }))
 
@@ -148,7 +149,7 @@ The address and the key as a user gets them, from the text Copy Connection puts 
 async function copyConnection(): Promise<{ url: string; key: string }> {
   await invoke('mcp:copy-connection')
   const text = writeClipboard.mock.lastCall?.[0] ?? ''
-  const [, url = '', key = ''] = /^URL: (.+)\nAuthorization: Bearer (.+)\n$/.exec(text) ?? []
+  const [, url = '', key = ''] = /^URL: (.+)\nAuthorization: Bearer (.+)\n/.exec(text) ?? []
   return { url, key }
 }
 
@@ -651,6 +652,19 @@ describe('turning the MCP server off when that cannot be kept', () => {
   })
 })
 
+/**
+Each text put on the clipboard, its JSON apart from its lines
+*/
+const copiedParts = (): object[] => writeClipboard.mock.calls.map(([text]) => connectionParts(text))
+const linesFor = (url: string): string =>
+  `URL: ${url}\nAuthorization: Bearer ${KEY}\n\nJSON, for a client that is set up with a file:\n{}\n`
+const httpServer = (url: string): object => ({
+  type: 'http',
+  url,
+  headers: { Authorization: `Bearer ${KEY}` }
+})
+const entry = (server: object): object => ({ mcpServers: { 'mz-plugin-studio': server } })
+
 describe('requests about the MCP server', () => {
   beforeEach(clear)
 
@@ -682,8 +696,8 @@ describe('requests about the MCP server', () => {
     const url = await address()
 
     await expect(invoke('mcp:copy-connection')).resolves.toBeUndefined()
-    expect(writeClipboard.mock.calls).toStrictEqual([
-      [`URL: ${url}\nAuthorization: Bearer ${KEY}\n`]
+    expect(copiedParts()).toStrictEqual([
+      { lines: linesFor(url), blocks: [entry(httpServer(url))] }
     ])
   })
 
@@ -697,10 +711,11 @@ describe('requests about the MCP server', () => {
     writeFileSync(relay, '')
 
     await expect(invoke('mcp:copy-connection')).resolves.toBeUndefined()
-    expect(writeClipboard.mock.calls).toStrictEqual([
-      [
-        `URL: ${url}\nAuthorization: Bearer ${KEY}\nCommand, for a client that starts a program instead: "${relay}" --data-dir "${directory}"\n`
-      ]
+    expect(copiedParts()).toStrictEqual([
+      {
+        lines: `${linesFor(url)}\nCommand, for a client that starts a program instead: "${relay}" --data-dir "${directory}"\nThe same command as JSON:\n{}\n`,
+        blocks: [entry(httpServer(url)), entry({ command: relay, args: ['--data-dir', directory] })]
+      }
     ])
   })
 

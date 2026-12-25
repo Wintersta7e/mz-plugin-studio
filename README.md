@@ -201,7 +201,7 @@ connects through MCP, the Model Context Protocol. The server for it is off until
 1. Open **Settings**, go to the **MCP** tab and switch on **MCP server**. The app asks first; choose
    **Turn On**.
 2. Click **Copy Connection** and enter what it copied in the other program's MCP settings: the address and
-   an access key. Treat the key like a password.
+   an access key, or the JSON if the program is set up with a file. Treat the key like a password.
 
 Start the app before the other program. A program that was started first has to reconnect, or be started
 again, once the app is open.
