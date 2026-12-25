@@ -152,3 +152,33 @@ describe('source of the stdio relay', () => {
     expect(listeners.filter((name) => source.includes(name))).toStrictEqual([])
   })
 })
+
+describe('texts of the stdio relay', () => {
+  it('tells someone who starts it by hand what it is, before it waits for a message', () => {
+    const check = code.indexOf('if (!Console.IsInputRedirected)')
+
+    expect(check).toBeGreaterThan(0)
+    expect(code.indexOf('An MCP client starts this program')).toBeGreaterThan(check)
+    expect(code.indexOf('Console.OpenStandardInput()')).toBeGreaterThan(check)
+  })
+
+  it('says in every refusal of its own what to do next', () => {
+    const refusals = code
+      .matchAll(/\bconst string (\w+) =\n\s*"([^"\n]+)";/g)
+      .map(([, name = '', text = '']) => ({ name, text }))
+      .toArray()
+    const nextStep =
+      /\bStart the app\b|\bTurn (?:it|its|the)\b|\bSend less\b|\blook before you ask\b/
+    process.stdout.write(`relay refusals read ${String(refusals.length)}\n`)
+
+    // Each text the code can throw, as one the pattern cannot read would else go unseen
+    const read = new Set(refusals.map(({ name }) => name))
+    const thrown = code
+      .matchAll(/new RelayException\((?:\w+\.)?([A-Z]\w+)\)/g)
+      .map(([, name = '']) => name)
+
+    expect(thrown.filter((name) => !read.has(name)).toArray()).toStrictEqual([])
+    expect(refusals.length).toBeGreaterThan(0)
+    expect(refusals.filter(({ text }) => !nextStep.test(text))).toStrictEqual([])
+  })
+})

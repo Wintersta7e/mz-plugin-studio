@@ -42,6 +42,13 @@ namespace MzPluginStudio.McpRelay
                 Console.Error.WriteLine("Usage: mz-plugin-studio-mcp-relay [" + DataFolderOption + " <folder>]");
                 return 2;
             }
+            if (!Console.IsInputRedirected)
+            {
+                // Started by hand, as with a double click: no message will ever come
+                Console.Error.WriteLine("An MCP client starts this program; there is nothing to do here. Press any key to end it.");
+                Console.ReadKey(true);
+                return 0;
+            }
             // Else each message is held back until the server asks for its body
             ServicePointManager.Expect100Continue = false;
             using (Stream input = Console.OpenStandardInput())
@@ -379,7 +386,7 @@ namespace MzPluginStudio.McpRelay
         private const string Stranger =
             "Another program has the port of MZ Plugin Studio's MCP server, so nothing was sent to it. Start the app again; if its Settings then say that the port is not available, choose New Port there.";
         private const string Unknown =
-            "It is not certain that the program on the port of MZ Plugin Studio's MCP server is the app, so nothing was sent to it.";
+            "It is not certain that the program on the port of MZ Plugin Studio's MCP server is the app, so nothing was sent to it. Turn the app's MCP server off and on again in Settings; if that changes nothing, start the app again.";
 
         private const int InterNetwork = 2;
         private const int ListenersWithOwner = 3;
