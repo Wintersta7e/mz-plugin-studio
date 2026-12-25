@@ -93,14 +93,13 @@ async function prepare(
     const text = typeof settings === 'string' ? settings : JSON.stringify(settings)
     writeFileSync(path.join(directory, 'mcp-server.json'), text)
   }
-  const dialog = { showMessageBox }
   const controller = createMcpController({
     userData: directory,
     appVersion: '1.2.3',
     createdAt: CREATED_AT,
     host: { platform, portableDirectory: directory, appData: directory },
     log,
-    dialog,
+    showMessageBox,
     writeClipboard,
     sendCall
   })

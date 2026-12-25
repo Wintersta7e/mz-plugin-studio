@@ -40,7 +40,7 @@ const createController = (createdAt: number | undefined): McpController =>
     createdAt,
     host: { platform: 'linux', portableDirectory: undefined, appData: state.directory },
     log,
-    dialog: { showMessageBox: vi.fn<(...args: unknown[]) => Promise<MessageBoxReturnValue>>() },
+    showMessageBox: vi.fn<(...args: unknown[]) => Promise<MessageBoxReturnValue>>(),
     writeClipboard: vi.fn<(text: string) => Promise<void>>(),
     sendCall: vi.fn<() => void>()
   })

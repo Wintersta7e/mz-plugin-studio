@@ -364,12 +364,34 @@ async function socketsOf(app: ElectronApplication): Promise<Set<string>> {
   return new Set(sockets.map(({ address, port }) => `${address}:${String(port)}`))
 }
 
+/**
+Has main note of each message box whether it belongs to the app's window: one that does not can end up
+behind that window, which then waits for an answer nobody can see is wanted
+*/
+async function watchParents(app: ElectronApplication): Promise<() => Promise<boolean[]>> {
+  const noted = await app.evaluateHandle(({ BrowserWindow, dialog }) => {
+    const parents: boolean[] = []
+    const showMessageBox = dialog.showMessageBox.bind(dialog)
+    Object.assign(dialog, {
+      showMessageBox: async (...args: unknown[]): Promise<unknown> => {
+        parents.push(args[0] === BrowserWindow.getAllWindows()[0])
+        const answer: unknown = await Reflect.apply(showMessageBox, undefined, args)
+        return answer
+      }
+    })
+    return parents
+  })
+  return async () => noted.jsonValue()
+}
+
 test('listens only once the user agreed, and not on a port another program has', async ({
   twin
 }) => {
   const { app, page, userDataDir } = twin
+  const parents = await watchParents(app)
   await queueDialog(app, 'showMessageBox', 'cancel')
   expect(await configure(page, { enabled: true })).toEqual({ state: 'off' })
+  expect(await parents(), "whether each question is the window's own").toEqual([true])
   expect(existsSync(settingsFile(userDataDir))).toBe(false)
   const without = await socketsOf(app)
 

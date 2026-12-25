@@ -32,6 +32,7 @@ import { bundledFiles, createAppHandler, registerAppScheme } from './app-protoco
 import { carryStorage, isHandoverPending, startHandoverRead } from './storage-handover'
 import { readLicenseTexts } from './license-texts'
 import { createMcpController, type McpController } from './mcp-controller'
+import { askInWindow } from './window-question'
 import { DEFAULT_WINDOW_SIZE } from './window-size'
 import { APP_PAGE_URL, APP_SCHEME, HANDOVER_APP_URL } from '../shared/app-origin'
 import { IPC_CHANNELS } from '../shared/ipc-types'
@@ -144,7 +145,7 @@ function createController(): McpController {
       appData: app.getPath('appData')
     },
     log,
-    dialog,
+    showMessageBox: askInWindow<BrowserWindow>(dialog, () => windows.main),
     writeClipboard: async (text) => clipboard.writeText(text),
     sendCall: (call) => {
       if (windows.main) emit(windows.main.webContents, IPC_CHANNELS.MCP_TOOL_CALL, call)

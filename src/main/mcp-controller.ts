@@ -1,7 +1,7 @@
 // Turns the MCP server on and off, and decides whether it listens at a start: only when its
 // settings file says the user turned it on. It hands the endpoint in `mcp/` the key and the app's
 // version, as that folder reads no file.
-import type { Dialog } from 'electron'
+import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
 import type { McpConfigureChange } from '../shared/ipc-types'
 import {
   MCP_PATH,
@@ -29,7 +29,10 @@ interface McpControllerDependencies {
   createdAt: number | undefined
   host: McpHost
   log: McpLog
-  dialog: Pick<Dialog, 'showMessageBox'>
+  /**
+  Asks the user in a native message box of the app's window, which waits for the answer
+  */
+  showMessageBox: (options: MessageBoxOptions) => Promise<MessageBoxReturnValue>
   writeClipboard: (text: string) => Promise<void>
   /**
   Hands a tool call to the window's page
@@ -102,10 +105,12 @@ const NO_SETTINGS = `The settings file ${MCP_SETTINGS_FILE} is missing or damage
 Asks in a native message box, main's own, so that no page can turn the server on without the user.
 Cancel is both the Enter and the Esc button. Returns whether the user chose to turn it on.
 */
-async function isTurnOnConfirmed(dialog: Pick<Dialog, 'showMessageBox'>): Promise<boolean> {
+async function isTurnOnConfirmed(
+  showMessageBox: McpControllerDependencies['showMessageBox']
+): Promise<boolean> {
   const buttons = ['Turn On', 'Cancel']
   const cancel = buttons.indexOf('Cancel')
-  const { response } = await dialog.showMessageBox({
+  const { response } = await showMessageBox({
     type: 'warning',
     title: 'MZ Plugin Studio',
     message: 'Turn on the MCP server?',
@@ -209,9 +214,12 @@ async function startSaved(mcp: Running): Promise<void> {
 const notTurnedOn = (mcp: Running, reason: string): McpStatus =>
   refused(mcp, `The server was not turned on: ${reason}`)
 
-async function turnOn(mcp: Running, dialog: Pick<Dialog, 'showMessageBox'>): Promise<McpStatus> {
+async function turnOn(
+  mcp: Running,
+  showMessageBox: McpControllerDependencies['showMessageBox']
+): Promise<McpStatus> {
   const before = mcp.status
-  const isAnswered = before.state === 'listening' || !(await isTurnOnConfirmed(dialog))
+  const isAnswered = before.state === 'listening' || !(await isTurnOnConfirmed(showMessageBox))
   if (isAnswered) return before
   const read = await readMcpSettings(mcp.userData)
   if (read.kind === 'unreadable') return notTurnedOn(mcp, read.reason)
@@ -318,7 +326,7 @@ function createTurns(): <T>(step: () => Promise<T>) => Promise<T> {
 }
 
 export function createMcpController(dependencies: McpControllerDependencies): McpController {
-  const { userData, appVersion, createdAt, host, log, dialog, writeClipboard, sendCall } =
+  const { userData, appVersion, createdAt, host, log, showMessageBox, writeClipboard, sendCall } =
     dependencies
   const calls = createCallQueue({ send: sendCall, log })
   const server = createMcpServer({
@@ -362,7 +370,7 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
     },
     configure: async (change) =>
       inTurn(async () => {
-        if ('enabled' in change) return change.enabled ? turnOn(mcp, dialog) : turnOff(mcp)
+        if ('enabled' in change) return change.enabled ? turnOn(mcp, showMessageBox) : turnOff(mcp)
         return renew(mcp, 'newKey' in change ? 'key' : 'port')
       }),
     copyConnection: async () =>
