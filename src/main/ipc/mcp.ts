@@ -1,16 +1,12 @@
 // The channels of the MCP server: those Settings drives it through, and those the page takes tool
 // calls and answers them through. No answer of theirs carries the access key.
-import type {
-  InvokeResult,
-  InvokeArgs,
-  IPC_CHANNELS,
-  McpConfigureChange
-} from '../../shared/ipc-types'
+import type { IPC_CHANNELS, McpConfigureChange } from '../../shared/ipc-types'
 import {
   MCP_MAX_RESULT_CHARS,
   RENDERER_REFUSAL_KINDS,
   type McpToolResult
 } from '../../shared/mcp-tools'
+import type { McpController } from '../mcp-controller'
 import { invalidArguments, isRecord, jsonLength, stringArg } from './arguments'
 import type { InvokeHandlers } from './registration'
 
@@ -23,13 +19,10 @@ type ResultChannel = typeof IPC_CHANNELS.MCP_TOOL_RESULT
 /**
 What the channels need of the server's controller
 */
-export interface McpPort {
-  status(): Promise<InvokeResult<StatusChannel>>
-  configure(...args: InvokeArgs<ConfigureChannel>): Promise<InvokeResult<ConfigureChannel>>
-  copyConnection(): Promise<void>
-  attach(): void
-  result(...args: InvokeArgs<ResultChannel>): void
-}
+export type McpPort = Pick<
+  McpController,
+  'status' | 'configure' | 'copyConnection' | 'attach' | 'result'
+>
 
 /**
 Exactly one change: a request that names two, or anything else, is refused rather than half done
