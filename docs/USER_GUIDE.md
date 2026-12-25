@@ -1118,7 +1118,7 @@ The command starts the relay, `mz-plugin-studio-mcp-relay.exe`, a small helper y
 | Button              | Description                                                                                                                         |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | **Copy Connection** | Copies the address and the access key, also as JSON. Treat the key like a password                                                  |
-| **New Key**         | Makes a new access key. The old one stops working, so every program needs the new connection                                        |
+| **New Key**         | Asks first, then makes a new access key. The old one stops working, so every program needs the new connection                       |
 | **New Port**        | Shown when the server's port is not available. Gives the server a new port and a new key, so every program needs the new connection |
 
 If a program does not connect:

@@ -40,7 +40,10 @@ const createController = (createdAt: number | undefined): McpController =>
     createdAt,
     host: { platform: 'linux', portableDirectory: undefined, appData: state.directory },
     log,
-    showMessageBox: vi.fn<(...args: unknown[]) => Promise<MessageBoxReturnValue>>(),
+    // The first button, which is the one that says yes
+    showMessageBox: vi
+      .fn<(...args: unknown[]) => Promise<MessageBoxReturnValue>>()
+      .mockResolvedValue({ response: 0, checkboxChecked: false }),
     writeClipboard: vi.fn<(text: string) => Promise<void>>(),
     sendCall: vi.fn<() => void>()
   })
@@ -364,14 +367,15 @@ describe('process of the MCP server in its settings file, at the end of the app'
   })
 
   it.each([
-    ['key', { newKey: true }],
-    ['port', { newPort: true }]
+    ['key', { newKey: true }, freePort],
+    // Which the server gets only while its own is taken
+    ['port', { newPort: true }, takenPort]
   ] as const)(
     'is left alone while a new %s is being saved, which is kept',
-    async (_name, change) => {
+    async (_name, change, portOf) => {
       expect.assertions(5)
 
-      const port = await freePort()
+      const port = await portOf()
       save({ enabled: true, port })
       const controller = await started()
       const { write, begun, release } = holdNextSave()

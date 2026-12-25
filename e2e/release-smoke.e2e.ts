@@ -1669,11 +1669,22 @@ async function expectSameSave(client: Client, page: Page, project: string): Prom
 }
 
 /**
+Gives the settings of an app that is closed another key. The app makes one only after a question to
+the user, which nothing here can answer.
+*/
+function changeKey(profile: string): void {
+  const left: unknown = JSON.parse(readFileSync(settingsFile(profile), 'utf8'))
+  const changed = { ...(isRecord(left) && left), key: randomBytes(32).toString('hex') }
+  writeFileSync(settingsFile(profile), JSON.stringify(changed))
+}
+
+/**
 Takes one relay, and the client that started it, through all that can become of the app: it
-serves, it has a new key, its server is off, and it is gone with another program on its port.
-Answers how many requests got their line meanwhile.
+serves, it is started again with a new key, its server is off, and it is gone with another program
+on its port. Answers how many requests got their line meanwhile.
 */
 async function tryRelay(
+  browsers: BrowserType,
   release: Release,
   { client, pid }: Awaited<ReturnType<typeof connectRelay>>
 ): Promise<number> {
@@ -1683,8 +1694,27 @@ async function tryRelay(
   const served = await tryRelayLines(profile, old.key)
   await expectNoListener(pid)
 
-  await page.evaluate(async () => globalThis.api.mcp.configure({ newKey: true }))
+  await release.close()
+  changeKey(profile)
+  const next = await launchRelease(browsers, { userDataDir: profile })
+  try {
+    return served + (await tryRelayAfterNewKey(next, client, old))
+  } finally {
+    await next.close()
+  }
+}
+
+/**
+The rest of it, from the start with a new key on, for the client whose relay runs since before
+*/
+async function tryRelayAfterNewKey(
+  release: Release,
+  client: Client,
+  old: McpAccess
+): Promise<number> {
+  const { page, userDataDir: profile } = release
   const access = await accessTo(release)
+  expect(access.port).toBe(old.port)
   expect(await statusFor(access.url, old.key), 'the old key').toBe(401)
   const { tools } = await client.listTools({}, IN_TIME)
   countCases('tools the relay lists with the new key:', tools.length)
@@ -1702,7 +1732,7 @@ async function tryRelay(
   // As an app leaves its settings that ends while it listens
   await release.close()
   writeFileSync(settingsFile(profile), listening)
-  return served + refused + (await tryRelayOnTakenPort(client, profile, access))
+  return refused + (await tryRelayOnTakenPort(client, profile, access))
 }
 
 async function checkRelay(browsers: BrowserType): Promise<number> {
@@ -1713,7 +1743,7 @@ async function checkRelay(browsers: BrowserType): Promise<number> {
     await accessTo(release)
     const relay = await connectRelay(release.userDataDir)
     try {
-      return await tryRelay(release, relay)
+      return await tryRelay(browsers, release, relay)
     } finally {
       await relay.client.close()
     }
@@ -1725,7 +1755,7 @@ async function checkRelay(browsers: BrowserType): Promise<number> {
 test('release build serves a client that knows only stdio, through the relay', async ({
   playwright
 }) => {
-  // On Windows: the app, a scan of the system and a relay for each set of lines, on a slow machine
+  // On Windows: the app twice, a scan of the system and a relay for each set of lines, on a slow machine
   test.setTimeout(90_000)
   expect(await checkRelay(playwright.chromium)).toBeGreaterThan(0)
 })

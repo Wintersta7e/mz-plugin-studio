@@ -56,8 +56,9 @@ export function McpSection() {
   }
   const renewing = (change: McpConfigureChange, made: string) => (): void => {
     request(async () => {
-      const { state: next, error } = await configure(change)
-      if (next === 'listening' && error === undefined) addToast({ type: 'success', message: made })
+      const { state: next, error, isCancelled } = await configure(change)
+      const isMade = next === 'listening' && error === undefined && isCancelled === undefined
+      if (isMade) addToast({ type: 'success', message: made })
     })
   }
   const handleNewKey = renewing({ newKey: true }, MCP_COPY.keyMade)

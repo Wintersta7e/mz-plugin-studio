@@ -8,6 +8,7 @@ import type {
   InvokeArgs,
   InvokeChannel,
   InvokeResult,
+  McpConfigureAnswer,
   McpConfigureChange,
   McpStatus
 } from '../../src/shared/ipc-types'
@@ -47,11 +48,14 @@ describe('messages about the MCP server, between the window and main', () => {
       expectTypeOf<TextField<McpConfigureChange>>().toEqualTypeOf<never>(),
       expectTypeOf<TextField<McpStatus>>().toEqualTypeOf<'state' | 'url' | 'error'>(),
       expectTypeOf<keyof McpStatus>().toEqualTypeOf<'state' | 'url' | 'error'>(),
+      expectTypeOf<
+        Exclude<keyof McpConfigureAnswer, keyof McpStatus>
+      >().toEqualTypeOf<'isCancelled'>(),
       expectTypeOf<FreeTextField<Required<McpStatus>>>().toEqualTypeOf<'url' | 'error'>(),
       expectTypeOf<InvokeArgs<'mcp:status'>>().toEqualTypeOf<[]>(),
       expectTypeOf<InvokeResult<'mcp:status'>>().toEqualTypeOf<McpStatus>(),
       expectTypeOf<InvokeArgs<'mcp:configure'>>().toEqualTypeOf<[change: McpConfigureChange]>(),
-      expectTypeOf<InvokeResult<'mcp:configure'>>().toEqualTypeOf<McpStatus>(),
+      expectTypeOf<InvokeResult<'mcp:configure'>>().toEqualTypeOf<McpConfigureAnswer>(),
       expectTypeOf<API['mcp']['copyConnection']>().toEqualTypeOf<() => Promise<void>>(),
       expectTypeOf<API['mcp']['attach']>().toEqualTypeOf<() => Promise<void>>(),
       // A call and its result hold a client's own texts, and nothing of the server beside them

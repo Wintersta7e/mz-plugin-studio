@@ -234,6 +234,7 @@ async function placesWithKey({ app, page, userDataDir }: LaunchedApp): Promise<s
     return typeof key === 'string' && key !== '' && text.includes(key)
   }, MCP_SETTINGS_FILE)
   expect(isCopied, 'the clipboard has the key').toBe(true)
+  await queueDialog(app, 'showMessageBox', 'confirm')
   const renewed = JSON.stringify(await configure(page, { newKey: true }))
   keys.push(readSettingsFile(userDataDir).key)
   expect(new Set(keys).size).toBe(2)
@@ -390,7 +391,7 @@ test('listens only once the user agreed, and not on a port another program has',
   const { app, page, userDataDir } = twin
   const parents = await watchParents(app)
   await queueDialog(app, 'showMessageBox', 'cancel')
-  expect(await configure(page, { enabled: true })).toEqual({ state: 'off' })
+  expect(await configure(page, { enabled: true })).toEqual({ state: 'off', isCancelled: true })
   expect(await parents(), "whether each question is the window's own").toEqual([true])
   expect(existsSync(settingsFile(userDataDir))).toBe(false)
   const without = await socketsOf(app)
@@ -444,7 +445,16 @@ async function attempt(access: { url: string; key: string }): Promise<string> {
 test('comes back on its port without asking, and lets in only the newest key', async ({ twin }) => {
   const { app, page, userDataDir } = twin
   const first = await enableMcp(twin)
+  const parents = await watchParents(app)
+  await queueDialog(app, 'showMessageBox', 'cancel')
+  const kept = { state: 'listening', url: first.url, isCancelled: true }
+  expect(await configure(page, { newKey: true })).toEqual(kept)
+  expect(readSettingsFile(userDataDir).key === first.key, 'the key is the old one').toBe(true)
+  expect(await statusFor(first.url, first.key)).toBe(200)
+
+  await queueDialog(app, 'showMessageBox', 'confirm')
   const status = await configure(page, { newKey: true })
+  expect(await parents(), "whether each question is the window's own").toEqual([true, true])
   const access = accessOf(status, userDataDir)
   expect(access.port).toBe(first.port)
   expect([await statusFor(access.url, first.key), await statusFor(access.url, access.key)]).toEqual(

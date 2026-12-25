@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { McpConfigureChange, McpStatus } from '../../../shared/ipc-types'
+import type { McpConfigureAnswer, McpConfigureChange, McpStatus } from '../../../shared/ipc-types'
 
 interface McpStatusState {
   /**
@@ -11,7 +11,7 @@ interface McpStatusState {
   /**
   Has main make a change and keeps its answer; rejects when main refuses the request
   */
-  configure: (change: McpConfigureChange) => Promise<McpStatus>
+  configure: (change: McpConfigureChange) => Promise<McpConfigureAnswer>
 }
 
 export const useMcpStatusStore = create<McpStatusState>()((set) => ({
@@ -20,8 +20,8 @@ export const useMcpStatusStore = create<McpStatusState>()((set) => ({
     set({ status: await globalThis.api.mcp.status() })
   },
   configure: async (change) => {
-    const status = await globalThis.api.mcp.configure(change)
-    set({ status })
-    return status
+    const answer = await globalThis.api.mcp.configure(change)
+    set({ status: answer })
+    return answer
   }
 }))

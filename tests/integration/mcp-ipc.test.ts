@@ -13,13 +13,14 @@ import {
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { createInvokeHandlers } from '../../src/main/ipc/handlers'
 import { handleAll } from '../../src/main/ipc/registration'
 import { createMcpController } from '../../src/main/mcp-controller'
 import * as settingsFile from '../../src/main/mcp-settings'
-import type { McpStatus } from '../../src/shared/ipc-types'
+import type { McpConfigureChange, McpStatus } from '../../src/shared/ipc-types'
 import { MCP_MAX_RESULT_CHARS, MCP_QUEUE_CAP, type McpToolCall } from '../../src/shared/mcp-tools'
 import {
   createAppPage,
@@ -52,6 +53,10 @@ interface Running {
 }
 
 const state: { running?: Running; holder?: Server } = {}
+/**
+A key made up for settings a test writes itself
+*/
+const KEY = 'a1'.repeat(32)
 /**
 Every key the settings file held, and every answer of main, for the check after each test
 */
@@ -162,6 +167,15 @@ function asked(options: unknown): Required<Pick<MessageBoxOptions, 'buttons'>> &
 }
 
 /**
+The last question: its detail, how many buttons it had, and the ones Enter and Esc press
+*/
+function lastQuestion(): Record<'detail' | 'enter' | 'escape', unknown> & { count: number } {
+  const options = asked(showMessageBox.mock.lastCall?.[0])
+  const { buttons, defaultId = -1, cancelId = -1, detail } = options
+  return { detail, count: buttons.length, enter: buttons[defaultId], escape: buttons[cancelId] }
+}
+
+/**
 Chooses the confirm's button with this label
 */
 function choose(label: string): void {
@@ -174,6 +188,33 @@ function choose(label: string): void {
 async function turnOn(): Promise<unknown> {
   choose('Turn On')
   return configure({ enabled: true })
+}
+
+/**
+Makes a change to a server that is on, and says yes if main asks first, as it does for a new key
+*/
+async function agreeTo(change: McpConfigureChange): Promise<unknown> {
+  if ('newKey' in change) choose('Make New Key')
+  return configure(change)
+}
+
+/**
+Starts with the server turned on: on a port, or without it when `change` asks for a new one, as the
+server gets one only then
+*/
+async function prepareFor(change: { newKey: true } | { newPort: true }): Promise<void> {
+  const port = 'newPort' in change ? { port: await takenPort() } : {}
+  await prepare({ enabled: true, ...port, key: KEY })
+}
+
+/**
+Has the server that is on lose its port to another program, as it can only while it is off
+*/
+async function losePort(): Promise<void> {
+  const { port } = new URL(await address())
+  await configure({ enabled: false })
+  await takenPort(Number(port))
+  await turnOn()
 }
 
 const PING = '{"jsonrpc":"2.0","id":1,"method":"ping"}'
@@ -189,6 +230,14 @@ async function pingStatus(url: string, key: unknown): Promise<number> {
     body: PING
   })
   return status
+}
+
+/**
+What the server answers to the key it began with, or undefined while it has no address
+*/
+async function pingNow(): Promise<number | undefined> {
+  const url = await address()
+  return url === '' ? undefined : pingStatus(url, KEY)
 }
 
 async function isAnswered(url: string): Promise<boolean> {
@@ -208,13 +257,13 @@ function failNextSave(): MockInstance<typeof settingsFile.writeMcpSettings> {
 }
 
 /**
-A port another program holds
+A port another program holds: `wanted`, or any
 */
-async function takenPort(): Promise<number> {
+async function takenPort(wanted = 0): Promise<number> {
   const holder = createServer()
   state.holder = holder
   await new Promise<void>((resolve) => {
-    holder.listen(0, '127.0.0.1', resolve)
+    holder.listen(wanted, '127.0.0.1', resolve)
   })
   const address = holder.address()
   return typeof address === 'object' && address !== null ? address.port : 0
@@ -248,7 +297,6 @@ async function finish(): Promise<void> {
   expect([...seen.keys].filter((key) => told.some((text) => text.includes(key)))).toStrictEqual([])
 }
 
-const KEY = 'a1'.repeat(32)
 const listening = (url: string): McpStatus => ({ state: 'listening', url })
 
 describe('turning the MCP server on', () => {
@@ -262,17 +310,15 @@ describe('turning the MCP server on', () => {
     await prepare()
     choose('Cancel')
 
-    await expect(configure({ enabled: true })).resolves.toStrictEqual({ state: 'off' })
+    await expect(configure({ enabled: true })).resolves.toStrictEqual({
+      state: 'off',
+      isCancelled: true
+    })
     expect(showMessageBox).toHaveBeenCalledTimes(1)
 
-    const { buttons, defaultId, cancelId, detail } = asked(showMessageBox.mock.lastCall?.[0])
-    const cancel = buttons.indexOf('Cancel')
+    const { detail, ...keys } = lastQuestion()
 
-    expect({ count: buttons.length, defaultId, cancelId }).toStrictEqual({
-      count: 2,
-      defaultId: cancel,
-      cancelId: cancel
-    })
+    expect(keys).toStrictEqual({ count: 2, enter: 'Cancel', escape: 'Cancel' })
     expect(detail).toMatch(/on this computer.*access key.*change.*save/s)
     expect(existsSync(file())).toBe(false)
   })
@@ -423,6 +469,20 @@ async function openConnection(url: string): Promise<{ socket: Socket; closed: Pr
   return { socket, closed: closed.promise }
 }
 
+const UNTOUCHED = { isOpen: true, isSameFile: true }
+
+/**
+Asks for a change, and answers whether a program's connection and the settings file outlive it
+*/
+async function leavesAlone(change: McpConfigureChange): Promise<typeof UNTOUCHED> {
+  const before = saved()
+  const { socket } = await openConnection(await address())
+  await configure(change)
+  const isOpen = !socket.destroyed
+  socket.destroy()
+  return { isOpen, isSameFile: isDeepStrictEqual(saved(), before) }
+}
+
 describe('changing the MCP server while it is on', () => {
   beforeEach(clear)
 
@@ -437,7 +497,7 @@ describe('changing the MCP server while it is on', () => {
     const { socket, closed } = await openConnection(url)
     const wasOpen = !socket.destroyed
 
-    await expect(configure({ newKey: true })).resolves.toStrictEqual(listening(url))
+    await expect(agreeTo({ newKey: true })).resolves.toStrictEqual(listening(url))
 
     await closed
     const { key } = saved()
@@ -450,6 +510,19 @@ describe('changing the MCP server while it is on', () => {
     await expect(
       Promise.all([pingStatus(url, KEY), pingStatus(url, copied.key)])
     ).resolves.toStrictEqual([401, 200])
+    expect(showMessageBox).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes no new port while it listens: the key, the port and the connections stay', async () => {
+    expect.assertions(4)
+
+    await prepare({ enabled: true, key: KEY })
+    seen.keys.add(KEY)
+    const url = await address()
+
+    await expect(leavesAlone({ newPort: true })).resolves.toStrictEqual(UNTOUCHED)
+    await expect(invoke('mcp:status')).resolves.toStrictEqual(listening(url))
+    await expect(pingStatus(url, KEY)).resolves.toBe(200)
     expect(showMessageBox).not.toHaveBeenCalled()
   })
 
@@ -491,12 +564,50 @@ describe('changing the MCP server while it is on', () => {
     const url = await address()
     rmSync(file())
 
-    await expect(configure({ newKey: true })).resolves.toStrictEqual({
+    await expect(agreeTo({ newKey: true })).resolves.toStrictEqual({
       ...listening(url),
       error: expect.stringContaining('mcp-server.json') as unknown
     })
     await expect(pingStatus(url, KEY)).resolves.toBe(200)
     await expect(configure({ enabled: false })).resolves.toStrictEqual({ state: 'off' })
+  })
+})
+
+describe('asking before a new key for the MCP server', () => {
+  beforeEach(clear)
+
+  afterEach(finish)
+
+  it('says what a new key does, with Cancel on Enter and Esc', async () => {
+    expect.assertions(4)
+
+    await prepare({ enabled: true, key: KEY })
+    const url = await address()
+    choose('Cancel')
+
+    await expect(configure({ newKey: true })).resolves.toStrictEqual({
+      ...listening(url),
+      isCancelled: true
+    })
+    // Later looks at the server say nothing of the question
+    await expect(invoke('mcp:status')).resolves.toStrictEqual(listening(url))
+
+    const { detail, ...keys } = lastQuestion()
+
+    expect(keys).toStrictEqual({ count: 2, enter: 'Cancel', escape: 'Cancel' })
+    expect(detail).toMatch(/old key stops working.*every program.*cannot be undone/s)
+  })
+
+  it('changes nothing on Cancel: the key, its connections and the file stay', async () => {
+    expect.assertions(2)
+
+    await prepare({ enabled: true, key: KEY })
+    seen.keys.add(KEY)
+    const url = await address()
+    choose('Cancel')
+
+    await expect(leavesAlone({ newKey: true })).resolves.toStrictEqual(UNTOUCHED)
+    await expect(pingStatus(url, KEY)).resolves.toBe(200)
   })
 })
 
@@ -527,19 +638,22 @@ describe('process of the MCP server in its settings file', () => {
   it.each([
     ['key', { newKey: true }],
     ['port', { newPort: true }]
-  ])('is this one after a new %s, even if the start could not save it', async (_name, change) => {
-    expect.assertions(2)
+  ] as const)(
+    'is this one after a new %s, even if the start could not save it',
+    async (_name, change) => {
+      expect.assertions(2)
 
-    await prepare({ enabled: true, key: KEY })
-    const { port } = saved()
-    writeFileSync(file(), JSON.stringify({ enabled: true, port, key: KEY, pid: OLD_PID }))
-    await configure(change)
+      await prepareFor(change)
+      const { port } = saved()
+      writeFileSync(file(), JSON.stringify({ enabled: true, port, key: KEY, pid: OLD_PID }))
+      await agreeTo(change)
 
-    const { key, pid, pidCreatedAt } = saved()
+      const { key, pid, pidCreatedAt } = saved()
 
-    expect([pid, pidCreatedAt]).toStrictEqual([process.pid, CREATED_AT])
-    expect(key).not.toBe(KEY)
-  })
+      expect([pid, pidCreatedAt]).toStrictEqual([process.pid, CREATED_AT])
+      expect(key).not.toBe(KEY)
+    }
+  )
 
   it('is left as it was after a new key while the port is taken', async () => {
     expect.assertions(3)
@@ -548,7 +662,7 @@ describe('process of the MCP server in its settings file', () => {
     await prepare({ enabled: true, port, key: KEY })
     writeFileSync(file(), JSON.stringify({ enabled: true, port, key: KEY, pid: OLD_PID }))
 
-    await expect(configure({ newKey: true })).resolves.toStrictEqual({ state: 'port-in-use' })
+    await expect(agreeTo({ newKey: true })).resolves.toStrictEqual({ state: 'port-in-use' })
 
     const { key, ...others } = saved()
 
@@ -573,24 +687,25 @@ describe('changes to the MCP server that are not made', () => {
   afterEach(finish)
 
   it.each([
-    ['given a new key', { newKey: true }],
-    ['given a new port', { newPort: true }]
-  ])('stays as it was, and says so, when it cannot be saved as %s', async (_name, change) => {
-    expect.assertions(4)
+    ['given a new key', { newKey: true }, 'listening', 200],
+    ['given a new port', { newPort: true }, 'port-in-use', undefined]
+  ] as const)(
+    'stays as it was, and says so, when it cannot be saved as %s',
+    async (_name, change, state, ping) => {
+      expect.assertions(5)
 
-    await prepare({ enabled: true, key: KEY })
-    const url = await address()
-    const before = saved()
-    failNextSave()
+      await prepareFor(change)
+      const status = await running().status()
+      const before = saved()
+      failNextSave()
 
-    await expect(configure(change)).resolves.toStrictEqual({
-      ...listening(url),
-      error: 'disk full'
-    })
-    await expect(invoke('mcp:status')).resolves.toStrictEqual(listening(url))
-    await expect(pingStatus(url, KEY)).resolves.toBe(200)
-    expect(saved()).toStrictEqual(before)
-  })
+      expect(status.state).toBe(state)
+      await expect(agreeTo(change)).resolves.toStrictEqual({ ...status, error: 'disk full' })
+      await expect(invoke('mcp:status')).resolves.toStrictEqual(status)
+      await expect(pingNow()).resolves.toBe(ping)
+      expect(saved()).toStrictEqual(before)
+    }
+  )
 
   it.each([{ newKey: true }, { newPort: true }])(
     'does not come on through %j while it is off',
@@ -841,9 +956,15 @@ describe('calls of the MCP server, through the window', () => {
   })
 
   it.each([
-    ['turned off', { enabled: false }],
-    ['given a new key', { newKey: true }],
-    ['given a new port', { newPort: true }]
+    ['turned off', async () => configure({ enabled: false })],
+    ['given a new key', async () => agreeTo({ newKey: true })],
+    [
+      'given a new port',
+      async () => {
+        await losePort()
+        await configure({ newPort: true })
+      }
+    ]
   ])('are answered before the server is %s', async (_name, change) => {
     expect.assertions(4)
 
@@ -858,7 +979,7 @@ describe('calls of the MCP server, through the window', () => {
       structuredContent: { kind: 'busy' }
     })
 
-    await configure(change)
+    await change()
 
     await expect(running).resolves.toMatchObject({
       isError: true,

@@ -241,6 +241,14 @@ key, either way.
 export type McpConfigureChange = { enabled: boolean } | { newKey: true } | { newPort: true }
 
 /**
+The server's state after a change was asked for; `isCancelled` when main asked the user and the
+answer was no, so that nobody reports the change as made
+*/
+export interface McpConfigureAnswer extends McpStatus {
+  isCancelled?: true
+}
+
+/**
 Request/reply channels: the window calls, main answers; each entry is main's handler signature
 */
 interface InvokeContract {
@@ -271,7 +279,7 @@ interface InvokeContract {
   [IPC_CHANNELS.LOG_OPEN_FOLDER]: () => void
   [IPC_CHANNELS.ABOUT_LICENSE_TEXTS]: () => LicenseTexts
   [IPC_CHANNELS.MCP_STATUS]: () => McpStatus
-  [IPC_CHANNELS.MCP_CONFIGURE]: (change: McpConfigureChange) => McpStatus
+  [IPC_CHANNELS.MCP_CONFIGURE]: (change: McpConfigureChange) => McpConfigureAnswer
   [IPC_CHANNELS.MCP_COPY_CONNECTION]: () => void
   [IPC_CHANNELS.MCP_ATTACH]: () => void
   [IPC_CHANNELS.MCP_TOOL_RESULT]: (callId: string, result: McpToolResult) => void
@@ -409,7 +417,7 @@ interface AboutAPI {
 interface McpAPI {
   status: Invoker<typeof IPC_CHANNELS.MCP_STATUS>
   /**
-  Turning the server on first asks the user in main's own dialog
+  Turning the server on and taking a new key first ask the user in main's own dialog
   */
   configure: Invoker<typeof IPC_CHANNELS.MCP_CONFIGURE>
   /**

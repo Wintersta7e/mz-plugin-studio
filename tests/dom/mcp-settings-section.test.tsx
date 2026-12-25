@@ -188,6 +188,18 @@ describe('settings of the MCP server: its buttons', () => {
     expect(region()).toHaveTextContent('disk full')
   })
 
+  it('claims no new key when the user says no in the question main asks', async () => {
+    expect.hasAssertions()
+
+    const user = await open(LISTENING)
+    api.configure.mockResolvedValueOnce({ ...LISTENING, isCancelled: true })
+    await user.click(button(MCP_COPY.newKey))
+
+    expect(api.configure.mock.calls).toStrictEqual([[{ newKey: true }]])
+    expect(toasts()).toStrictEqual([])
+    expect(region()).toHaveTextContent(mcpStatusText(LISTENING))
+  })
+
   it('takes a new port', async () => {
     expect.hasAssertions()
 

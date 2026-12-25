@@ -2,7 +2,7 @@
 // settings file says the user turned it on. It hands the endpoint in `mcp/` the key and the app's
 // version, as that folder reads no file.
 import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
-import type { McpConfigureChange } from '../shared/ipc-types'
+import type { McpConfigureAnswer, McpConfigureChange } from '../shared/ipc-types'
 import {
   MCP_PATH,
   MCP_SETTINGS_FILE,
@@ -58,7 +58,7 @@ export interface McpController {
   answer is then the state as it was, with why. Only turning off is made all the same, and the
   answer says that it does not last.
   */
-  configure(change: McpConfigureChange): Promise<McpStatus>
+  configure(change: McpConfigureChange): Promise<McpConfigureAnswer>
   /**
   Puts the address and the key on the clipboard, on Windows with how to start the relay; rejects
   unless the server listens
@@ -102,25 +102,51 @@ const unreadable = (reason: string): string =>
 const NO_SETTINGS = `The settings file ${MCP_SETTINGS_FILE} is missing or damaged. Turn the server off and on again.`
 
 /**
-Asks in a native message box, main's own, so that no page can turn the server on without the user.
-Cancel is both the Enter and the Esc button. Returns whether the user chose to turn it on.
+What main asks before a change that must not happen by one click, or without the user at all
 */
-async function isTurnOnConfirmed(
-  showMessageBox: McpControllerDependencies['showMessageBox']
+interface Question {
+  message: string
+  detail: string
+  /**
+  The label of the button that says yes
+  */
+  yes: string
+}
+
+const TURN_ON: Question = {
+  message: 'Turn on the MCP server?',
+  detail:
+    'Programs on this computer that have the access key can then read and change the plugins open in the studio, and save them into the open project. A saved plugin is code that your game runs.\n\nOther computers cannot reach the server. You can turn it off again in Settings.',
+  yes: 'Turn On'
+}
+
+const NEW_KEY: Question = {
+  message: 'Make a new access key?',
+  detail:
+    'The old key stops working at once, and every program that uses it is cut off. Each of them needs the new connection: choose Copy Connection afterwards and enter it there.\n\nThis cannot be undone.',
+  yes: 'Make New Key'
+}
+
+/**
+Asks in a native message box, main's own, so that no page can answer for the user. Cancel is both
+the Enter and the Esc button. Returns whether the user said yes.
+*/
+async function isConfirmed(
+  { showMessageBox }: Running,
+  { message, detail, yes }: Question
 ): Promise<boolean> {
-  const buttons = ['Turn On', 'Cancel']
+  const buttons = [yes, 'Cancel']
   const cancel = buttons.indexOf('Cancel')
   const { response } = await showMessageBox({
     type: 'warning',
     title: 'MZ Plugin Studio',
-    message: 'Turn on the MCP server?',
-    detail:
-      'Programs on this computer that have the access key can then read and change the plugins open in the studio, and save them into the open project. A saved plugin is code that your game runs.\n\nOther computers cannot reach the server. You can turn it off again in Settings.',
+    message,
+    detail,
     buttons,
     defaultId: cancel,
     cancelId: cancel
   })
-  return response === buttons.indexOf('Turn On')
+  return response === buttons.indexOf(yes)
 }
 
 /**
@@ -132,6 +158,7 @@ interface Running {
   readonly userData: string
   readonly process: Pick<McpSettings, 'pid' | 'pidCreatedAt'>
   readonly log: McpLog
+  readonly showMessageBox: McpControllerDependencies['showMessageBox']
   status: McpStatus
   key: string
 }
@@ -214,13 +241,10 @@ async function startSaved(mcp: Running): Promise<void> {
 const notTurnedOn = (mcp: Running, reason: string): McpStatus =>
   refused(mcp, `The server was not turned on: ${reason}`)
 
-async function turnOn(
-  mcp: Running,
-  showMessageBox: McpControllerDependencies['showMessageBox']
-): Promise<McpStatus> {
+async function turnOn(mcp: Running): Promise<McpConfigureAnswer> {
   const before = mcp.status
-  const isAnswered = before.state === 'listening' || !(await isTurnOnConfirmed(showMessageBox))
-  if (isAnswered) return before
+  if (before.state === 'listening') return before
+  if (!(await isConfirmed(mcp, TURN_ON))) return { ...before, isCancelled: true }
   const read = await readMcpSettings(mcp.userData)
   if (read.kind === 'unreadable') return notTurnedOn(mcp, read.reason)
   const kept = read.kind === 'ok' ? read.settings : { key: createMcpKey() }
@@ -298,9 +322,14 @@ async function takeNewPort(mcp: Running, settings: McpSettings): Promise<McpStat
   return mcp.status
 }
 
-async function renew(mcp: Running, part: 'key' | 'port'): Promise<McpStatus> {
-  // Neither asks the user, so neither may be a way to turn the server on
-  if (mcp.status.state === 'off') return mcp.status
+async function renew(mcp: Running, part: 'key' | 'port'): Promise<McpConfigureAnswer> {
+  const { state } = mcp.status
+  // Neither asks whether the server may be on, so neither may be a way to turn it on. A new port
+  // comes without a question, so only while there is no program it could cut off
+  if (state === 'off' || (part === 'port' && state === 'listening')) return mcp.status
+  if (part === 'key' && !(await isConfirmed(mcp, NEW_KEY))) {
+    return { ...mcp.status, isCancelled: true }
+  }
   const read = await readMcpSettings(mcp.userData)
   if (read.kind === 'unreadable') return refused(mcp, read.reason)
   if (read.kind !== 'ok' || !read.settings.enabled) return refused(mcp, NO_SETTINGS)
@@ -348,6 +377,7 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
       pidCreatedAt: createdAt === undefined ? undefined : Math.floor(createdAt)
     },
     log,
+    showMessageBox,
     status: { state: 'off' },
     key: ''
   }
@@ -370,7 +400,7 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
     },
     configure: async (change) =>
       inTurn(async () => {
-        if ('enabled' in change) return change.enabled ? turnOn(mcp, showMessageBox) : turnOff(mcp)
+        if ('enabled' in change) return change.enabled ? turnOn(mcp) : turnOff(mcp)
         return renew(mcp, 'newKey' in change ? 'key' : 'port')
       }),
     copyConnection: async () =>

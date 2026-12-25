@@ -1,5 +1,5 @@
-// Every text the app shows about the MCP server, apart from the question main asks before it turns
-// the server on.
+// Every text the app shows about the MCP server, apart from the questions main asks before it turns
+// the server on and before it makes a new key.
 import type { McpStatus } from '../../../shared/ipc-types'
 
 export const MCP_COPY = {
