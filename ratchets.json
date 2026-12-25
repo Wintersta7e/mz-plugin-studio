@@ -57,7 +57,7 @@
         "src/renderer/src/lib/generator/validate.ts": 92,
         "src/renderer/src/lib/generator/escape.ts": 97,
         "src/renderer/src/lib/generator/class-registry.ts": 100,
-        "src/renderer/src/lib/generator/naming.ts": 100,
+        "src/shared/naming.ts": 100,
         "src/renderer/src/lib/generator/own-name.ts": 100,
         "src/renderer/src/lib/generator/custom-code.ts": 11,
         "src/renderer/src/lib/generator/rename-command.ts": 2,

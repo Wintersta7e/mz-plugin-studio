@@ -7,7 +7,7 @@ Notetags are custom metadata added to the note field of database items.
 
 import { defineTemplate, type CodeTemplate } from './types'
 import { defaultLiteralOf, expectText, toPascalCase, valueOr } from './values'
-import { isIdentifierName } from '../naming'
+import { isIdentifierName } from '../../../../../shared/naming'
 
 /**
 Convert a string to camelCase

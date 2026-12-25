@@ -11,7 +11,7 @@ import {
   type PluginStruct
 } from '../types/plugin'
 import { annotationText, escapeBlockComment, escapeLineComment } from './generator/escape'
-import { isIdentifierName } from './generator/naming'
+import { isIdentifierName } from '../../../shared/naming'
 
 /**
 Generates a JSON entry for plugins.js

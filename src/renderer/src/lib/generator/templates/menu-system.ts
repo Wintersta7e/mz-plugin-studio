@@ -11,7 +11,7 @@ Templates for RPG Maker MZ menu and scene customization:
 import { defineTemplate, type CodeTemplate, type ValidationResult } from './types'
 import { escapeJSDoubleQuote, escapeLineComment } from '../escape'
 import { expectText } from './values'
-import { isIdentifierName } from '../naming'
+import { isIdentifierName } from '../../../../../shared/naming'
 
 /**
 A name as a JavaScript identifier: each character an identifier cannot hold is removed, a

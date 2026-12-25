@@ -7,7 +7,7 @@ Data is automatically saved and loaded with the game's save system.
 
 import { defineTemplate, type CodeTemplate } from './types'
 import { defaultLiteralOf, expectText, toPascalCase, valueOr } from './values'
-import { isIdentifierName } from '../naming'
+import { isIdentifierName } from '../../../../../shared/naming'
 
 /**
 Generate the save/load code

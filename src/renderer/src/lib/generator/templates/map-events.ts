@@ -10,7 +10,7 @@ Templates for RPG Maker MZ map and event manipulation:
 
 import { defineTemplate, type CodeTemplate, type ValidationResult } from './types'
 import { definedOr, expectText, valueOr } from './values'
-import { isIdentifierName } from '../naming'
+import { isIdentifierName } from '../../../../../shared/naming'
 
 /**
 The error for a name that is set but blank, or that is not a JavaScript identifier.

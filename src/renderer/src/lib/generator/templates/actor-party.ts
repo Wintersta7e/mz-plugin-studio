@@ -9,7 +9,7 @@ Templates for modifying RPG Maker MZ actor and party systems:
 
 import { defineTemplate, type CodeTemplate, type ValidationResult } from './types'
 import { defaultLiteralOf, definedOr, expectText, valueOr } from './values'
-import { isIdentifierName } from '../naming'
+import { isIdentifierName } from '../../../../../shared/naming'
 
 /**
 Convert a property name to PascalCase for method names

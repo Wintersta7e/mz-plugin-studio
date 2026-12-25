@@ -16,7 +16,7 @@ import {
 import { defineTemplate, type CodeTemplate, type Unsettable, type ValidationResult } from './types'
 import { escapeJSString } from '../escape'
 import { definedOr, expectText, valueOr } from './values'
-import { JS_RESERVED, isIdentifierName } from '../naming'
+import { JS_RESERVED, isIdentifierName } from '../../../../../shared/naming'
 
 /**
 The line that reads one argument as its type; text and any unknown type read as a string.

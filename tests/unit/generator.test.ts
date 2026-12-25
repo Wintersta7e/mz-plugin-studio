@@ -9,7 +9,7 @@ import {
   generateHeaderOnly,
   sourceParseError
 } from '../../src/renderer/src/lib/generator/index'
-import { IDENTIFIER_NAME, isIdentifierName } from '../../src/renderer/src/lib/generator/naming'
+import { IDENTIFIER_NAME, isIdentifierName } from '../../src/shared/naming'
 import { ownNameDeclaration } from '../../src/renderer/src/lib/generator/own-name'
 import { GENERATOR_ENTRIES } from '../golden/corpus/generator'
 import { parameterConstant } from '../helpers/generated-names'
@@ -792,7 +792,7 @@ describe('non-ASCII parameter names', () => {
       .map((p) => p.split(path.sep).join('/'))
 
     expect(holders, `IdentifierName pattern modules: ${String(holders.length)}`).toStrictEqual([
-      'renderer/src/lib/generator/naming.ts'
+      'shared/naming.ts'
     ])
     expect(isIdentifierName('速度')).toBe(true)
   })

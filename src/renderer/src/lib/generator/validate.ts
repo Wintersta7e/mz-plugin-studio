@@ -13,7 +13,7 @@ import {
   generateStructDefinition,
   type BlockSink
 } from './header'
-import { JS_RESERVED, camelCase, isIdentifierName } from './naming'
+import { JS_RESERVED, camelCase, isIdentifierName } from '../../../../shared/naming'
 import { stripCommentsOnly } from '../../../../shared/override-extractor'
 import { COMPACT_PARAM_TAG } from '../../../../shared/compact-param'
 import { unsafeFileNameReason } from '../../../../shared/file-name'

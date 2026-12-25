@@ -12,7 +12,7 @@ import {
   generateLocalizedHeaders,
   generateStructDefinition
 } from './header'
-import { camelCase } from './naming'
+import { camelCase } from '../../../../shared/naming'
 import { ownNameDeclaration } from './own-name'
 import { stripCommentsOnly } from '../../../../shared/override-extractor'
 

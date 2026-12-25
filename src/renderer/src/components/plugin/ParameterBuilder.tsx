@@ -51,7 +51,7 @@ import {
   type RowSizes,
   type WindowedRowProps
 } from './EditorParts'
-import { isIdentifierName } from '../../lib/generator/naming'
+import { isIdentifierName } from '../../../../shared/naming'
 import { VIRTUALIZE_ABOVE } from '../../lib/list-window'
 
 const paramCardSpring = { type: 'spring' as const, stiffness: 400, damping: 35 }

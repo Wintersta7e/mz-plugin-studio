@@ -10,7 +10,7 @@ Templates for RPG Maker MZ audio control:
 import { defineTemplate, type CodeTemplate, type Unsettable, type ValidationResult } from './types'
 import { escapeJSString, escapeLineComment } from '../escape'
 import { expectText, functionLines, providedOr, valueOr } from './values'
-import { isIdentifierName } from '../naming'
+import { isIdentifierName } from '../../../../../shared/naming'
 
 /**
 A BGM filename as the text of a single-quoted string, or the placeholder when it is not set.

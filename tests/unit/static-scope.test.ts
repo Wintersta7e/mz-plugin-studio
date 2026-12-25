@@ -62,7 +62,7 @@ const PROGRAM_OVERLAPS: { glob: string; programs: string[] }[] = [
   { glob: 'src/shared/ipc-types.ts', programs: ['node', 'web', 'test', 'e2e'] },
   { glob: 'src/shared/types/{mz,plugin,template}.ts', programs: ['node', 'web', 'test', 'e2e'] },
   {
-    glob: 'src/shared/{compact-param,file-name,override-extractor}.ts',
+    glob: 'src/shared/{compact-param,file-name,naming,override-extractor}.ts',
     programs: ['node', 'web', 'test', 'e2e']
   },
   { glob: 'src/shared/app-origin.ts', programs: ['node', 'web', 'test', 'e2e'] },

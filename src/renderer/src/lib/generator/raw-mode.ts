@@ -2,7 +2,7 @@ import type { PluginBaseline, PluginDefinition } from '../../types/plugin'
 import { generateHeader, generateStructDefinition } from './header'
 import { generateAccessorParser, quotedAnnotationName, registrationLines } from './body'
 import { residualFormsIn } from './engine-residual'
-import { camelCase } from './naming'
+import { camelCase } from '../../../../shared/naming'
 import { ownNameDeclaration } from './own-name'
 import {
   childNodes,
