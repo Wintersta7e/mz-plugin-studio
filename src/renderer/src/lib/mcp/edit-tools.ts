@@ -1,10 +1,6 @@
 // The tools of the MCP server that open a plugin or change one. None shows the user another tab.
 import log from 'electron-log/renderer'
-import {
-  MCP_MAX_VALUE_CHARS,
-  type McpToolArgs,
-  type McpToolResult
-} from '../../../../shared/mcp-tools'
+import { MCP_MAX_VALUE_CHARS, type McpToolArgs } from '../../../../shared/mcp-tools'
 import { createEmptyPlugin } from '../../../../shared/types/plugin'
 import { usePluginStore, useProjectStore, useSettingsStore } from '../../stores'
 import { applyTabOperations } from '../../stores/plugin-store'
@@ -13,13 +9,15 @@ import { openProjectFile } from '../open-project-file'
 import { findTab, isSameFile, tabOfFile } from '../raw-mode'
 import { userMessage } from '../utilities'
 import { editsOf, notMade } from './edit-operations'
-import { failed, noProject, noSuchTab, refused } from './refusals'
+import { failed, noProject, noSuchTab, refused, type ToolAnswer } from './refusals'
 import { jsonLength, pageWithin } from './value-cap'
 
 /**
 A new plugin, as the user's New Plugin makes it, with the header fields given
 */
-export function createPlugin({ meta = {} }: McpToolArgs['create_plugin']): McpToolResult {
+export function createPlugin({
+  meta = {}
+}: McpToolArgs['create_plugin']): ToolAnswer<'create_plugin'> {
   const plugin = createEmptyPlugin(useSettingsStore.getState().defaultAuthor)
   const made = { ...plugin, meta: { ...plugin.meta, ...meta } }
   usePluginStore
@@ -33,7 +31,7 @@ A plugin file of the open project, or the tab that has it already
 */
 export async function openProjectPlugin({
   filename
-}: McpToolArgs['open_project_plugin']): Promise<McpToolResult> {
+}: McpToolArgs['open_project_plugin']): Promise<ToolAnswer<'open_project_plugin'>> {
   const { project } = useProjectStore.getState()
   if (project === null) return noProject('open_project_plugin')
   const pathOf = (name: string): string => `${project.path}/js/plugins/${name}`
@@ -62,7 +60,7 @@ Edits an open plugin, shown or not: all operations as one undo step of its tab, 
 export async function editPlugin({
   tabId,
   operations
-}: McpToolArgs['edit_plugin']): Promise<McpToolResult> {
+}: McpToolArgs['edit_plugin']): Promise<ToolAnswer<'edit_plugin'>> {
   // Loaded first: with a wait after the checks the user could change what they were made on
   const templates = await loadTemplateRegistry()
   const tab = findTab(tabId)

@@ -1,14 +1,14 @@
 // The tool of the MCP server that writes a file. It asks nobody: a save the user would be asked
 // about is refused, and the client is sent to the user, whose answer it can never give itself.
 import log from 'electron-log/renderer'
-import type { McpToolArgs, McpToolResult } from '../../../../shared/mcp-tools'
+import type { McpToolArgs } from '../../../../shared/mcp-tools'
 import type { NotSavedKind } from '../../../../shared/save-refusal'
 import { usePluginStore, useProjectStore } from '../../stores'
 import { saveFileName } from '../plugin-output'
 import { findTab } from '../raw-mode'
 import { saveTabToProject } from '../save-plugin'
 import { userMessage } from '../utilities'
-import { failed, noProject, noSuchTab, type Refusal, refused } from './refusals'
+import { failed, noProject, noSuchTab, type Refusal, refused, type ToolAnswer } from './refusals'
 
 const AGAIN = 'call save_plugin again.'
 const RAW_MODE_OFF =
@@ -71,7 +71,7 @@ Writes an open plugin into the open project as Save All does, without a question
 */
 export async function savePluginTool({
   tabId
-}: McpToolArgs['save_plugin']): Promise<McpToolResult> {
+}: McpToolArgs['save_plugin']): Promise<ToolAnswer<'save_plugin'>> {
   const tab = findTab(tabId)
   if (tab === undefined) return noSuchTab()
   const { project } = useProjectStore.getState()
@@ -98,7 +98,6 @@ export async function savePluginTool({
   return {
     ok: true,
     value: {
-      kind: 'saved',
       file: record.path,
       ...(syntaxWarning !== undefined && {
         syntaxWarning: {

@@ -755,7 +755,7 @@ describe('get_project_data', () => {
 
     expect(valueOf(getProjectData({ kind }))).toStrictEqual({
       kind,
-      items: { total: 1, offset: 0, items: [{ id: 1, name: 'One' }] }
+      entries: { total: 1, offset: 0, items: [{ id: 1, name: 'One' }] }
     })
   })
 
@@ -766,7 +766,7 @@ describe('get_project_data', () => {
     useProjectStore.setState({ project: { ...sampleProject(), switches } })
 
     await expect(
-      walk((offset) => valueOf(getProjectData({ kind: 'switches', offset })).items)
+      walk((offset) => valueOf(getProjectData({ kind: 'switches', offset })).entries)
     ).resolves.toStrictEqual(switches)
   })
 

@@ -169,7 +169,7 @@ async function useEveryTool(call: Call, published: string[]): Promise<void> {
     { tabId, name: NAME, dirty: true, rawMode: false, active: false }
   ])
   const data = await call({ tool: 'get_project_data', args: { kind: 'switches' } })
-  expect(listAt(data, 'items', 'items').length).toBeGreaterThan(0)
+  expect(listAt(data, 'entries', 'items').length).toBeGreaterThan(0)
   const files = await call({ tool: 'list_project_plugins', args: {} })
   expect(listAt(files, 'files', 'items')).toContain('Fixture_Generated.js')
   await call({ tool: 'open_project_plugin', args: { filename: 'Fixture_Generated.js' } })

@@ -1,11 +1,15 @@
 // The schemas the MCP server publishes for a parameter, a command and a struct name exactly the
-// fields the studio keeps of one: a field missing on either side would be lost without a word.
+// fields the studio keeps of one: a field missing on either side would be lost without a word. And
+// the description of each tool names every field of its answer, as no schema tells a client those.
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
   MCP_TOOL_DESCRIPTORS,
   MCP_TOOLS,
   type McpEditName,
-  type McpSchema
+  type McpPlugin,
+  type McpSchema,
+  type McpToolName,
+  type McpToolValues
 } from '../../src/shared/mcp-tools'
 import {
   ALL_PARAM_TYPES,
@@ -181,5 +185,111 @@ describe('schemas of the MCP tools, in a client that shortens them', () => {
 
     expect(listed.length).toBeGreaterThan(0)
     expect(listed.filter((entry) => !description.includes(entry))).toStrictEqual([])
+  })
+})
+
+/**
+What a plugin is made of: edit_plugin publishes the fields of these
+*/
+type PluginPart = PluginParameter | PluginCommand | PluginStruct | McpPlugin['meta']
+
+/**
+The names of the fields of an answer, and of what is inside it
+*/
+type FieldIn<T> = T extends readonly (infer Entry)[]
+  ? FieldIn<Entry>
+  : T extends PluginPart
+    ? never
+    : T extends object
+      ? { [K in keyof T & string]-?: K | FieldIn<T[K]> }[keyof T & string]
+      : never
+
+const PAGE = { total: true, offset: true, nextOffset: true, items: true } as const
+const LINES = { fromLine: true, lineCount: true, text: true, nextLine: true } as const
+
+const ANSWER_FIELDS: {
+  readonly [T in McpToolName]: Readonly<Record<FieldIn<McpToolValues[T]>, true>>
+} = {
+  get_studio_state: {
+    project: true,
+    name: true,
+    path: true,
+    tabs: true,
+    tabId: true,
+    dirty: true,
+    file: true,
+    rawMode: true,
+    active: true,
+    tabsLeftOut: true
+  },
+  get_project_data: { kind: true, entries: true, id: true, name: true, ...PAGE },
+  list_project_plugins: { files: true, ...PAGE },
+  get_plugin: {
+    plugin: true,
+    id: true,
+    meta: true,
+    customCode: true,
+    length: true,
+    rawSourceLength: true,
+    parameters: true,
+    commands: true,
+    structs: true,
+    ...PAGE,
+    ...LINES
+  },
+  list_templates: {
+    templates: true,
+    id: true,
+    name: true,
+    category: true,
+    description: true,
+    fields: true,
+    label: true,
+    type: true,
+    options: true,
+    value: true,
+    group: true,
+    default: true,
+    dependsOn: true,
+    field: true,
+    required: true,
+    placeholder: true,
+    help: true,
+    ...PAGE
+  },
+  generate_code: {
+    length: true,
+    sha256: true,
+    needsConfirmation: true,
+    parseError: true,
+    engineResidual: true,
+    window: true,
+    ...LINES
+  },
+  validate_plugin: { errors: true, errorsLeftOut: true, warnings: true, warningsLeftOut: true },
+  create_plugin: { tabId: true },
+  open_project_plugin: { tabId: true, alreadyOpen: true },
+  edit_plugin: { applied: true, createdIds: true, createdIdsLeftOut: true },
+  save_plugin: {
+    file: true,
+    syntaxWarning: true,
+    message: true,
+    line: true,
+    parseError: true,
+    engineResidual: true,
+    dirtyAfter: true
+  }
+}
+
+describe('what the MCP tools say of their answers', () => {
+  it.each(MCP_TOOLS)('is the name of every field: %s', (tool) => {
+    expect.assertions(2)
+
+    const said = new Set(MCP_TOOL_DESCRIPTORS[tool].description.split(/\W+/))
+    const fields = Object.keys(ANSWER_FIELDS[tool])
+    process.stdout.write(`${tool}: fields looked for ${String(fields.length)}\n`)
+
+    expect(fields.length).toBeGreaterThan(0)
+    expect(fields.filter((field) => !said.has(field))).toStrictEqual([])
   })
 })

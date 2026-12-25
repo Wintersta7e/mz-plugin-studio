@@ -520,7 +520,7 @@ describe('calls main sends the window', () => {
   it('run one at a time, and each is answered under its own id', async () => {
     expect.assertions(4)
 
-    const first = Promise.withResolvers<{ ok: true; value: { name: string } }>()
+    const first = Promise.withResolvers<{ ok: true; value: { tabs: []; tabsLeftOut: number } }>()
     const run = vi.spyOn(MCP_EXECUTORS, 'get_studio_state').mockReturnValueOnce(first.promise)
     const send = await started()
     send(call('1'))
@@ -529,11 +529,11 @@ describe('calls main sends the window', () => {
 
     expect(toolResult).not.toHaveBeenCalled()
 
-    first.resolve({ ok: true, value: { name: 'first' } })
+    first.resolve({ ok: true, value: { tabs: [], tabsLeftOut: 1 } })
     await expect.poll(() => toolResult.mock.calls.length).toBe(2)
 
     expect(toolResult.mock.calls).toStrictEqual([
-      ['1', { ok: true, value: { name: 'first' } }],
+      ['1', { ok: true, value: { tabs: [], tabsLeftOut: 1 } }],
       ['2', { ok: true, value: { tabs: [] } }]
     ])
   })

@@ -6,6 +6,7 @@ import {
   type McpLineWindow,
   type McpPage,
   type McpPlugin,
+  type McpTab,
   type McpToolArgs,
   type TextWindow
 } from '../../../../shared/mcp-tools'
@@ -13,27 +14,10 @@ import type { PluginDefinition } from '../../../../shared/types/plugin'
 import { usePluginStore, useProjectStore } from '../../stores'
 import { validatePlugin } from '../generator'
 import { loadTemplateRegistry } from '../generator/template-registry-loader'
-import type { CodeTemplate } from '../generator/templates'
 import { findTab, isRegenerationUnconfirmed, isTabRawMode, outputOfTab } from '../raw-mode'
 import { userMessage } from '../utilities'
-import { failed, noProject, noSuchTab, refused, type Refusal } from './refusals'
+import { failed, noProject, noSuchTab, refused, type Refusal, type ToolAnswer } from './refusals'
 import { jsonLength, lineWindow, pageWithin, textInfo } from './value-cap'
-
-type Read<Value> = Refusal | { ok: true; value: Value }
-
-interface OpenTab {
-  tabId: string
-  name: string
-  dirty: boolean
-  file?: string
-  rawMode: boolean
-  active: boolean
-}
-
-/**
-What a client needs of a template to insert it
-*/
-type ListedTemplate = Pick<CodeTemplate, 'id' | 'name' | 'category' | 'description' | 'fields'>
 
 /**
 What an answer still has room for beside `value`; a part that is not known yet counts as 0 in it
@@ -69,14 +53,10 @@ const entryTooLarge = (id: string | number, { offset }: McpPage<unknown>): Refus
 /**
 The project that is open and every open plugin
 */
-export function getStudioState(): Read<{
-  project?: { name: string; path: string }
-  tabs: OpenTab[]
-  tabsLeftOut?: number
-}> {
+export function getStudioState(): ToolAnswer<'get_studio_state'> {
   const { project } = useProjectStore.getState()
   const { openPlugins, activePluginId, dirtyByPluginId, baseByPluginId } = usePluginStore.getState()
-  const tabs = openPlugins.map(({ id, meta }): OpenTab => {
+  const tabs = openPlugins.map(({ id, meta }): McpTab => {
     const file = Object.hasOwn(baseByPluginId, id) ? baseByPluginId[id]?.path : undefined
     return {
       tabId: id,
@@ -100,18 +80,18 @@ export function getStudioState(): Read<{
 /**
 The ids and names of one list of the open project
 */
-export function getProjectData({ kind, offset = 0 }: McpToolArgs['get_project_data']): Read<{
-  kind: string
-  items: McpPage<{ id: number; name: string }>
-}> {
+export function getProjectData({
+  kind,
+  offset = 0
+}: McpToolArgs['get_project_data']): ToolAnswer<'get_project_data'> {
   const { project } = useProjectStore.getState()
   if (project === null) return noProject('get_project_data')
-  const entries = project[kind].map(({ id, name }) => ({ id, name }))
-  const items = pageWithin(entries, offset, roomBeside({ kind, items: 0 }))
-  const next = entries[offset]
-  return next !== undefined && isStuck(items)
-    ? entryTooLarge(next.id, items)
-    : { ok: true, value: { kind, items } }
+  const list = project[kind].map(({ id, name }) => ({ id, name }))
+  const entries = pageWithin(list, offset, roomBeside({ kind, entries: 0 }))
+  const next = list[offset]
+  return next !== undefined && isStuck(entries)
+    ? entryTooLarge(next.id, entries)
+    : { ok: true, value: { kind, entries } }
 }
 
 /**
@@ -119,7 +99,7 @@ The plugin files of the open project
 */
 export async function listProjectPlugins({
   offset = 0
-}: McpToolArgs['list_project_plugins']): Promise<Read<{ files: McpPage<string> }>> {
+}: McpToolArgs['list_project_plugins']): Promise<ToolAnswer<'list_project_plugins'>> {
   const { project } = useProjectStore.getState()
   if (project === null) return noProject('list_project_plugins')
   try {
@@ -136,10 +116,9 @@ export async function listProjectPlugins({
 /**
 The code templates edit_plugin can insert
 */
-export async function listTemplates({ offset = 0 }: McpToolArgs['list_templates']): Promise<{
-  ok: true
-  value: { templates: McpPage<ListedTemplate> }
-}> {
+export async function listTemplates({
+  offset = 0
+}: McpToolArgs['list_templates']): Promise<ToolAnswer<'list_templates'>> {
   const { getAllTemplates } = await loadTemplateRegistry()
   const listed = getAllTemplates().map(({ id, name, category, description, fields }) => ({
     id,
@@ -231,7 +210,7 @@ export function getPlugin({
   tabId,
   page,
   text
-}: McpToolArgs['get_plugin']): Read<{ plugin: McpPlugin; text?: McpLineWindow }> {
+}: McpToolArgs['get_plugin']): ToolAnswer<'get_plugin'> {
   const plugin = findTab(tabId)
   if (plugin === undefined) return noSuchTab()
   const source = text === undefined ? '' : textAsked(plugin, text)
@@ -275,17 +254,10 @@ async function sha256Of(text: string): Promise<string> {
 /**
 The file a save of an open plugin would write, or why there is none
 */
-export async function generateCode({ tabId, window }: McpToolArgs['generate_code']): Promise<
-  Read<{
-    length: number
-    lineCount: number
-    sha256: string
-    needsConfirmation: boolean
-    parseError?: string
-    engineResidual?: readonly string[]
-    window?: McpLineWindow
-  }>
-> {
+export async function generateCode({
+  tabId,
+  window
+}: McpToolArgs['generate_code']): Promise<ToolAnswer<'generate_code'>> {
   const plugin = findTab(tabId)
   if (plugin === undefined) return noSuchTab()
   const output = outputOfTab(plugin)
@@ -312,12 +284,9 @@ export async function generateCode({ tabId, window }: McpToolArgs['generate_code
 /**
 What the studio's validation finds in an open plugin
 */
-export function validateOpenPlugin({ tabId }: McpToolArgs['validate_plugin']): Read<{
-  errors: string[]
-  errorsLeftOut?: number
-  warnings: string[]
-  warningsLeftOut?: number
-}> {
+export function validateOpenPlugin({
+  tabId
+}: McpToolArgs['validate_plugin']): ToolAnswer<'validate_plugin'> {
   const plugin = findTab(tabId)
   if (plugin === undefined) return noSuchTab()
   const found = validatePlugin(plugin)

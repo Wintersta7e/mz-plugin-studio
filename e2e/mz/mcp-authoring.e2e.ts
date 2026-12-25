@@ -85,7 +85,6 @@ test.describe('authoring through the MCP server', () => {
       // A plugin the app itself has doubts about is answered with more than these
       const saved = await call({ tool: 'save_plugin', args: { tabId } })
       expect(saved, templateId).toEqual({
-        kind: 'saved',
         file: expect.stringContaining(`${name}.js`),
         dirtyAfter: false
       })

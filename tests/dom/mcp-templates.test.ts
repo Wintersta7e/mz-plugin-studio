@@ -75,7 +75,9 @@ const edit = async (...operations: McpEditOperation[]): Promise<McpToolResult> =
   editPlugin({ tabId: 'behind', operations })
 
 async function pageAt(offset?: number): Promise<McpPage<{ id: string }>> {
-  const { value } = await listTemplates(offset === undefined ? {} : { offset })
+  const result = await listTemplates(offset === undefined ? {} : { offset })
+  if (!result.ok) throw new Error(result.message)
+  const { value } = result
 
   expect(JSON.stringify(value).length).toBeLessThanOrEqual(MCP_MAX_VALUE_CHARS)
 

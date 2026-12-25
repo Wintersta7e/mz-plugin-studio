@@ -444,7 +444,7 @@ describe('save_plugin', () => {
 
     expect(result).toStrictEqual({
       ok: true,
-      value: { kind: 'saved', file: fileOf('New_Plugin.js'), dirtyAfter: false }
+      value: { file: fileOf('New_Plugin.js'), dirtyAfter: false }
     })
     await expect(textOf('New_Plugin.js')).resolves.toBe(code)
     expect({ baseByPluginId, dirtyByPluginId }).toStrictEqual({
@@ -497,7 +497,6 @@ describe('save_plugin: what the client hears of a file it wrote', () => {
     await expect(save(openNew('New_Engine', 'const word = /a/d;'))).resolves.toStrictEqual({
       ok: true,
       value: {
-        kind: 'saved',
         file: fileOf('New_Engine.js'),
         engineResidual: ['the regular expression flag d'],
         dirtyAfter: false
@@ -506,7 +505,6 @@ describe('save_plugin: what the client hears of a file it wrote', () => {
     await expect(save(openNew('Broken', 'let broken = ;'))).resolves.toStrictEqual({
       ok: true,
       value: {
-        kind: 'saved',
         file: fileOf('Broken.js'),
         syntaxWarning: { line: expect.any(Number) as unknown, message: "Unexpected token ';'" },
         parseError: expect.stringMatching(/^Unexpected token/) as unknown,
@@ -557,7 +555,7 @@ describe('save_plugin: a plugin the user changes while it is written', () => {
 
     await expect(saving).resolves.toStrictEqual({
       ok: true,
-      value: { kind: 'saved', file: fileOf('New_Plugin.js'), dirtyAfter: true }
+      value: { file: fileOf('New_Plugin.js'), dirtyAfter: true }
     })
     await expect(textOf('New_Plugin.js')).resolves.not.toContain('Typed meanwhile')
     expect(usePluginStore.getState().dirtyByPluginId[id]).toBe(true)

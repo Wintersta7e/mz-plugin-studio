@@ -1,12 +1,7 @@
 // The window's end of the MCP server: runs the tool calls main sends, one at a time, against the
 // plugins open here, and answers each once. A tool never changes which tab is shown.
 import log from 'electron-log/renderer'
-import type {
-  McpToolArgs,
-  McpToolCall,
-  McpToolName,
-  McpToolResult
-} from '../../../../shared/mcp-tools'
+import type { McpToolArgs, McpToolCall, McpToolName } from '../../../../shared/mcp-tools'
 import {
   usePluginStore,
   useProjectStore,
@@ -25,12 +20,12 @@ import {
   listTemplates,
   validateOpenPlugin
 } from './read-tools'
-import { failed } from './refusals'
+import { failed, type ToolAnswer } from './refusals'
 import { savePluginTool } from './save-tool'
 
 type Executor<T extends McpToolName> = (
   args: McpToolArgs[T]
-) => McpToolResult | Promise<McpToolResult>
+) => ToolAnswer<T> | Promise<ToolAnswer<T>>
 
 /**
 What each tool does
@@ -53,7 +48,7 @@ export const MCP_EXECUTORS: { [T in McpToolName]: Executor<T> } = {
 async function resultOf<T extends McpToolName>(
   tool: T,
   args: McpToolArgs[T]
-): Promise<McpToolResult> {
+): Promise<ToolAnswer<T>> {
   try {
     return await MCP_EXECUTORS[tool](args)
   } catch (error) {

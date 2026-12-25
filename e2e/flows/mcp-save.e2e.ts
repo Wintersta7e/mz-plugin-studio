@@ -184,7 +184,7 @@ async function expectSaved(session: Session, tabId: string, name: string): Promi
   const { raw, changed } = await saveByClient(session, tabId)
   expect(toolAnswer(raw)).toStrictEqual({
     isError: false,
-    value: { kind: 'saved', file, dirtyAfter: false }
+    value: { file, dirtyAfter: false }
   })
   const written = sha256(file)
   expect(written).toBe(textAt(code, 'sha256'))
@@ -424,7 +424,7 @@ test('takes a project folder in another letter case for what the system says it 
   // The tab read its file under the first name, and saves it under the one now open
   const saved = await call(session, { tool: 'save_plugin', args: { tabId } })
   const file = fileOf(session, 'Fixture_HandWritten')
-  expect(field(saved, 'kind')).toBe('saved')
+  expect(field(saved, 'dirtyAfter')).toBe(false)
   expect(path.relative(textAt(saved, 'file'), file)).toBe('')
   expect(readFileSync(file, 'utf8')).toContain('Saved through the other name')
   expect(changedFiles(before, projectManifest(project))).toEqual([

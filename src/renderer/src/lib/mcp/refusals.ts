@@ -1,8 +1,13 @@
-// Why a tool of the MCP server did not do what a call asked for. A client reads the message, so each
-// says what to do next.
-import type { McpToolName, McpToolResult } from '../../../../shared/mcp-tools'
+// What a tool of the MCP server answers, and why one did not do what a call asked for. A client reads
+// the message of a refusal, so each says what to do next.
+import type { McpToolName, McpToolResult, McpToolValues } from '../../../../shared/mcp-tools'
 
 export type Refusal = Extract<McpToolResult, { ok: false }>
+
+/**
+What one tool answers a call: a value of its own, or a refusal
+*/
+export type ToolAnswer<T extends McpToolName> = Refusal | { ok: true; value: McpToolValues[T] }
 
 export const refused = (kind: Refusal['kind'], message: string): Refusal => ({
   ok: false,
