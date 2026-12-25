@@ -759,8 +759,11 @@ describe('release workflow: checksums and SBOM', () => {
     const sbom = stepNamed(job, 'Software bill of materials')
     const sums = stepNamed(job, 'Checksums')
     const upload = stepNamed(job, 'Upload release assets')
+    const licenses = stepNamed(job, 'License files')
 
     expect({
+      licenses: licenses.run,
+      sumsAfterLicenses: job.steps.indexOf(sums) > job.steps.indexOf(licenses),
       sbom: sbom.run,
       sbomAfterFuses: job.steps.indexOf(sbom) > fuses,
       sums: sums.run,
@@ -769,9 +772,14 @@ describe('release workflow: checksums and SBOM', () => {
       uploadAfterSums: job.steps.indexOf(upload) > job.steps.indexOf(sums),
       upload: upload.nested
     }).toStrictEqual({
+      licenses: ['cp LICENSE THIRD_PARTY_LICENSES.md dist/'],
+      sumsAfterLicenses: true,
       sbom: ['node scripts/third-party-licenses.mjs --sbom dist/sbom.cdx.json'],
       sbomAfterFuses: true,
-      sums: [`sha256sum -- *-portable.exe ${RELAY} sbom.cdx.json > SHA256SUMS`, 'cat SHA256SUMS'],
+      sums: [
+        `sha256sum -- *-portable.exe ${RELAY} sbom.cdx.json LICENSE THIRD_PARTY_LICENSES.md > SHA256SUMS`,
+        'cat SHA256SUMS'
+      ],
       sumsDirectory: 'dist',
       sumsAfterSbom: true,
       uploadAfterSums: true,
@@ -781,6 +789,8 @@ describe('release workflow: checksums and SBOM', () => {
         'dist/*-portable.exe',
         `dist/${RELAY}`,
         'dist/sbom.cdx.json',
+        'dist/LICENSE',
+        'dist/THIRD_PARTY_LICENSES.md',
         'dist/SHA256SUMS',
         'if-no-files-found: error'
       ]
@@ -799,6 +809,9 @@ describe('release workflow: checksums and SBOM', () => {
       download: download?.nested,
       checkId: assets.keys.get('id'),
       verified: assets.run.includes('(cd dist && sha256sum --check --strict SHA256SUMS)'),
+      licensesRequired: assets.run.includes(
+        'if [ ! -f dist/LICENSE ] || [ ! -f dist/THIRD_PARTY_LICENSES.md ]; then'
+      ),
       output: assets.run.includes('echo "exe=${ASSET}" >> "$GITHUB_OUTPUT"'),
       relayOutput: assets.run.includes('echo "relay=${RELAY}" >> "$GITHUB_OUTPUT"'),
       assetsOfRelease: /--notes-file release-notes\.md \\\n(.*)$/v.exec(create)?.at(1),
@@ -812,9 +825,11 @@ describe('release workflow: checksums and SBOM', () => {
       download: ['name: release-assets', 'path: dist'],
       checkId: 'assets',
       verified: true,
+      licensesRequired: true,
       output: true,
       relayOutput: true,
-      assetsOfRelease: '"$ASSET" "$RELAY" dist/SHA256SUMS dist/sbom.cdx.json',
+      assetsOfRelease:
+        '"$ASSET" "$RELAY" dist/SHA256SUMS dist/sbom.cdx.json dist/LICENSE dist/THIRD_PARTY_LICENSES.md',
       assetFromCheck: true,
       relayFromCheck: true
     })
@@ -833,7 +848,12 @@ describe('release workflow: the stdio relay', () => {
       job.steps
         .slice(prepare + 1, upload)
         .map((step) => step.keys.get('name') ?? step.run.join('; '))
-    ).toStrictEqual(['Release build smoke', 'Software bill of materials', 'Checksums'])
+    ).toStrictEqual([
+      'Release build smoke',
+      'Software bill of materials',
+      'License files',
+      'Checksums'
+    ])
     expect(RELAY_OUTPUT).toBe(`dist/${RELAY}`)
   })
 

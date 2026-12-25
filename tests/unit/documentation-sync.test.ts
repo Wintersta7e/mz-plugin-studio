@@ -302,7 +302,9 @@ describe('the README tells how to check a download', () => {
   })
 
   it('the README names exactly the files a release carries', () => {
-    const named = new Set(downloadCheck().match(/SHA256SUMS|[\w<>.-]+\.(?:exe|json)\b/g))
+    const named = new Set(
+      downloadCheck().match(/SHA256SUMS|[\w<>.-]+\.(?:exe|json|md)\b|\bLICENSE\b/g)
+    )
     const released = releaseFiles()
     process.stdout.write(
       `README download check: files named ${String(named.size)}, in a release ${String(released.length)}\n`

@@ -102,7 +102,8 @@ the [upgrade notes](./docs/UPGRADING.md) first.
 Beside the app, a release has these files:
 
 - `SHA256SUMS`, the checksums of the other files
-- `sbom.cdx.json`, the list of third-party packages in the app
+- `sbom.cdx.json`, the list of npm packages in the app
+- `LICENSE` and `THIRD_PARTY_LICENSES.md`, the licenses of the app and of the other software in it
 - `mz-plugin-studio-mcp-relay.exe`, which you need only for some programs that use the
   [MCP server](#mcp-server)
 
