@@ -77,7 +77,10 @@ const isNews = ({ type }: Toast): boolean => type === 'info' || type === 'succes
 The toasts that make room for `added`, the newest of `toasts`
 */
 function evictedFor(added: Toast, toasts: readonly Toast[]): Set<Toast> {
-  const evictable = toasts.filter((toast) => toast !== added && isEvictable(toast))
+  const evictable = toasts
+    .filter((toast) => toast !== added && isEvictable(toast))
+    // A toast that took the place of another is newer than its place says
+    .toSorted((a, b) => a.createdAt - b.createdAt)
   const inOrder = [
     ...evictable.filter((toast) => isNews(toast)),
     ...evictable.filter((toast) => !isNews(toast))

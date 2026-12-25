@@ -298,6 +298,43 @@ describe('toastStore: eviction', () => {
   })
 })
 
+describe('toastStore: eviction after a toast took the place of another', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it.each(['info', 'warning'] as const)('counts the later one as new: %s', (type) => {
+    const { addToast } = useToastStore.getState()
+    const save = (file: string): void => {
+      addToast({ type, message: `Saved ${file}`, subject: file, duration: 10_000 })
+      vi.advanceTimersByTime(1)
+    }
+    for (const file of ['1', '2', '3', '4', '5', '1', '6']) save(file)
+
+    expect(useToastStore.getState().toasts.map(({ message }) => message)).toStrictEqual([
+      'Saved 1',
+      'Saved 3',
+      'Saved 4',
+      'Saved 5',
+      'Saved 6'
+    ])
+  })
+
+  it('evicts toasts of the same millisecond in the order they are shown', () => {
+    const { addToast } = useToastStore.getState()
+    for (const file of ['1', '2', '3', '4', '5', '1', '6'])
+      addToast({ type: 'info', message: `Saved ${file}`, subject: file })
+
+    expect(useToastStore.getState().toasts.map(({ message }) => message)).toStrictEqual([
+      'Saved 2',
+      'Saved 3',
+      'Saved 4',
+      'Saved 5',
+      'Saved 6'
+    ])
+  })
+})
+
 // Shows a toast with an action; returns what its action and its dismissal call
 function addWithAction(duration = 0) {
   const run = vi.fn<() => void>()
