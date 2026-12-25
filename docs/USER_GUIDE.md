@@ -850,7 +850,7 @@ You can import existing .js plugins to edit them.
 ### Limitations
 
 - Heavily customized plugin formats may not parse correctly
-- With raw mode off, a save puts the file's code inside a function. A name other plugins read from the top level of the file, such as `var Imported`, no longer reaches them, and code that needs non-strict JavaScript, such as a variable set without being declared, can stop with an error
+- With raw mode off, a save puts the file's code inside a function. A name other plugins read from the top level of the file, such as `var Imported`, no longer reaches them, and code that needs non-strict JavaScript, such as a variable set without being declared or `this` in a plain function, can stop with an error
 - Code that the Code tab shows in full reads its parameters itself. If you change a parameter in the app later, change it in that code too
 - When the Code tab shows only your own code, a save with raw mode off writes the lines above it again from the Meta, Parameters and Commands tabs. A plugin name, a default value or a command name you changed by hand in those lines is replaced
 - A plugin opened in an earlier version keeps the code it was read with, which can be only a part. Use **Reload from project** to read all of it
