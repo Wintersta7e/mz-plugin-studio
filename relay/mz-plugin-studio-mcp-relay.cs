@@ -7,9 +7,15 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+
+// No version: the app's own is in package.json, and a second one here would drift from it
+[assembly: AssemblyTitle("MZ Plugin Studio MCP relay")]
+[assembly: AssemblyProduct("MZ Plugin Studio MCP relay")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 MZ Plugin Studio Contributors, MIT License")]
 
 namespace MzPluginStudio.McpRelay
 {

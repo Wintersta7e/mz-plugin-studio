@@ -33,6 +33,16 @@ const timesNamed = (name: string): number =>
   code.match(new RegExp(String.raw`\b${name}\b`, 'g'))?.length ?? 0
 
 /**
+A top-level text of the packager's configuration, which the app's own file properties come from
+*/
+function builderSetting(name: string): string {
+  const config = readFileSync(path.join(ROOT, 'electron-builder.yml'), 'utf8')
+  const value = new RegExp(`^${name}: '?([^'\n]+)'?$`, 'm').exec(config)?.[1]
+  if (value === undefined) throw new Error(`electron-builder.yml sets no ${name}`)
+  return value
+}
+
+/**
 The fields of a settings file that holds all of them, as the app writes it
 */
 async function writtenFields(): Promise<string[]> {
@@ -80,6 +90,20 @@ describe('source of the stdio relay', () => {
   it('is compiled to the file the app looks for', () => {
     expect(path.basename(RELAY_OUTPUT)).toBe(MCP_RELAY_FILE)
     expect(path.parse(RELAY_SOURCE).name).toBe(path.parse(MCP_RELAY_FILE).name)
+  })
+
+  it('names the app, its owner and its licence in the file properties, and no version', () => {
+    const attributes = code.matchAll(/^\[assembly: (\w+)\("([^"\n]*)"\)\]$/gm)
+
+    // One the pattern cannot read would else go unseen
+    expect(timesNamed('assembly')).toBe(3)
+    expect(new Map(attributes.map(([, name, value]) => [name, value]))).toStrictEqual(
+      new Map([
+        ['AssemblyTitle', `${builderSetting('productName')} MCP relay`],
+        ['AssemblyProduct', `${builderSetting('productName')} MCP relay`],
+        ['AssemblyCopyright', `${builderSetting('copyright')}, MIT License`]
+      ])
+    )
   })
 
   it('waits longer than a call may wait and then run', () => {
