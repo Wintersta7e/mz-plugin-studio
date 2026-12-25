@@ -162,8 +162,6 @@ jobs:
           node-version-file: package.json
           cache: ${{ github.event_name != 'schedule' && 'npm' || '' }}
       - run: npm ci --ignore-scripts
-      - name: Compile the stdio relay
-        run: node scripts/compile-relay.mjs
       - run: npm test
       - name: Clean tree after tests
         shell: bash

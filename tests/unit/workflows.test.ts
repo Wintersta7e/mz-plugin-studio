@@ -255,13 +255,10 @@ describe('ci workflow: Windows unit job', () => {
     })
   })
 
-  it('the Windows unit job compiles the stdio relay with warnings as errors, before the suite', () => {
-    const job = jobOf('unit-win')
-    const compile = indexOfRun(job, /^node scripts\/compile-relay\.mjs$/)
+  it('the Windows unit job leaves the stdio relay to the packaging job, where a warning is an error', () => {
+    const direct = jobs.flatMap((job) => runs(job)).filter((line) => line.includes('compile-relay'))
 
-    expect(runs(job).filter((line) => line.includes('compile-relay'))).toHaveLength(1)
-    expect(compile).toBeGreaterThanOrEqual(0)
-    expect(indexOfRun(job, /^npm test$/)).toBeGreaterThan(compile)
+    expect(direct).toStrictEqual([])
     expect(COMPILER_ARGUMENTS).toContain('/warnaserror')
   })
 })
