@@ -588,6 +588,26 @@ export const GENERATOR_ENTRIES: GeneratorEntry[] = [
   row('custom-code', (definition) => {
     definition.customCode = 'const rate = 2\n\nfunction scaled(value) {\n  return value * rate\n}'
   }),
+  // Texts over several lines: a template literal with an empty line and code in it, and a string
+  // whose lines end with a backslash
+  row('custom-code-multi-line-text', (definition) => {
+    definition.customCode = [
+      'function shader(steps) {',
+      '  return `#version 300 es',
+      'precision mediump float;',
+      '',
+      '  void main() {',
+      '${steps',
+      '  .map((step) => `    ${step};`)',
+      String.raw`  .join('\n')}`,
+      '  }`',
+      '}',
+      '',
+      "const hint = 'Press OK \\",
+      '  to go on, \\',
+      "or Cancel to stay'"
+    ].join('\n')
+  }),
   // Custom code registering both commands itself, each beside slashes a comment stripper
   // misreads: `//` inside a string, and `/*` inside a regex literal
   row('custom-register-literals', (definition) => {
