@@ -19,6 +19,6 @@
   "commands": [],
   "structs": [],
   "codeBody": "(() => {\nconst value = 1\n  const indented = 2\n})();",
-  "customCode": "const value = 1\n  const indented = 2",
+  "customCode": "(() => {\nconst value = 1\n  const indented = 2\n})();",
   "rawSource": "/*:\n * @plugindesc Synthetic wrapper\n */\n(() => {\nconst value = 1\n  const indented = 2\n})();\n"
 }

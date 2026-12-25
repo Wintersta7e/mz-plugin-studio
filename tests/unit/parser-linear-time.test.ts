@@ -1,6 +1,6 @@
-// Parse time of the custom-code marker patterns on a long run of spaces after the marker,
-// of help text and tag values on long runs of spaces or blank lines, of a wrapper close
-// followed by a long run of spaces, and of a project note tag left open.
+// Parse time of code with a comment such as a marker before a long run of spaces, of help text
+// and tag values on long runs of spaces or blank lines, of code that ends in a wrapper close and
+// a long run of spaces, of the lines the studio writes, and of a project note tag left open.
 import { describe, it, expect } from 'vitest'
 import {
   PluginParser,
@@ -11,6 +11,7 @@ import {
   stripTrailingStar
 } from '../../src/main/services/plugin-parser'
 import { ProjectParser } from '../../src/main/services/project-parser'
+import { scanLiterals } from '../../src/shared/override-extractor'
 import { BOM, LINE_SEPARATOR, NO_BREAK_SPACE } from '../helpers/characters'
 
 const BOUND_MS = 250
@@ -65,7 +66,31 @@ const BLOCK_RUNS = [
   ['blocks around it', '', '{', `${SHORT_COMMAND}}`]
 ] as const
 
+// Runs in the lines the studio writes, with no marker of its own after them
+const STUDIO_START =
+  "(() => {\n    'use strict';\n\n    const PLUGIN_NAME = 'T';\n\n    // Parse plugin parameters\n" +
+  '    const params = PluginManager.parameters(PLUGIN_NAME);\n\n'
+const STUB_START = "\n    PluginManager.registerCommand(PLUGIN_NAME, 'x', function(args) {\n"
+const STUB_END = '\n        // TODO: Implement command logic\n    });\n'
+const STUDIO_RUNS = [
+  ['parameters', '', "    const a = JSON.parse(params['a'] || '[]');\n", ''],
+  ['a long default', "    const a = params['a'] ?? '", 'a', "';\n"],
+  ['a long default of escapes', "    const a = params['a'] ?? '", '\\\\', "';\n"],
+  ['a default left open', "    const a = params['a'] ?? '", "\\'", '\n'],
+  ['commands', '\n    // Register plugin commands\n', STUB_START + STUB_END, ''],
+  [
+    'arguments',
+    `\n    // Register plugin commands\n${STUB_START}`,
+    "        const a = args['a'] ?? '';\n",
+    STUB_END
+  ]
+] as const
+
 const LEGS: [string, (size: number) => string][] = [
+  ...STUDIO_RUNS.map(([run, before, piece, after]): [string, (size: number) => string] => [
+    `studio lines, ${run}`,
+    (size) => STUDIO_START + before + piece.repeat(size / piece.length) + after + '\n})();'
+  ]),
   ['help', (size) => '/*:\n * @help' + '\n '.repeat(size / 2) + '\n */\n'],
   [
     'language help',
@@ -123,6 +148,19 @@ describe('parse time of help text and tag values', () => {
     expect.hasAssertions()
 
     expectRampWithinBound(leg, input, (content) => PluginParser.parsePlugin(content))
+  })
+})
+
+// The parser does not look for literals; an edit of a command's name in the code does
+describe('scan time of the literals in code', () => {
+  it.each(COMMAND_RUNS)('%s ramp stays within the bound', (run, piece) => {
+    expect.hasAssertions()
+
+    expectRampWithinBound(
+      `literals, ${run}`,
+      (size) => piece.repeat(size / piece.length),
+      (code) => scanLiterals(code)
+    )
   })
 })
 
@@ -208,8 +246,6 @@ const oldScriptName = (content: string): string | undefined =>
   previousPattern(String.raw`\*\s+@plugindesc[\s\S]*?(\w+)\.js`, 'i').exec(content)?.[1]
 const afterHelpTag = (s: string): string => ' * @help' + s
 const afterPlugindescTag = (s: string): string => ' * @plugindesc' + s
-const oldWrapperClose = (code: string): number | undefined =>
-  previousPattern(String.raw`\}\s*\)\s*\(\s*\)\s*;?\s*$`).exec(code)?.index
 const oldNoteTags = (note: string): string => {
   const tags: Record<string, string> = {}
   const matches = note.matchAll(previousPattern('<([^:>]+):?([^>]*)>', 'g'))
@@ -315,9 +351,10 @@ describe('linear-time help and tag readers match the regular expressions they re
 
       checkEquivalence(
         'wrapper close',
-        strings([' ', '\t', '\n', 'a', ';', ')', '}', '('], 7),
-        oldWrapperClose,
-        (s) => PluginParser.matchWrapperClose(s)
+        strings([' ', '\t', '\n', 'a', ';', ')', '}', '('], 5),
+        // The code is kept as it is, however it closes
+        (s) => s.trim(),
+        (s) => PluginParser.parsePlugin(s).customCode
       )
     },
     ENUMERATION_TIMEOUT_MS

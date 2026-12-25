@@ -19,6 +19,6 @@
   "commands": [],
   "structs": [],
   "codeBody": "(() => {\n  const value = 1\n  console.log(value)\n})();",
-  "customCode": "const value = 1\nconsole.log(value)",
+  "customCode": "(() => {\n  const value = 1\n  console.log(value)\n})();",
   "rawSource": "/*:\n * @plugindesc Synthetic wrapper\n */\n(() => {\n  const value = 1\n  console.log(value)\n})();\n"
 }

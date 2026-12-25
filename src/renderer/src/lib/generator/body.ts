@@ -15,6 +15,7 @@ import {
 import { camelCase } from '../../../../shared/naming'
 import { ownNameDeclaration } from './own-name'
 import { stripCommentsOnly } from '../../../../shared/override-extractor'
+import { CUSTOM_CODE_MARKER, NO_CUSTOM_CODE, isDivider } from '../../../../shared/studio-body'
 
 /**
 A parameter, argument or command name as the single-quoted string generated code reads it by:
@@ -133,7 +134,7 @@ function parameterParsingLines(parameters: readonly PluginParameter[]): string[]
 
     for (const param of parameters) {
       // Skip section divider parameters (they're just for organization in MZ editor)
-      if (param.name.includes('---') || param.name.includes('===')) continue
+      if (isDivider(param.name)) continue
       lines.push(`    const ${camelCase(param.name)} = ${generateParamParser(param)};`)
     }
 
@@ -146,12 +147,12 @@ function parameterParsingLines(parameters: readonly PluginParameter[]): string[]
 The user's code indented into the IIFE, or a placeholder comment when there is none.
 */
 function customCodeLines(customCode = ''): string[] {
-  if (customCode.trim() === '') return ['    // Custom plugin code goes here']
+  if (customCode.trim() === '') return [NO_CUSTOM_CODE]
   // Indent the custom code properly — always add 4-space base indent for IIFE nesting
   const customLines = customCode
     .split('\n')
     .map((customLine) => (customLine.trim() === '' ? '' : `    ${customLine}`))
-  return ['    // ========== Custom Plugin Code ==========', ...customLines]
+  return [CUSTOM_CODE_MARKER, ...customLines]
 }
 
 /**

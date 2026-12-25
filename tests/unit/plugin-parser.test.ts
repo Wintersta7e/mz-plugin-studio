@@ -4,7 +4,6 @@
 // in Vitest's node environment.
 import { describe, it, expect } from 'vitest'
 import { PluginParser } from '../../src/main/services/plugin-parser'
-import { compileCheck } from '../../src/main/services/syntax-check'
 import { loadFixture } from '../golden/corpus/raw-mode'
 
 const HELP_THEN_TAG = `/*:
@@ -403,6 +402,26 @@ describe('pluginParser: parseStructs', () => {
       ['X']
     ])
   })
+
+  it('reads a struct that has only translated blocks from the first of them', () => {
+    const content = `/*:
+ * @plugindesc Test
+ */
+
+/*~struct~Position:ja
+ * @param x
+ * @text 横
+ */
+
+/*~struct~Position:de
+ * @param x
+ * @text Quer
+ */`
+
+    expect(PluginParser.parsePlugin(content).structs).toMatchObject([
+      { name: 'Position', parameters: [{ name: 'x', text: '横' }] }
+    ])
+  })
 })
 
 describe('pluginParser: main block by rule', () => {
@@ -727,10 +746,6 @@ const WRAPPED = `(() => {
         return 1;
     };
 })();`
-const INNER = `'use strict';
-Game_Map.prototype.extra = function() {
-    return 1;
-};`
 
 // COV-11: extractCustomCode
 describe('pluginParser: extractCustomCode', () => {
@@ -804,7 +819,7 @@ describe('pluginParser: extractCustomCode', () => {
   ])('unwraps the wrapper written after %s', (_what, comment) => {
     const result = PluginParser.parsePlugin(`${comment}${HEADER}\n${WRAPPED}`)
 
-    expect(result.customCode).toBe(INNER)
+    expect(result.customCode).toBe(`${comment}\n\n${WRAPPED}`)
   })
 
   it('keeps the whole body when an unclosed block comment comes before the wrapper', () => {
@@ -823,17 +838,18 @@ describe('pluginParser: extractCustomCode', () => {
     });
 })();`
 
-    expect(PluginParser.parsePlugin(content).customCode).toBe('')
+    expect(PluginParser.parsePlugin(content).customCode).toBe(content.slice(HEADER.length + 1))
   })
 
   it('keeps no code when the body ends with its parameter read', () => {
     const content = `${HEADER}\n(() => {\n    const params = PluginManager.parameters('Test');})();`
 
-    expect(PluginParser.parsePlugin(content).customCode).toBe('')
+    expect(PluginParser.parsePlugin(content).customCode).toBe(content.slice(HEADER.length + 1))
   })
 })
 
 const codeOf = (text: string): string | undefined => PluginParser.parsePlugin(text).customCode
+const inBothLineEnds = (text: string): string[] => [text, text.replaceAll('\n', '\r\n')]
 
 describe('pluginParser: code after the last command', () => {
   it.each([
@@ -857,8 +873,9 @@ describe('pluginParser: code after the last command', () => {
 })()
 `
 
-    expect(codeOf(content)).toBe(after)
-    expect(codeOf(content.replaceAll('\n', '\r\n'))).toBe(after)
+    expect(inBothLineEnds(content).map((text) => codeOf(text))).toStrictEqual(
+      inBothLineEnds(content.slice(HEADER.length).trim())
+    )
   })
 
   it.each([
@@ -870,8 +887,9 @@ describe('pluginParser: code after the last command', () => {
 PluginManager.registerCommand('Test', 'DoThing', () => { run() ${end}${block}
 `
 
-    expect(codeOf(content)).toBe(block)
-    expect(codeOf(content.replaceAll('\n', '\r\n'))).toBe(block)
+    expect(inBothLineEnds(content).map((text) => codeOf(text))).toStrictEqual(
+      inBothLineEnds(content.slice(HEADER.length).trim())
+    )
   })
 })
 
@@ -907,8 +925,9 @@ describe('pluginParser: literals and comments inside the last command', () => {
   ])('finds the end of a command with %s', (_what, line) => {
     const command = `PluginManager.registerCommand('Test', 'DoThing', () => {\n    ${line}\n  });`
 
-    expect(customCodeOf(`(() => {\n  ${command}\n  after()\n})();`)).toBe('after()')
-    expect(customCodeOf(`${command}\nafter()`)).toBe('after()')
+    const codes = [`(() => {\n  ${command}\n  after()\n})();`, `${command}\nafter()`]
+
+    expect(codes.map((code) => customCodeOf(code))).toStrictEqual(codes)
   })
 })
 
@@ -927,19 +946,17 @@ describe('pluginParser: the function around the code', () => {
 
   it.each(HOLDING_ONLY)('leaves nothing of %s behind', (_form, open, close) => {
     const inner = '(() => { inner() })()'
-    const codes: [string, string][] = [
-      [`\n  ${COMMAND};\n  after()\n`, 'after()'],
-      [`${COMMAND};after()`, 'after()'],
-      [`\n  ${COMMAND};\n`, ''],
-      ['\n  after()\n', 'after()'],
-      [`\n  if (a) {\n    ${COMMAND};\n  }\n  after()\n`, 'after()'],
-      [`\n  ${COMMAND};\n${BRACKETS_IN_LITERALS}\n`, BRACKETS_IN_LITERALS],
-      [`\n  ${COMMAND};\n  ${inner}\n`, inner]
-    ]
+    const codes = [
+      `\n  ${COMMAND};\n  after()\n`,
+      `${COMMAND};after()`,
+      `\n  ${COMMAND};\n`,
+      '\n  after()\n',
+      `\n  if (a) {\n    ${COMMAND};\n  }\n  after()\n`,
+      `\n  ${COMMAND};\n${BRACKETS_IN_LITERALS}\n`,
+      `\n  ${COMMAND};\n  ${inner}\n`
+    ].map((code) => open + code + close)
 
-    expect(codes.map(([code]) => customCodeOf(open + code + close))).toStrictEqual(
-      codes.map(([, custom]) => custom)
-    )
+    expect(codes.map((code) => customCodeOf(code))).toStrictEqual(codes)
   })
 
   it.each([
@@ -950,42 +967,40 @@ describe('pluginParser: the function around the code', () => {
     ['is an async function', '(async function () {', '})();'],
     ['is an arrow function with one name', '(ns => {', '})(Test);']
   ])('keeps the function whole when it %s', (_what, open, close) => {
-    expect(customCodeOf(`${open}\n  ${COMMAND};\n  after()\n${close}`)).toBe(
-      `${open}\n  after()\n${close}`
-    )
-    expect(customCodeOf(`${open}\n  // Custom code\n  after()\n${close}`)).toBe(
-      `${open}\n// Custom code\n  after()\n${close}`
-    )
-    expect(customCodeOf(`${open}\n  ${COMMAND};\n${close}`)).toBe('')
-    expect(customCodeOf(`${open}\n  after()\n${close}`)).toBe(`${open}\n  after()\n${close}`)
+    const codes = [
+      `${COMMAND};\n  after()`,
+      '// Custom code\n  after()',
+      `${COMMAND};`,
+      'after()'
+    ].map((code) => `${open}\n  ${code}\n${close}`)
+
+    expect(codes.map((code) => customCodeOf(code))).toStrictEqual(codes)
   })
 })
 
 describe('pluginParser: code beside the function around the code', () => {
   it('keeps the code after the function, and the function when both hold code', () => {
-    expect(customCodeOf(`(() => {\n  ${COMMAND};\n})();\nlast()`)).toBe('last()')
-    expect(customCodeOf(`(() => {\n  ${COMMAND};\n})()\nlast()`)).toBe('last()')
-    expect(customCodeOf(`(() => {\n  ${COMMAND};\n  after()\n})();\nlast()`)).toBe(
-      '(() => {\n  after()\n})();\nlast()'
-    )
-    expect(customCodeOf(`(() => {\n  ${COMMAND};\n  after()\n})(); // The end`)).toBe(
-      'after()\n// The end'
-    )
+    const codes = [
+      `(() => {\n  ${COMMAND};\n})();\nlast()`,
+      `(() => {\n  ${COMMAND};\n})()\nlast()`,
+      `(() => {\n  ${COMMAND};\n  after()\n})();\nlast()`,
+      `(() => {\n  ${COMMAND};\n  after()\n})(); // The end`
+    ]
+
+    expect(codes.map((code) => customCodeOf(code))).toStrictEqual(codes)
   })
 
   it('reads two functions one after the other apart', () => {
     const second = '!function () {\n  second()\n}();'
 
-    expect(customCodeOf(`(() => {\n  ${COMMAND};\n})();\n${second}`)).toBe(second)
-    expect(customCodeOf(`(() => {\n  ${COMMAND};\n  after()\n})();\n${second}`)).toBe(
-      `(() => {\n  after()\n})();\n${second}`
-    )
-    expect(
-      customCodeOf(`(() => {\n  first()\n})();\n(() => {\n  ${COMMAND};\n  after()\n})();`)
-    ).toBe('after()')
-    expect(customCodeOf('(() => {\n  first()\n})();\n(() => {\n  last()\n})();')).toBe(
+    const codes = [
+      `(() => {\n  ${COMMAND};\n})();\n${second}`,
+      `(() => {\n  ${COMMAND};\n  after()\n})();\n${second}`,
+      `(() => {\n  first()\n})();\n(() => {\n  ${COMMAND};\n  after()\n})();`,
       '(() => {\n  first()\n})();\n(() => {\n  last()\n})();'
-    )
+    ]
+
+    expect(codes.map((code) => customCodeOf(code))).toStrictEqual(codes)
   })
 
   it.each([
@@ -993,7 +1008,9 @@ describe('pluginParser: code beside the function around the code', () => {
     ['a function', 'function test() { run() }'],
     ["'use strict'", "'use strict';"]
   ])('leaves nothing of the function behind after %s', (_what, before) => {
-    expect(customCodeOf(`${before}\n(() => {\n  ${COMMAND};\n  after()\n})();`)).toBe('after()')
+    const code = `${before}\n(() => {\n  ${COMMAND};\n  after()\n})();`
+
+    expect(customCodeOf(code)).toBe(code)
   })
 
   it.each([
@@ -1008,108 +1025,66 @@ describe('pluginParser: code beside the function around the code', () => {
   })
 
   it('takes the function off code whose own brackets do not pair up', () => {
-    expect(customCodeOf('(() => {\n  if (a) {\n    after()\n})();')).toBe('if (a) {\n  after()')
+    const code = '(() => {\n  if (a) {\n    after()\n})();'
+
+    expect(customCodeOf(code)).toBe(code)
   })
 })
 
 const REST = '\nafter()'
-// A block around the last command, and what is left of it
-const BLOCKS: [string, string, string][] = [
-  ['a function', `function f() {\n  ${COMMAND};\n}\nf()`, 'function f() {\n}\nf()'],
+// A block around the last command
+const BLOCKS: [string, string][] = [
+  ['a function', `function f() {\n  ${COMMAND};\n}\nf()`],
   [
     'a method given to a prototype',
-    `Test.prototype.start = function () {\n  ${COMMAND};\n};${REST}`,
-    `Test.prototype.start = function () {\n};${REST}`
+    `Test.prototype.start = function () {\n  ${COMMAND};\n};${REST}`
   ],
   [
     'a method of a class',
-    `class Test {\n  one() { two() }\n  start() {\n    ${COMMAND};\n  }\n}${REST}`,
-    `class Test {\n  one() { two() }\n  start() {\n  }\n}${REST}`
+    `class Test {\n  one() { two() }\n  start() {\n    ${COMMAND};\n  }\n}${REST}`
   ],
   [
     'a method of an object',
-    `const Test = {\n  one: 1,\n  start() {\n    ${COMMAND};\n  }\n};${REST}`,
-    `const Test = {\n  one: 1,\n  start() {\n  }\n};${REST}`
+    `const Test = {\n  one: 1,\n  start() {\n    ${COMMAND};\n  }\n};${REST}`
   ],
-  [
-    'an arrow function kept in a const',
-    `const f = () => {\n  ${COMMAND};\n};\nf()`,
-    'const f = () => {\n};\nf()'
-  ],
-  ['a function given to a call', `f(() => {\n  ${COMMAND};\n});${REST}`, `f(() => {\n});${REST}`],
-  ['if', `if (a) {\n  ${COMMAND};\n}${REST}`, 'after()'],
-  ['a block alone', `{\n  ${COMMAND};\n}${REST}`, 'after()'],
-  ['if with else', `if (a) {\n  ${COMMAND};\n} else {\n  b()\n}`, 'if (a) {\n} else {\n  b()\n}'],
-  ['else', `if (a) {\n  b()\n} else {\n  ${COMMAND};\n}`, 'if (a) {\n  b()\n} else {\n}'],
-  ['try', `try {\n  ${COMMAND};\n} catch (e) {\n  b()\n}`, 'try {\n} catch (e) {\n  b()\n}'],
-  ['do', `do {\n  ${COMMAND};\n} while (a())`, 'do {\n} while (a())'],
-  [
-    'two blocks',
-    `if (a) {\n  if (b) {\n    ${COMMAND};\n  }\n}${REST}`,
-    `if (a) {\n  if (b) {\n  }\n}${REST}`
-  ],
-  [
-    'code after the command in it',
-    `if (a) {\n  ${COMMAND};\n  more()\n}${REST}`,
-    `if (a) {\n  more()\n}${REST}`
-  ],
+  ['an arrow function kept in a const', `const f = () => {\n  ${COMMAND};\n};\nf()`],
+  ['a function given to a call', `f(() => {\n  ${COMMAND};\n});${REST}`],
+  ['if', `if (a) {\n  ${COMMAND};\n}${REST}`],
+  ['a block alone', `{\n  ${COMMAND};\n}${REST}`],
+  ['if with else', `if (a) {\n  ${COMMAND};\n} else {\n  b()\n}`],
+  ['else', `if (a) {\n  b()\n} else {\n  ${COMMAND};\n}`],
+  ['try', `try {\n  ${COMMAND};\n} catch (e) {\n  b()\n}`],
+  ['do', `do {\n  ${COMMAND};\n} while (a())`],
+  ['two blocks', `if (a) {\n  if (b) {\n    ${COMMAND};\n  }\n}${REST}`],
+  ['code after the command in it', `if (a) {\n  ${COMMAND};\n  more()\n}${REST}`],
   [
     'code before the command in it',
-    `function f() {\n  const a = 1;\n  ${COMMAND};\n  more(a)\n}\nf()`,
-    'function f() {\n  const a = 1;\n  more(a)\n}\nf()'
+    `function f() {\n  const a = 1;\n  ${COMMAND};\n  more(a)\n}\nf()`
   ],
-  ['a comment after the call', `if (a) {\n  ${COMMAND}; // Do\n}${REST}`, `// Do\n${REST}`],
-  [
-    'a comment after the call in a function',
-    `function f() {\n  ${COMMAND}; // Do\n}\nf()`,
-    'function f() {\n   // Do\n}\nf()'
-  ],
-  [
-    'a comment before the call on its line',
-    `function f() { // Do\n  ${COMMAND}; more()\n}\nf()`,
-    'function f() { // Do\n   more()\n}\nf()'
-  ],
-  ['no semicolon', `function f() {\n  ${COMMAND}\n}\nf()`, 'function f() {\n}\nf()'],
-  ['no line break', `function f(){${COMMAND};}f()`, 'function f(){}f()'],
-  [
-    'two commands',
-    `function f() {\n  ${COMMAND};\n  more();\n  ${COMMAND};\n}\nf()`,
-    'function f() {\n  more();\n}\nf()'
-  ],
-  ['two commands and a condition', `if (a) {\n  ${COMMAND};\n  ${COMMAND};\n}${REST}`, 'after()'],
-  [
-    'a condition with no brackets in it',
-    `function f() {\n  if (a) ${COMMAND};\n  more()\n}\nf()`,
-    'function f() {\n  if (a) ;\n  more()\n}\nf()'
-  ],
-  [
-    'the engine named through window',
-    `function f() {\n  window.${COMMAND};\n}\nf()`,
-    'function f() {\n}\nf()'
-  ],
+  ['a comment after the call', `if (a) {\n  ${COMMAND}; // Do\n}${REST}`],
+  ['a comment after the call in a function', `function f() {\n  ${COMMAND}; // Do\n}\nf()`],
+  ['a comment before the call on its line', `function f() { // Do\n  ${COMMAND}; more()\n}\nf()`],
+  ['no semicolon', `function f() {\n  ${COMMAND}\n}\nf()`],
+  ['no line break', `function f(){${COMMAND};}f()`],
+  ['two commands', `function f() {\n  ${COMMAND};\n  more();\n  ${COMMAND};\n}\nf()`],
+  ['two commands and a condition', `if (a) {\n  ${COMMAND};\n  ${COMMAND};\n}${REST}`],
+  ['a condition with no brackets in it', `function f() {\n  if (a) ${COMMAND};\n  more()\n}\nf()`],
+  ['the engine named through window', `function f() {\n  window.${COMMAND};\n}\nf()`],
   [
     'statements before it that end with their line',
-    `a = b(1)\nfunction f() {\n  ${COMMAND}\n}\nf()`,
-    'function f() {\n}\nf()'
+    `a = b(1)\nfunction f() {\n  ${COMMAND}\n}\nf()`
   ],
   [
     'a condition before it with no brackets',
-    `if (a) b = 1\nelse b = () => {\n  ${COMMAND}\n}${REST}`,
-    `if (a) b = 1\nelse b = () => {\n}${REST}`
+    `if (a) b = 1\nelse b = () => {\n  ${COMMAND}\n}${REST}`
   ]
 ]
 
 describe('pluginParser: the block around the last command', () => {
-  it.each(BLOCKS)('keeps what the code needs of %s', (_form, code, custom) => {
-    const kept = '(function ($) {'
+  it.each(BLOCKS)('keeps what the code needs of %s', (_form, code) => {
+    const codes = [code, `(() => {\n${code}\n})();`, `(function ($) {\n${code}\n})(window);`]
 
-    expect(customCodeOf(code)).toBe(custom)
-    expect(customCodeOf(`(() => {\n${code}\n})();`)).toBe(custom)
-    expect(customCodeOf(`${kept}\n${code}\n})(window);`)).toBe(
-      custom.startsWith('//') || custom.startsWith('after')
-        ? customCodeOf(`${kept}\n${COMMAND};\n${custom}\n})(window);`)
-        : `${kept}\n${custom}\n})(window);`
-    )
+    expect(codes.map((text) => customCodeOf(text))).toStrictEqual(codes)
   })
 
   it.each([
@@ -1129,10 +1104,7 @@ describe('pluginParser: the block around the last command', () => {
     ['is never closed', `function f() {\n  ${COMMAND};\nf()`],
     ['has a command that is never closed', `function f() {\n  ${COMMAND.slice(0, -1)};\n}\nf()`]
   ])('leaves code that does not compile when the block %s', (_what, code) => {
-    const custom = customCodeOf(code)
-
-    expect(custom?.split('\n').at(-1)).toBe(code.split('\n').at(-1))
-    expect(compileCheck(`(() => {\n${custom ?? ''}\n})();`, 'Test.js')).not.toBeNull()
+    expect(customCodeOf(code)).toBe(code)
   })
 })
 

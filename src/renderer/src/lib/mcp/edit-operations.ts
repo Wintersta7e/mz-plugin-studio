@@ -218,7 +218,7 @@ What the user loses with raw mode off. The studio asks them before a save that d
 the client has made its edits.
 */
 const PRICE =
-  'First tell the user what that costs: a save then writes the whole file anew, without the code that is not in the custom code. generate_code has the whole file while raw mode is on.'
+  'First tell the user what that costs: a save then writes the whole file anew, with no code but the custom code. That code then runs inside a function, so other plugins no longer reach the names at its top level, and the translated texts of parameters and commands are lost. generate_code has the whole file while raw mode is on.'
 
 const READ_ONLY: Readonly<Record<'code' | 'header', readonly [string, string]>> = {
   code: [

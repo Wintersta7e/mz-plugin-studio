@@ -44,7 +44,7 @@ const NOT_SAVED: Readonly<Record<NotSavedKind, readonly [reason: string, next: s
     `Rename one of them with updateStruct of edit_plugin, then ${AGAIN}`
   ],
   'needs-confirmation': [
-    'raw mode is off, so the save would write the whole file anew, without the code that is not in the Code tab',
+    'raw mode is off, so the save would write the whole file anew, with no code but that in the Code tab',
     ONLY_THE_USER
   ],
   'exists-unrelated': [

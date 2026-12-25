@@ -492,6 +492,7 @@ const linesEqualTo = (text: string, line: string): number =>
   text.split('\n').filter((candidate) => candidate.trim() === line).length
 
 describe('saving an imported plugin with raw mode off', () => {
+  // The studio's own function and parameter read, and those of the file inside it
   it('closes the code block once for a file that starts with a licence notice', () => {
     const file = 'Fixture_HandWritten.js'
     const out = regenerated(file)
@@ -500,7 +501,7 @@ describe('saving an imported plugin with raw mode off', () => {
       problem: compileCheck(out, file),
       updates: count(out, 'Scene_Map.prototype.update = function() {'),
       closes: linesEqualTo(out, '})();')
-    }).toStrictEqual({ problem: null, updates: 1, closes: 1 })
+    }).toStrictEqual({ problem: null, updates: 1, closes: 2 })
   })
 
   it('reads the parameters once for a file that ends with its last command', () => {
@@ -510,7 +511,7 @@ describe('saving an imported plugin with raw mode off', () => {
     expect({
       problem: compileCheck(out, file),
       reads: count(out, 'PluginManager.parameters(')
-    }).toStrictEqual({ problem: null, reads: 1 })
+    }).toStrictEqual({ problem: null, reads: 2 })
   })
 
   it.each([
@@ -544,7 +545,7 @@ describe('saving an imported plugin with raw mode off', () => {
         reopened: open(out, file).customCode?.includes('after();')
       }).toStrictEqual({
         problem: null,
-        reads: 1,
+        reads: 2,
         after: 1,
         last: count(source, 'last();'),
         reopened: true
@@ -579,7 +580,7 @@ describe('saving an imported plugin with raw mode off after its last command hel
         last: count(out, 'last();')
       }
     })
-    const once = { problem: null, reads: 1, commands: 1, after: 1, last: 1 }
+    const once = { problem: null, reads: 2, commands: 1, after: 1, last: 1 }
 
     expect(saved).toStrictEqual([once, once])
   })
@@ -608,25 +609,249 @@ describe('saving an imported plugin with raw mode off after its last command sto
   }
 
   it.each([
-    ['a function', `function registerAll() {\n  ${HEAL}\n}\nregisterAll();`, ''],
-    ['a function with more code', `function f() {\n  ${HEAL}\n  ran('in');\n}\nf();`, 'in'],
-    ['a method', `T.f = function () {\n  ${HEAL}\n};\nT.f();\nran('end');`, 'end'],
-    ['a class', `class T {\n  static f() {\n    ${HEAL}\n    ran('in');\n  }\n}\nT.f();`, 'in'],
-    ['an arrow function', `const f = () => {\n  ${HEAL}\n};\nf();\nran('end');`, 'end'],
-    ['if', `if (true) {\n  ${HEAL}\n  ran('in');\n}\nran('end');`, 'in,end'],
+    ['a function', `function registerAll() {\n  ${HEAL}\n}\nregisterAll();`, 'heal'],
+    ['a function with more code', `function f() {\n  ${HEAL}\n  ran('in');\n}\nf();`, 'heal,in'],
+    ['a method', `T.f = function () {\n  ${HEAL}\n};\nT.f();\nran('end');`, 'heal,end'],
+    [
+      'a class',
+      `class T {\n  static f() {\n    ${HEAL}\n    ran('in');\n  }\n}\nT.f();`,
+      'heal,in'
+    ],
+    ['an arrow function', `const f = () => {\n  ${HEAL}\n};\nf();\nran('end');`, 'heal,end'],
+    ['if', `if (true) {\n  ${HEAL}\n  ran('in');\n}\nran('end');`, 'heal,in,end'],
     ['if with else', `if (false) {\n  ${HEAL}\n} else {\n  ran('else');\n}`, 'else'],
     ['else', `if (true) {\n  ran('if');\n} else {\n  ${HEAL}\n}`, 'if'],
-    ['try', `try {\n  ${HEAL}\n  ran('in');\n} catch (e) {\n  ran('catch');\n}`, 'in'],
-    ['two blocks', `if (true) {\n  if (true) {\n    ${HEAL}\n  }\n  ran('in');\n}`, 'in'],
-    ['a function with two commands', `function f() {\n  ${HURT}\n  ${HEAL}\n}\nf();`, '']
+    ['try', `try {\n  ${HEAL}\n  ran('in');\n} catch (e) {\n  ran('catch');\n}`, 'heal,in'],
+    ['two blocks', `if (true) {\n  if (true) {\n    ${HEAL}\n  }\n  ran('in');\n}`, 'heal,in'],
+    ['a function with two commands', `function f() {\n  ${HURT}\n  ${HEAL}\n}\nf();`, 'heal']
   ])('runs each statement once when it stood in %s', (_what, code, ran) => {
     const wrapped = [code, `(() => {\n${code}\n})();`, `(function ($) {\n${code}\n})(1);`]
     const saved = [...wrapped, ...wrapped.map((text) => text.replaceAll('\n', '\r\n'))].map(
       (text) => runSaved(text)
     )
-    const log = ['heal', 'hurt', ...(ran === '' ? [] : [ran])].join(',')
+    const log = `hurt,${ran}`
 
     expect(saved).toStrictEqual(saved.map(() => ({ threw: null, log })))
+  })
+})
+
+// ---- What a plugin does after a save with raw mode off ----
+
+const ACTS_HEADER = [
+  '/*:',
+  ' * @target MZ',
+  ' * @plugindesc Acts',
+  ' * @param speed',
+  ' * @type number',
+  ' * @default 5',
+  ' * @command heal',
+  ' * @arg id',
+  ' */',
+  ''
+].join('\n')
+// `T` is an engine class; what runs is logged, and a command registered twice is the last one
+const ACTS_ENGINE = [
+  'var log = [];',
+  'var commands = {};',
+  'var ran = (...what) => { log.push(what.join(" ")) };',
+  'class T { start() { ran("engine start") } }',
+  'var Utils = { RPGMAKER_NAME: "MZ" };',
+  'var Graphics = { width: 816 };',
+  'PluginManager.parameters = () => ({ speed: "3" });',
+  'PluginManager.registerCommand = (plugin, name, run) => { commands[plugin + "/" + name] = run };',
+  ''
+].join('\n')
+// The game: it starts, then calls every command registered
+const ACTS_GAME = [
+  '',
+  'new T().start();',
+  'for (const key of Object.keys(commands).sort()) { ran(key); commands[key]({ id: "7" }) }'
+].join('\n')
+
+/**
+What a plugin's file does in the game: what ran, and the error that stops it.
+*/
+function acts(file: string): { threw: string | null; log: string } {
+  const { compileProblem, threw, context } = evaluatePlugin(ACTS_ENGINE + file + ACTS_GAME, {
+    mode: 'generator',
+    filename: 'Acts.js'
+  })
+  return { threw: compileProblem?.message ?? threw, log: String(context?.['log']) }
+}
+
+const HEAL_ACTS =
+  "PluginManager.registerCommand('Acts', 'heal', (args) => { ran('heals', args.id); });"
+const HOOK_ACTS =
+  "const _start = T.prototype.start;\nT.prototype.start = function () { _start.call(this); ran('hook'); };"
+
+describe('a save with raw mode off leaves a plugin doing what its file does', () => {
+  it.each([
+    [
+      'a namespace before the wrapper',
+      `var Demo = Demo || {};\n(function () {\n${HEAL_ACTS}\nDemo.pub = 1;\nran(Demo.pub);\n})();`
+    ],
+    [
+      'a namespace given to the wrapper',
+      `var Demo;\n(function (Demo) {\n${HEAL_ACTS}\nDemo.pub = 1;\nran(Demo.pub);\n})(Demo || (Demo = {}));`
+    ],
+    [
+      'parameters read under another name',
+      `var Imported = 1;\n(() => {\nvar parameters = PluginManager.parameters('Acts');\nvar a = parameters['speed'];\n${HEAL_ACTS}\nran(a);\n})();`
+    ],
+    [
+      'a value set before the command',
+      `(function ($) {\nconst a = $;\n${HEAL_ACTS}\nran(a);\n})(2);`
+    ],
+    [
+      'hooks before the command',
+      `var Imported = 1;\n(function () {\n${HOOK_ACTS}\n${HEAL_ACTS}\n})();`
+    ],
+    [
+      'a name without a value',
+      `let ready;\nfunction reg() {\n${HEAL_ACTS}\nready = 1;\n}\nreg();\nran(ready);`
+    ],
+    [
+      'names taken from an object',
+      `const { width } = Graphics;\nfunction reg() {\n${HEAL_ACTS}\nran(width);\n}\nreg();`
+    ],
+    [
+      'a name used in a template literal',
+      `const label = 'x';\nfunction reg() {\n${HEAL_ACTS}\nran(\`\${label}\`);\n}\nreg();`
+    ],
+    [
+      'an arrow function used after the block',
+      `const setup = () => ran('setup');\nfunction reg() {\n${HEAL_ACTS}\n}\nreg();\nsetup();`
+    ],
+    [
+      'an alias used after the block',
+      `const _start = T.prototype.start;\nfunction reg() {\n${HEAL_ACTS}\n}\nreg();\nT.prototype.start = function () { _start.call(this); ran('after'); };`
+    ],
+    [
+      'a hook in the condition of the command',
+      `(() => {\nif (Utils.RPGMAKER_NAME === 'MZ') {\n${HOOK_ACTS}\n${HEAL_ACTS}\n}\n})();`
+    ],
+    [
+      'handlers registered in a loop',
+      "(() => {\nconst handlers = { heal: ({ id }) => ran('loop', id) };\nfor (const [name, run] of Object.entries(handlers)) {\nPluginManager.registerCommand('Acts', name, run);\n}\n})();"
+    ],
+    [
+      'functions beside a command at the top level',
+      `function gain(id) { ran('gains', id) }\nPluginManager.registerCommand('Acts', 'heal', ({ id }) => { gain(id); });`
+    ],
+    [
+      'a handler without braces',
+      "!function () {\nconst params = PluginManager.parameters('Acts');\nPluginManager.registerCommand('Acts', 'heal', args => ran(params['speed'], args.id))\n}();"
+    ],
+    [
+      'the name of the plugin in a constant of its own',
+      "(() => {\n'use strict';\nconst pluginName = 'Acts';\nPluginManager.registerCommand(pluginName, 'heal', (args) => { ran('own', args.id); });\n})();"
+    ]
+  ])('with %s', (_what, code) => {
+    const file = ACTS_HEADER + code
+    const original = acts(file)
+
+    expect(original.threw).toBeNull()
+
+    for (const text of [file, file.replaceAll('\n', '\r\n')]) {
+      const opened = open(text, 'Acts.js')
+      const saved = generatePlugin(opened)
+      const again = generatePlugin(open(saved, 'Acts.js'))
+
+      expect(opened.customCode).toBe(opened.codeBody)
+      expect(acts(saved)).toStrictEqual(original)
+      expect(again).toBe(saved)
+    }
+  })
+})
+
+// The lines of version 1.6, whose default is read with `||` and whose name is written out
+const STUDIO_1_6 = [
+  '(() => {',
+  "    'use strict';",
+  '',
+  "    const PLUGIN_NAME = 'Acts';",
+  '',
+  '    // Parse plugin parameters',
+  '    const params = PluginManager.parameters(PLUGIN_NAME);',
+  '',
+  "    const speed = Number(params['speed'] || 5);",
+  '',
+  '    // Register plugin commands',
+  '',
+  "    PluginManager.registerCommand(PLUGIN_NAME, 'heal', function(args) {",
+  "        const id = args['id'] || '';",
+  '',
+  '        // TODO: Implement command logic',
+  '        // Parsed args available as: id',
+  '    });',
+  '',
+  '    // ========== Custom Plugin Code ==========',
+  '',
+  '    if (speed) {',
+  '      ran(speed);',
+  '    }',
+  '',
+  '',
+  '})();'
+].join('\n')
+const STUDIO_OWN = '\nif (speed) {\n  ran(speed);\n}\n'
+
+// A struct whose name no struct block can have is read as a comment in the code
+const READABLE_ENTRIES = GENERATOR_ENTRIES.filter(({ def }) =>
+  def.structs.every(({ name }) => /^\w+$/.test(name))
+).map(({ name, def }): [string, PluginDefinition] => [name, def])
+
+const ownCode = (code: string): string | undefined =>
+  open(ACTS_HEADER + code, 'Acts.js').customCode?.replaceAll('\r\n', '\n')
+
+describe('opening a file the studio wrote', () => {
+  it('gives only the code below its marker, and a save writes the same file again', () => {
+    const saved = generatePlugin(open(ACTS_HEADER + STUDIO_1_6, 'Acts.js'))
+
+    expect(ownCode(STUDIO_1_6)).toBe(STUDIO_OWN)
+    expect(ownCode(STUDIO_1_6.replaceAll('\n', '\r\n'))).toBe(STUDIO_OWN)
+    expect(open(saved, 'Acts.js').customCode).toBe(STUDIO_OWN)
+    expect(generatePlugin(open(saved, 'Acts.js'))).toBe(saved)
+  })
+
+  it.each(READABLE_ENTRIES)('writes the generated plugin %s again as it was', (_name, plugin) => {
+    const file = generatePlugin(plugin)
+    const { customCode } = open(file, `${plugin.meta.name}.js`)
+    const own = plugin.customCode ?? ''
+
+    expect(customCode).toBe(own.trim() === '' ? '' : own)
+    expect(generatePlugin(Object.assign({}, plugin, { customCode }))).toBe(file)
+  })
+
+  it.each([
+    ['a filled command', '        // TODO: Implement command logic', '        ran(id);'],
+    ['a statement above the marker', '    // Register plugin commands', '    ran();\n'],
+    ['a changed parameter read', "Number(params['speed'] || 5)", "Number(params['speed']) * 2"],
+    ['a renamed parameter constant', 'const speed =', 'const fast ='],
+    ['a comment before the function', '(() => {', '// Mine\n(() => {'],
+    ['code after the function', '\n})();', '\n})();\nran();'],
+    ['another marker', '// ========== Custom Plugin Code ==========', '// Custom code']
+  ])('gives all of the code with %s', (_what, line, own) => {
+    const code = STUDIO_1_6.replace(line, () => own)
+
+    expect(code).not.toBe(STUDIO_1_6)
+    expect(ownCode(code)).toBe(code)
+  })
+
+  it('gives all of the code when its header has other parameters', () => {
+    const header = ACTS_HEADER.replace('@param speed', '@param pace')
+
+    expect(open(header + STUDIO_1_6, 'Acts.js').customCode).toBe(STUDIO_1_6)
+  })
+
+  it('keeps a command added in raw mode', () => {
+    const opened = open(ACTS_HEADER + STUDIO_1_6, 'Acts.js')
+    const hurt = { id: 'c', name: 'hurt', text: 'hurt', desc: '', args: [] }
+    const file = save({ ...opened, commands: [...opened.commands, hurt] }, opened)
+    const saved = generatePlugin(open(file, 'Acts.js'))
+
+    expect(count(saved, "registerCommand(PLUGIN_NAME, 'hurt'")).toBe(1)
+    expect(acts(saved)).toStrictEqual(acts(file))
   })
 })
 

@@ -525,7 +525,7 @@ const REFUSED: [string, string, McpEditOperation, RegExp, Partial<PluginDefiniti
     'the code of a file in raw mode',
     'read-only',
     { op: 'setCustomCode', code: '' },
-    /raw mode keeps.*turn raw mode off.*costs: .*without the code that is not in the custom code/,
+    /raw mode keeps.*turn raw mode off.*costs: .*no code but the custom code.*other plugins no longer reach.*generate_code/,
     FROM_FILE
   ],
   [
@@ -567,14 +567,14 @@ const REFUSED: [string, string, McpEditOperation, RegExp, Partial<PluginDefiniti
     'a piece of the code of a file in raw mode',
     'read-only',
     { op: 'replaceCode', oldText: 'one()', newText: 'x' },
-    /raw mode keeps.*turn raw mode off.*costs: .*without the code that is not in the custom code/,
+    /raw mode keeps.*turn raw mode off.*costs: .*no code but the custom code.*other plugins no longer reach.*generate_code/,
     { ...FROM_FILE, customCode: 'one()' }
   ],
   [
     'the header of a file without a main block',
     'read-only',
     { op: 'removeStruct', structId: 's1' },
-    /no main annotation block.*turn raw mode off.*costs: .*without the code that is not in the custom code/,
+    /no main annotation block.*turn raw mode off.*costs: .*no code but the custom code.*other plugins no longer reach.*generate_code/,
     { ...FROM_FILE, rawSource: 'const a = 1\n' }
   ]
 ]

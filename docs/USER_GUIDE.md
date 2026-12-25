@@ -844,13 +844,14 @@ You can import existing .js plugins to edit them.
 - Plugin commands with arguments
 - Struct definitions
 - Multi-language blocks
-- Custom code (extracted from the plugin body using heuristics)
+- Custom code: all of the file's code as it is. If the app wrote the file, only your own code, without the lines the app writes again at each save
 - Raw source (the complete original file, for raw mode)
 
 ### Limitations
 
 - Heavily customized plugin formats may not parse correctly
-- Custom code extraction uses heuristics and may not always find the exact boundary
+- With raw mode off, a save puts the file's code inside a function. A name other plugins read from the top level of the file, such as `var Imported`, no longer reaches them, and code that needs non-strict JavaScript, such as a variable set without being declared, can stop with an error
+- A plugin opened in an earlier version keeps the code it was read with, which can be only a part. Use **Reload from project** to read all of it
 
 ### Tips for Importing
 
@@ -870,7 +871,7 @@ Plugin and `.mzparams` files are read as UTF-8 only. A file saved in another enc
 
 Raw mode is **automatically enabled** when you import an existing plugin. This ensures imported plugins maintain maximum fidelity by default.
 
-In raw mode the Code tab, the template inserter and the localized description and help fields are read-only, because raw mode keeps the file's own code and language blocks. The first save of an imported plugin with raw mode off asks first, because it regenerates the whole file. **Save All** does not ask: it lists such a plugin as not saved until you confirm a **Ctrl+S** save of it. The confirmation lasts until the app closes or raw mode is turned off again.
+In raw mode the Code tab, the template inserter and the localized description and help fields are read-only, because raw mode keeps the file's own code and language blocks. The first save of an imported plugin with raw mode off asks first, because it regenerates the whole file: its code is then what the Code tab shows. **Save All** does not ask: it lists such a plugin as not saved until you confirm a **Ctrl+S** save of it. The confirmation lasts until the app closes or raw mode is turned off again.
 
 ### When to Use Raw Mode
 
@@ -1131,7 +1132,7 @@ If a program does not connect:
 What to expect from a connected program:
 
 - It can read your open plugins, the plugins of the open project and the names in its game data, such as switches and actors.
-- It can change open plugins, their custom code as a whole or piece by piece. Each set of changes is one step in that plugin's undo history. Plugins it creates or opens appear in tabs in the background.
+- It can change open plugins, their custom code as a whole or piece by piece. An imported plugin's code can only be changed after you turn raw mode off. Each set of changes is one step in that plugin's undo history. Plugins it creates or opens appear in tabs in the background.
 - It can save a plugin into the open project's `js/plugins` folder. The save includes your own unsaved changes to that plugin. A message names the saved file, warns you if the game cannot run its code, and stays at least until you are back in the app's window. The app keeps at most five of these messages: the oldest goes first, a warning last.
 - A save you would have to decide about does not happen, for example when the file changed on disk. The program is told to ask you: press **Ctrl+S** on that plugin and answer the app's question.
 - It cannot read a line longer than about 45,000 characters, or 15,000 of Japanese text, as in a minified file.

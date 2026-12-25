@@ -14,6 +14,7 @@ import {
   type Program
 } from './parse'
 import { findAnnotationBlocks, type AnnotationBlock } from '../../../../shared/annotation-blocks'
+import { isDivider } from '../../../../shared/studio-body'
 
 /**
 Whether raw mode can rewrite the file's main annotation block (/*: or /*:en).
@@ -21,11 +22,6 @@ Whether raw mode can rewrite the file's main annotation block (/*: or /*:en).
 export function hasMainBlock(source: string): boolean {
   return findAnnotationBlocks(source).some((b) => b.kind === 'main')
 }
-
-/**
-A separator parameter only groups others in the MZ editor; no code reads it.
-*/
-const isSeparator = (name: string): boolean => name.includes('---') || name.includes('===')
 
 /**
 Raw mode had code to place in a file that does not parse as JavaScript.
@@ -531,9 +527,7 @@ function parameterEdits(
   added: AddedCode
 ): SourceEdit[] {
   const knownParams = new Set(baseline.parameters.map((p) => p.name))
-  const newParams = plugin.parameters.filter(
-    (p) => !isSeparator(p.name) && !knownParams.has(p.name)
-  )
+  const newParams = plugin.parameters.filter((p) => !isDivider(p.name) && !knownParams.has(p.name))
   if (newParams.length === 0) return []
   const place = added.placement()
   const lines: string[] = []
