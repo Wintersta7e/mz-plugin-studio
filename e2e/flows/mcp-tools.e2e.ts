@@ -102,7 +102,8 @@ const OPERATIONS: readonly McpEditOperation[] = [
   { op: 'addStructParam', structId: 'point', parameter: parameter('y') },
   { op: 'updateStructParam', structId: 'point', paramId: 'x', changes: { desc: 'Changed' } },
   { op: 'removeStructParam', structId: 'point', paramId: 'y' },
-  { op: 'setCustomCode', code: OWN_CODE },
+  { op: 'setCustomCode', code: 'const visits = 0' },
+  { op: 'replaceCode', oldText: 'visits = 0', newText: 'visits = 1' },
   TEMPLATE
 ]
 

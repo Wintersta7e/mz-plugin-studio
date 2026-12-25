@@ -33,6 +33,7 @@ import {
   addedId,
   editedPlugin,
   hasItem,
+  isEditRefusal,
   type EditRefusal,
   type PluginEditOperation
 } from './plugin-edits'
@@ -562,7 +563,7 @@ The edits that are an action of the store, which are those the editor makes in o
 */
 type EditActions = Pick<
   PluginState,
-  Exclude<PluginEditOperation['op'], 'updateCommandAndCode' | 'insertTemplate'>
+  Exclude<PluginEditOperation['op'], 'updateCommandAndCode' | 'replaceCode' | 'insertTemplate'>
 >
 
 /**
@@ -573,7 +574,7 @@ function editActions(set: SetPluginState, get: GetPluginState): EditActions {
   const edit = (operation: PluginEditOperation): void => {
     const { plugin } = get()
     const edited = editedPlugin(plugin, operation)
-    if (typeof edited === 'string' || edited === plugin) return
+    if (edited === plugin || isEditRefusal(edited)) return
     set((state) => withEditedPlugin(state, edited))
   }
   return {
@@ -927,7 +928,7 @@ export function applyTabOperations(
   const createdIds: string[] = []
   for (const [index, operation] of operations.entries()) {
     const edited = editedPlugin(plugin, operation)
-    if (typeof edited === 'string') return { ok: false, index, reason: edited }
+    if (isEditRefusal(edited)) return { ok: false, index, reason: edited }
     plugin = edited
     const added = addedId(operation, edited)
     if (added !== undefined) createdIds.push(added)

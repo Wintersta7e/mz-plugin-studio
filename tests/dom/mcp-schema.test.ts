@@ -149,7 +149,7 @@ describe('schemas of the MCP tools', () => {
     const names = operations.map((operation) => operationName(operation))
 
     expect(operations.filter(({ required }) => required?.includes('op') !== true)).toStrictEqual([])
-    expect(new Set(names).size).toBe(20)
+    expect(new Set(names).size).toBe(21)
   })
 })
 

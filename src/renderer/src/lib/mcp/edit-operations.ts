@@ -12,7 +12,7 @@ import {
   type PluginStruct
 } from '../../../../shared/types/plugin'
 import { pathText, type FieldCheck } from '../../stores/persist'
-import type { EditRefusal, PluginEditOperation } from '../../stores/plugin-edits'
+import type { EditRefusal, ItemRefusal, PluginEditOperation } from '../../stores/plugin-edits'
 import { checkCommand, checkMeta, checkStruct } from '../../stores/plugin-store'
 import { checkSavedParameter } from '../param-io'
 import type { TemplateRegistry } from '../generator/templates'
@@ -135,7 +135,8 @@ const PREPARE: { readonly [K in Exclude<McpEditName, 'insertTemplate'>]: Prepare
     ...keptChanges(operation.changes, report)
   }),
   removeStructParam: asItIs,
-  setCustomCode: asItIs
+  setCustomCode: asItIs,
+  replaceCode: asItIs
 }
 
 const prepared = <K extends keyof typeof PREPARE>(
@@ -167,6 +168,7 @@ const CHANGES_CODE: Readonly<Record<McpEditName, boolean>> = {
   updateStructParam: false,
   removeStructParam: false,
   setCustomCode: true,
+  replaceCode: true,
   insertTemplate: true
 }
 
@@ -229,9 +231,9 @@ const READ_ONLY: Readonly<Record<'code' | 'header', readonly [string, string]>> 
   ]
 }
 
-const NOT_MADE: Readonly<
-  Record<EditRefusal, readonly [kind: Refusal['kind'], reason: string, next: string]>
-> = {
+type NotMade = readonly [kind: Refusal['kind'], reason: string, next: string]
+
+const NOT_MADE: Readonly<Record<ItemRefusal, NotMade>> = {
   'unknown-target': [
     'not-found',
     'names an id or a position the plugin does not have at that point of the list',
@@ -244,6 +246,19 @@ const NOT_MADE: Readonly<
   ]
 }
 
+const notOnce = (matches: number): NotMade =>
+  matches === 0
+    ? [
+        'not-found',
+        'gives an oldText the custom code does not have at that point of the list',
+        'The user may have changed the code. Read it again with get_plugin (text, field customCode), take oldText from there with its indentation, not from generate_code, which indents it further, and send the whole list again.'
+      ]
+    : [
+        'invalid-arguments',
+        `gives an oldText the custom code has ${String(matches)} times at that point of the list`,
+        'Add the lines around it to oldText and to newText until the code has it once, and send the whole list again.'
+      ]
+
 /**
 The refusal of a list whose operation at `index` the store did not make
 */
@@ -253,7 +268,7 @@ export function notMade(
   operations: readonly McpEditOperation[]
 ): Refusal {
   const op = operations.map((operation) => operation.op).at(index)
-  const [kind, why, next] = NOT_MADE[reason]
+  const [kind, why, next] = typeof reason === 'string' ? NOT_MADE[reason] : notOnce(reason.matches)
   return refusedAt(kind, index, String(op), why, next)
 }
 

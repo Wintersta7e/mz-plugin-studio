@@ -428,6 +428,12 @@ const SAME_EDITS: {
       s.setCustomCode('// new')
     }
   ],
+  replaceCode: [
+    { op: 'replaceCode', oldText: 'PluginManager.', newText: 'Other.' },
+    (s) => {
+      s.setCustomCode((s.plugin.customCode ?? '').replaceAll('PluginManager.', 'Other.'))
+    }
+  ],
   insertTemplate: [
     { op: 'insertTemplate', code: '// more', command: { ...RUN, id: 'c2', name: 'walk' } },
     (s) => {

@@ -130,6 +130,23 @@ const STRUCTURE = {
 const edits = (operation: object): object => ({ tabId: 't', operations: [operation] })
 const wrongType = (value: unknown): unknown => (typeof value === 'string' ? 7 : 'x')
 
+describe('check of a piece of code to replace', () => {
+  it.each([
+    [
+      'refuses to look for no text at all',
+      '',
+      '/operations/0/oldText must be at least 1 characters long'
+    ],
+    ['takes no text as the new one', 'a', undefined]
+  ])('%s', (_, oldText, problem) => {
+    const { inputSchema } = MCP_TOOL_DESCRIPTORS.edit_plugin
+
+    expect(checkSchema(inputSchema, edits({ op: 'replaceCode', oldText, newText: '' }))).toBe(
+      problem
+    )
+  })
+})
+
 describe('check of a value against a schema', () => {
   afterAll(() => {
     process.stdout.write(`schema cases ${String(covered.cases)}\n`)

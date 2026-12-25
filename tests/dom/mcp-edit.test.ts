@@ -247,6 +247,171 @@ describe('what an operation of edit_plugin changes', () => {
   })
 })
 
+/**
+Code of `count` lines, each unlike the others
+*/
+const linesOfCode = (count: number): string =>
+  Array.from(
+    { length: count },
+    (_, index) => `const step${String(index)} = $gameMap.width() + ${String(index)}`
+  ).join('\n')
+
+/**
+A piece of code to replace: the code, the text looked for, the new text, and the code after it
+*/
+const REPLACED: [title: string, code: string, oldText: string, newText: string, after: string][] = [
+  ['a piece of one line', 'let a = 1\nlet b = 2', 'b = 2', 'b = 3', 'let a = 1\nlet b = 3'],
+  ['all of the code', 'let a = 1', 'let a = 1', 'let b = 2', 'let b = 2'],
+  ['nothing in its place', 'one()\ntwo()\n', 'two()\n', '', 'one()\n'],
+  [
+    'new text that a pattern would read as its own signs',
+    "s.replace(/x/, 'y')",
+    "'y'",
+    "'$&$1$$$`'",
+    "s.replace(/x/, '$&$1$$$`')"
+  ],
+  ['old text that would be a pattern', 'a.b(c)\naxb(c)', 'a.b(c)', 'd', 'd\naxb(c)'],
+  ['text that overlaps itself, from its first place', 'x = aaa', 'aa', 'b', 'x = ba'],
+  [
+    'Japanese text',
+    "// 街の人\nsay('こんにちは𠮷')",
+    'こんにちは𠮷',
+    'さようなら',
+    "// 街の人\nsay('さようなら')"
+  ],
+  [
+    'lines given with LF where the code has CRLF',
+    'one()\r\ntwo()\r\nthree()\r\n',
+    'one()\ntwo()\n',
+    'two()\none()\n',
+    'two()\r\none()\r\nthree()\r\n'
+  ],
+  [
+    'lines given with CRLF where the code has LF',
+    'one()\ntwo()\nthree()\n',
+    'two()\r\nthree()',
+    'three()\r\ntwo()',
+    'one()\nthree()\ntwo()\n'
+  ],
+  [
+    'one line by two where the code has CRLF',
+    'one()\r\ntwo()',
+    'two()',
+    'two()\nthree()',
+    'one()\r\ntwo()\r\nthree()'
+  ],
+  [
+    'the LF lines of code that has both line ends',
+    'one()\r\ntwo()\r\n\nthree()\nfour()\n',
+    'three()\nfour()',
+    'four()\nthree()',
+    'one()\r\ntwo()\r\n\nfour()\nthree()\n'
+  ],
+  [
+    'the CRLF lines of code that has both line ends',
+    'one()\ntwo()\r\nthree()\r\n',
+    'two()\nthree()',
+    'three()\ntwo()',
+    'one()\nthree()\r\ntwo()\r\n'
+  ]
+]
+
+describe('edit_plugin with a piece of the custom code to replace', () => {
+  beforeEach(prepare)
+
+  afterEach(finish)
+
+  it('changes one line of a long code with a short call, as one step to undo', async () => {
+    expect.assertions(5)
+
+    const code = linesOfCode(1000)
+    const before = openTwo({ customCode: code })
+    const operation: McpEditOperation = {
+      op: 'replaceCode',
+      oldText: 'const step500 = $gameMap.width()',
+      newText: 'const step500 = $gameMap.height()'
+    }
+    const whole: McpEditOperation = { op: 'setCustomCode', code }
+    const sizes = [whole, operation].map((one) => JSON.stringify(one).length)
+    process.stdout.write(`characters to change one line: ${sizes.join(' before, ')} now\n`)
+
+    await expect(edit([operation])).resolves.toStrictEqual({
+      ok: true,
+      value: { applied: 1, createdIds: [] }
+    })
+    expect(sizes[1]).toBeLessThan(500)
+    expect(behind()?.customCode?.split('\n')).toStrictEqual(
+      code.split('\n').with(500, 'const step500 = $gameMap.height() + 500')
+    )
+    expect(past('behind')).toHaveLength(2)
+
+    usePluginStore.getState().setActivePlugin('behind')
+
+    expect(step('undo')).toStrictEqual(before)
+  })
+
+  it.each(REPLACED)('replaces %s', async (_, customCode, oldText, newText, after) => {
+    expect.assertions(2)
+
+    openTwo({ customCode })
+
+    await expect(edit([{ op: 'replaceCode', oldText, newText }])).resolves.toMatchObject({
+      ok: true
+    })
+    expect(behind()?.customCode).toBe(after)
+  })
+
+  it('looks for each piece in the code as the operations before it left it', async () => {
+    expect.assertions(3)
+
+    openTwo({ customCode: 'one()' })
+    const operations: McpEditOperation[] = [
+      { op: 'replaceCode', oldText: 'one()', newText: 'two()\nthree()' },
+      { op: 'replaceCode', oldText: 'three()', newText: 'four()' }
+    ]
+
+    await expect(edit(operations)).resolves.toMatchObject({ ok: true, value: { applied: 2 } })
+    expect(behind()?.customCode).toBe('two()\nfour()')
+    expect(past('behind')).toHaveLength(2)
+  })
+
+  it('leaves no step to undo and no unsaved mark when the new text is the old one', async () => {
+    expect.assertions(2)
+
+    openTwo({ customCode: 'one()\r\ntwo()' })
+    const before = everything()
+    const same = 'one()\ntwo()'
+
+    await expect(
+      edit([{ op: 'replaceCode', oldText: same, newText: same }])
+    ).resolves.toMatchObject({ ok: true })
+    expect(everything().map((state, index) => state === before[index])).toStrictEqual([
+      true,
+      true,
+      true
+    ])
+  })
+
+  it('changes nothing when the second piece is not there after the first is replaced', async () => {
+    expect.assertions(2)
+
+    openTwo({ customCode: 'one()' })
+    const before = everything()
+    const operation: McpEditOperation = { op: 'replaceCode', oldText: 'one()', newText: 'two()' }
+
+    const result = await edit([operation, operation])
+
+    expect(result.ok ? '' : `${result.kind}: ${result.message}`).toMatch(
+      /^not-found: Operation 1 \(replaceCode\)/
+    )
+    expect(everything().map((state, index) => state === before[index])).toStrictEqual([
+      true,
+      true,
+      true
+    ])
+  })
+})
+
 describe('the answer of edit_plugin', () => {
   beforeEach(prepare)
 
@@ -363,6 +528,34 @@ const REFUSED: [string, string, McpEditOperation, RegExp, Partial<PluginDefiniti
     FROM_FILE
   ],
   [
+    'a piece of code there is not',
+    'not-found',
+    { op: 'replaceCode', oldText: 'three()', newText: 'x' },
+    /gives an oldText the custom code does not have at that point.*may have changed.*Read it again with get_plugin.*not from generate_code/,
+    { customCode: 'one()\ntwo()' }
+  ],
+  [
+    'a piece of the code of a plugin that has none',
+    'not-found',
+    { op: 'replaceCode', oldText: 'one()', newText: 'x' },
+    /gives an oldText the custom code does not have/,
+    { customCode: '' }
+  ],
+  [
+    'a piece of code there is twice',
+    'invalid-arguments',
+    { op: 'replaceCode', oldText: 'one()\n', newText: 'x' },
+    /gives an oldText the custom code has 2 times at that point.*lines around it/,
+    { customCode: 'one()\r\none()\ntwo()' }
+  ],
+  [
+    'a piece of the code of a file in raw mode',
+    'read-only',
+    { op: 'replaceCode', oldText: 'one()', newText: 'x' },
+    /raw mode keeps.*turn raw mode off.*costs: .*without the code that is not in the custom code/,
+    { ...FROM_FILE, customCode: 'one()' }
+  ],
+  [
     'the header of a file without a main block',
     'read-only',
     { op: 'removeStruct', structId: 's1' },
@@ -441,6 +634,7 @@ const RAW_MODE_KEEPS: { [K in McpEditName]: [McpEditOperation<K>, boolean] } = {
   ],
   removeStructParam: [{ op: 'removeStructParam', structId: 's1', paramId: 'f1' }, false],
   setCustomCode: [{ op: 'setCustomCode', code: 'x' }, true],
+  replaceCode: [{ op: 'replaceCode', oldText: 'run', newText: 'walk' }, true],
   insertTemplate: [{ op: 'insertTemplate', templateId: 'x', values: {} }, true]
 }
 

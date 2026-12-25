@@ -211,6 +211,7 @@ interface McpEditArguments {
   updateStructParam: { structId: string; paramId: string; changes: ParameterChanges }
   removeStructParam: { structId: string; paramId: string }
   setCustomCode: { code: string }
+  replaceCode: { oldText: string; newText: string }
   insertTemplate: { templateId: string; values: Record<string, unknown> }
 }
 
@@ -568,6 +569,7 @@ const OPERATION_FIELDS: {
   ),
   removeStructParam: objectOf({ structId: text, paramId: text }, { structId: true, paramId: true }),
   setCustomCode: objectOf({ code: text }, { code: true }),
+  replaceCode: objectOf({ oldText: nonEmptyText, newText: text }, { oldText: true, newText: true }),
   insertTemplate: objectOf(
     {
       templateId: { type: 'string', description: 'A template id from list_templates' },
@@ -596,6 +598,8 @@ const OPERATION_NOTES: Readonly<Record<string, string>> = {
   addCommand:
     "Adds the command to the header only. Its code goes into the custom code: PluginManager.registerCommand(PLUGIN_NAME, 'name', args => { ... })",
   setCustomCode: `Replaces all of the custom code. ${CODE_PLACE}`,
+  replaceCode:
+    'Replaces one piece of the custom code: oldText, which the code must have exactly once, with newText. Take oldText from get_plugin, with its indentation; generate_code indents the code further. Line ends need not match.',
   insertTemplate:
     'Adds the code of a template below the custom code. When that code registers a plugin command, the command is added to the header too, with its id in createdIds, unless the plugin has one of that name.'
 } satisfies Partial<Record<McpEditName, string>>
@@ -809,7 +813,7 @@ export const MCP_TOOL_DESCRIPTORS: {
   },
   edit_plugin: {
     title: 'Edit a plugin',
-    description: `Applies a list of at most ${String(MAX_OPERATIONS)} operations to an open plugin, in their order, as one step the user can undo: all of them, or none. applied is the number of operations made. createdIds has the id of each item added, in the order of the list; createdIdsLeftOut is how many more there are than fit into the answer. Nothing is written until save_plugin. Each operation is an object with its name in op and these fields beside it: ${OPERATION_LIST}. A parameter, a command or a struct has the fields get_plugin shows of one, and changes only those to change. ${RAW_MODE}`,
+    description: `Applies a list of at most ${String(MAX_OPERATIONS)} operations to an open plugin, in their order, as one step the user can undo: all of them, or none. applied is the number of operations made. createdIds has the id of each item added, in the order of the list; createdIdsLeftOut is how many more there are than fit into the answer. Nothing is written until save_plugin. Each operation is an object with its name in op and these fields beside it: ${OPERATION_LIST}. To change a part of the custom code use replaceCode, which needs only that part; setCustomCode is for a whole new text. A parameter, a command or a struct has the fields get_plugin shows of one, and changes only those to change. ${RAW_MODE}`,
     inputSchema: {
       ...objectOf<McpToolArgs['edit_plugin']>(
         {

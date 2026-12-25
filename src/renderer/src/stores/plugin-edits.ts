@@ -1,6 +1,6 @@
 // What each edit does to a plugin, as pure functions with one entry per edit action of the plugin
 // store. An edit that names an item the plugin does not hold is refused, not passed over.
-import { appendTemplateCode } from '../lib/generator/custom-code'
+import { appendTemplateCode, replacedCode } from '../lib/generator/custom-code'
 import { renameCommandInCode, type RenamedCode } from '../lib/generator/rename-command'
 import type {
   OptionalKey,
@@ -47,6 +47,10 @@ interface EditArguments {
   removeStructParam: { structId: string; paramId: string }
   setCustomCode: { code: string }
   /**
+  A piece of the custom code, which has to have `oldText` exactly once
+  */
+  replaceCode: { oldText: string; newText: string }
+  /**
   The code of a template, and the command that code registers, if it does
   */
   insertTemplate: { code: string; command?: PluginCommand }
@@ -65,7 +69,15 @@ export type PluginEditOperation<K extends EditName = EditName> = {
 Why an edit was not made: it names an item the plugin does not hold, or adds one whose id its list
 has already
 */
-export type EditRefusal = 'unknown-target' | 'taken-id'
+export type ItemRefusal = 'unknown-target' | 'taken-id'
+
+/**
+Or it replaces a text the custom code has `matches` times instead of once
+*/
+export type EditRefusal = ItemRefusal | { matches: number }
+
+export const isEditRefusal = (result: PluginDefinition | EditRefusal): result is EditRefusal =>
+  typeof result === 'string' || 'matches' in result
 
 interface Item {
   id: string
@@ -187,7 +199,7 @@ export const commandToDeclare = (
 /**
 Why an argument or field cannot be added to `items`, the list of a command or struct if there is one
 */
-function additionRefusal(items: readonly Item[] | undefined, added: Item): EditRefusal | undefined {
+function additionRefusal(items: readonly Item[] | undefined, added: Item): ItemRefusal | undefined {
   if (items === undefined) return 'unknown-target'
   return hasItem(items, added.id) ? 'taken-id' : undefined
 }
@@ -286,6 +298,10 @@ const EDIT_UPDATERS: { readonly [K in EditName]: EditUpdater<K> } = {
       : 'unknown-target',
 
   setCustomCode: (plugin, { code }) => ({ ...plugin, customCode: code }),
+  replaceCode: (plugin, { oldText, newText }) => {
+    const { matches, code } = replacedCode(plugin.customCode ?? '', oldText, newText)
+    return matches === 1 ? { ...plugin, customCode: code } : { matches }
+  },
   insertTemplate: (plugin, { code, command }) => {
     const declared = commandToDeclare(plugin.commands, command)
     return {
@@ -332,6 +348,7 @@ const ADDED_ID: {
   updateStructParam: undefined,
   removeStructParam: undefined,
   setCustomCode: undefined,
+  replaceCode: undefined,
   // Its command is left out where the plugin declares it already
   insertTemplate: ({ command }, { commands }) => commands.find((c) => c === command)?.id
 }
