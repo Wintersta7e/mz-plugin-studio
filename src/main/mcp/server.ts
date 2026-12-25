@@ -226,6 +226,19 @@ function createConnections(): Connections {
   }
 }
 
+const codeOf = (error: unknown): string | undefined =>
+  error instanceof Error && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined
+
+/**
+What kind of error it is. Its message may quote what a client sent, so that is never part of it.
+*/
+function kindOf(error: unknown): string {
+  const name = error instanceof Error ? error.name : typeof error
+  return [name, codeOf(error)].filter((part) => part !== undefined).join(' ')
+}
+
 export function createMcpServer(dependencies: McpServerDependencies): McpServer {
   const { log } = dependencies
   const current: { server?: Server } = {}
@@ -265,9 +278,10 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
   ): Promise<void> => {
     try {
       send(response, await replyTo(request, response, port))
-    } catch {
-      // The client went away mid-request, or a call failed; the error may quote what was sent
-      logOnce('It could not be answered')
+    } catch (error) {
+      // A client that goes away is no news; anything else is a defect, and each one may be another
+      if (codeOf(error) === 'ECONNRESET') logOnce('It could not be answered')
+      else log.warn(`[mcp] A request failed: ${kindOf(error)}`)
       response.destroy()
     }
   }

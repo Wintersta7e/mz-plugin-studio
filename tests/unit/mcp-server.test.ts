@@ -209,7 +209,7 @@ describe('front door of the MCP server: what it says', () => {
 
     await expect(send({ body: call })).rejects.toThrow('socket hang up')
     await expect(send({ body: PING })).resolves.toMatchObject({ status: 200 })
-    expect(lines).toStrictEqual(['[mcp] Refused a request: It could not be answered'])
+    expect(lines).toStrictEqual(['[mcp] A request failed: Error'])
   })
 
   it('refuses a port that is taken, and frees its own when it closes', async () => {
@@ -373,6 +373,41 @@ describe('front door of the MCP server: a refused client while the server goes',
 
     expect(socket.destroyed).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('log of the MCP server', () => {
+  beforeEach(startServer)
+
+  afterEach(stopRawClients)
+
+  it('names each failure by its kind, also after a client that went away', async () => {
+    expect.assertions(5)
+
+    for (const count of [1, 2]) {
+      const seen = nextRequest()
+      const client = await sendHead([HOLDS_KEY, 'Content-Length: 10'])
+      const { request } = await seen
+      const lost = nextOf(request, 'close')
+      client.destroy()
+      await lost
+      await send({ body: PING })
+
+      expect(lines, `lost clients: ${String(count)}`).toStrictEqual([
+        '[mcp] Refused a request: It could not be answered'
+      ])
+    }
+
+    const unreadable = Object.assign(new RangeError(`my-text ${KEY}`), { code: 'ERR_OUT_OF_RANGE' })
+    onCall.mockRejectedValueOnce(new TypeError(KEY)).mockRejectedValueOnce(unreadable)
+    const body = message('tools/call', { name: 'get_studio_state' })
+
+    await expect(send({ body })).rejects.toThrow('socket hang up')
+    await expect(send({ body })).rejects.toThrow('socket hang up')
+    expect(lines.slice(1)).toStrictEqual([
+      '[mcp] A request failed: TypeError',
+      '[mcp] A request failed: RangeError ERR_OUT_OF_RANGE'
+    ])
   })
 })
 
