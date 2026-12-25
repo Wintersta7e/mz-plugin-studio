@@ -271,7 +271,7 @@ const REPLACED: [title: string, code: string, oldText: string, newText: string, 
     "s.replace(/x/, '$&$1$$$`')"
   ],
   ['old text that would be a pattern', 'a.b(c)\naxb(c)', 'a.b(c)', 'd', 'd\naxb(c)'],
-  ['text that overlaps itself, from its first place', 'x = aaa', 'aa', 'b', 'x = ba'],
+  ['text that repeats itself but is there once', 'x = aa\r\n}', 'aa', 'b', 'x = b\r\n}'],
   [
     'Japanese text',
     "// 街の人\nsay('こんにちは𠮷')",
@@ -547,6 +547,20 @@ const REFUSED: [string, string, McpEditOperation, RegExp, Partial<PluginDefiniti
     { op: 'replaceCode', oldText: 'one()\n', newText: 'x' },
     /gives an oldText the custom code has 2 times at that point.*lines around it/,
     { customCode: 'one()\r\none()\ntwo()' }
+  ],
+  [
+    'text that overlaps itself, which has no first place to prefer',
+    'invalid-arguments',
+    { op: 'replaceCode', oldText: '}\n}', newText: '}' },
+    /gives an oldText the custom code has 2 times at that point.*lines around it/,
+    { customCode: 'if (a) {\nif (b) {\nif (c) {\n}\n}\n}' }
+  ],
+  [
+    'text that overlaps itself where the code has CRLF',
+    'invalid-arguments',
+    { op: 'replaceCode', oldText: '}\n}', newText: '}' },
+    /gives an oldText the custom code has 3 times at that point.*lines around it/,
+    { customCode: '}\r\n}\r\n}\r\n}' }
   ],
   [
     'a piece of the code of a file in raw mode',
