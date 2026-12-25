@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { CheckCircle, XCircle, Info, AlertTriangle, X } from 'lucide-react'
-import { useToastStore, type ToastAction, type ToastType } from '../../stores/toast-store'
+import { useToastStore, type Toast, type ToastType } from '../../stores/toast-store'
 import { cn } from '@/lib/utilities'
 import { Button } from './button'
 
@@ -53,30 +53,45 @@ function ToastProgress({
   )
 }
 
-type HoldReason = 'pointer' | 'focus'
+function onWindowFocusChange(listener: () => void): () => void {
+  addEventListener('focus', listener)
+  addEventListener('blur', listener)
+  return () => {
+    removeEventListener('focus', listener)
+    removeEventListener('blur', listener)
+  }
+}
+
+const stopNothing = (): undefined => undefined
+const listenToNothing = (): (() => void) => stopNothing
+
+interface Hold {
+  isPaused: boolean
+  setIsPointerInside: (isInside: boolean) => void
+  setIsFocusInside: (isInside: boolean) => void
+}
 
 /**
-The countdown waits while the pointer is over the toast or focus is inside it
+The countdown waits while the pointer is over the toast or focus is inside it, and with
+`shouldWaitForUser` also while the user is in another window. A toast with a subject waits so: it
+tells what another program did, and the user is mostly in that program's window then.
 */
-function useCountdownHold(id: string): Readonly<{
-  paused: boolean
-  hold: (reason: HoldReason, isHolding: boolean) => void
-}> {
+function useCountdownHold(id: string, shouldWaitForUser: boolean): Readonly<Hold> {
   const pause = useToastStore((s) => s.pause)
   const resume = useToastStore((s) => s.resume)
-  const holdsRef = useRef({ pointer: false, focus: false })
-  const [paused, setPaused] = useState(false)
+  const [isPointerInside, setIsPointerInside] = useState(false)
+  const [isFocusInside, setIsFocusInside] = useState(false)
+  const isUserAway = useSyncExternalStore(
+    shouldWaitForUser ? onWindowFocusChange : listenToNothing,
+    () => shouldWaitForUser && !document.hasFocus()
+  )
+  const isPaused = isPointerInside || isFocusInside || isUserAway
 
-  const hold = (reason: HoldReason, isHolding: boolean): void => {
-    const wasHeld = holdsRef.current.pointer || holdsRef.current.focus
-    holdsRef.current[reason] = isHolding
-    const isHeld = holdsRef.current.pointer || holdsRef.current.focus
-    if (isHeld === wasHeld) return
-    if (isHeld) pause(id)
+  useEffect(() => {
+    if (isPaused) pause(id)
     else resume(id)
-    setPaused(isHeld)
-  }
-  return { paused, hold }
+  }, [id, isPaused, pause, resume])
+  return { isPaused, setIsPointerInside, setIsFocusInside }
 }
 
 function ToastItem({
@@ -85,19 +100,16 @@ function ToastItem({
   message,
   duration,
   createdAt,
+  subject,
   action
-}: Readonly<{
-  id: string
-  type: ToastType
-  message: string
-  duration: number
-  createdAt: number
-  action?: ToastAction
-}>): React.ReactElement {
+}: Readonly<Toast>): React.ReactElement {
   const dismiss = useToastStore((s) => s.dismiss)
   const runAction = useToastStore((s) => s.runAction)
   const Icon = icons[type]
-  const { paused, hold } = useCountdownHold(id)
+  const { isPaused, setIsPointerInside, setIsFocusInside } = useCountdownHold(
+    id,
+    subject !== undefined
+  )
 
   return (
     <motion.div
@@ -106,16 +118,16 @@ function ToastItem({
       exit={{ opacity: 0, x: 80, scale: 0.95 }}
       transition={toastSpring}
       onPointerEnter={() => {
-        hold('pointer', true)
+        setIsPointerInside(true)
       }}
       onPointerLeave={() => {
-        hold('pointer', false)
+        setIsPointerInside(false)
       }}
       onFocus={() => {
-        hold('focus', true)
+        setIsFocusInside(true)
       }}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) hold('focus', false)
+        if (!event.currentTarget.contains(event.relatedTarget)) setIsFocusInside(false)
       }}
       className={cn(
         'pointer-events-auto relative flex items-start gap-3 rounded-lg border border-border border-l-4 bg-card p-3 pr-8 shadow-lg',
@@ -151,7 +163,7 @@ function ToastItem({
         <X className="h-3 w-3" />
       </button>
       {duration > 0 && (
-        <ToastProgress key={createdAt} type={type} duration={duration} paused={paused} />
+        <ToastProgress key={createdAt} type={type} duration={duration} paused={isPaused} />
       )}
     </motion.div>
   )

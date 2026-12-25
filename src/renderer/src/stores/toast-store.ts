@@ -12,9 +12,6 @@ export interface ToastAction {
   onDismiss?: () => void
 }
 
-/**
-@internal exported for tests
-*/
 export interface Toast {
   id: string
   type: ToastType
@@ -26,7 +23,8 @@ export interface Toast {
 }
 
 /**
-`subject` is what the toast is about: a second toast about it takes the place of the first
+`subject` is what the toast is about: a second toast about it takes the place of the first. Its time
+runs only while the app's window has the focus.
 */
 type AddToastInput = {
   type: ToastType

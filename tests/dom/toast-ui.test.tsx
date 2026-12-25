@@ -161,3 +161,206 @@ describe('toastContainer UI: a second toast about the same thing', () => {
     expect(close).toHaveFocus()
   })
 })
+
+/**
+Gives the app's window the focus or takes it away, as the user does by changing windows
+*/
+function setWindowFocus(isFocused: boolean): void {
+  vi.mocked(document.hasFocus).mockReturnValue(isFocused)
+  act(() => {
+    globalThis.dispatchEvent(new Event(isFocused ? 'focus' : 'blur'))
+  })
+}
+
+function pass(ms: number): void {
+  act(() => {
+    vi.advanceTimersByTime(ms)
+  })
+}
+
+const isOpen = (): boolean => useToastStore.getState().toasts.length > 0
+
+/**
+Whether the bar of the one toast shown runs or waits
+*/
+const barState = (): string | undefined =>
+  screen
+    .getAllByText((_content, element) => element instanceof HTMLElement)
+    .map((element) => element.style.animationPlayState)
+    .find((state) => state !== '')
+
+/**
+Shows a message about a file, or one about nothing in particular, for `NOTICE_MS`
+*/
+function showNotice(subject?: string): void {
+  useToastStore.getState().addToast({
+    type: 'info',
+    message: 'Saved elsewhere',
+    duration: NOTICE_MS,
+    ...(subject !== undefined && { subject })
+  })
+  render(<ToastContainer />)
+}
+
+const notice = (): HTMLElement => screen.getByText('Saved elsewhere')
+
+const HOLDS = {
+  'the window': {
+    take: () => {
+      setWindowFocus(false)
+    },
+    letGo: () => {
+      setWindowFocus(true)
+    }
+  },
+  'the pointer': {
+    take: () => {
+      fireEvent.pointerEnter(notice())
+    },
+    letGo: () => {
+      fireEvent.pointerLeave(notice())
+    }
+  },
+  'the keyboard focus': {
+    take: () => {
+      fireEvent.focusIn(screen.getByRole('button'))
+    },
+    letGo: () => {
+      fireEvent.focusOut(screen.getByRole('button'), { relatedTarget: document.body })
+    }
+  }
+}
+
+function setUpWindow(): void {
+  setUp()
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+}
+
+function tearDownWindow(): void {
+  vi.restoreAllMocks()
+  tearDown()
+}
+
+describe('toastContainer UI: a toast about a file waits for the window', () => {
+  beforeEach(setUpWindow)
+
+  afterEach(tearDownWindow)
+
+  it('that comes while the user is in another window stays until its time after they are back', () => {
+    vi.mocked(document.hasFocus).mockReturnValue(false)
+    showNotice('a.js')
+
+    expect(barState()).toBe('paused')
+
+    pass(NOTICE_MS * 10)
+
+    expect(isOpen()).toBe(true)
+
+    setWindowFocus(true)
+
+    expect(barState()).toBe('running')
+
+    pass(NOTICE_MS - 100)
+
+    expect(isOpen()).toBe(true)
+
+    pass(100)
+
+    expect(isOpen()).toBe(false)
+  })
+
+  it('has the time it had left when the user went away and came back', () => {
+    showNotice('a.js')
+    pass(4000)
+    setWindowFocus(false)
+
+    expect(barState()).toBe('paused')
+
+    pass(NOTICE_MS * 10)
+    setWindowFocus(true)
+    pass(5900)
+
+    expect(isOpen()).toBe(true)
+
+    pass(100)
+
+    expect(isOpen()).toBe(false)
+  })
+
+  it('whose place a new one takes while the user is away leaves that one waiting too', () => {
+    vi.mocked(document.hasFocus).mockReturnValue(false)
+    showNotice('a.js')
+    act(() => {
+      useToastStore
+        .getState()
+        .addToast({ type: 'info', message: 'Again', subject: 'a.js', duration: NOTICE_MS })
+    })
+    pass(NOTICE_MS * 10)
+
+    expect(useToastStore.getState().toasts).toMatchObject([{ message: 'Again' }])
+
+    setWindowFocus(true)
+    pass(NOTICE_MS)
+
+    expect(isOpen()).toBe(false)
+  })
+})
+
+describe('toastContainer UI: a toast about a file with two reasons to wait', () => {
+  beforeEach(setUpWindow)
+
+  afterEach(tearDownWindow)
+
+  it.each([
+    ['the window', 'the pointer', 'the window', 'the pointer'],
+    ['the window', 'the pointer', 'the pointer', 'the window'],
+    ['the pointer', 'the window', 'the window', 'the pointer'],
+    ['the pointer', 'the window', 'the pointer', 'the window'],
+    ['the window', 'the keyboard focus', 'the window', 'the keyboard focus'],
+    ['the window', 'the keyboard focus', 'the keyboard focus', 'the window'],
+    ['the keyboard focus', 'the window', 'the window', 'the keyboard focus'],
+    ['the keyboard focus', 'the window', 'the keyboard focus', 'the window']
+  ] as const)(
+    'held by %s, then %s, waits until %s and at last %s let it go',
+    (first, second, released, last) => {
+      showNotice('a.js')
+      pass(4000)
+      HOLDS[first].take()
+      HOLDS[second].take()
+      pass(NOTICE_MS)
+      HOLDS[released].letGo()
+      pass(NOTICE_MS)
+
+      expect(isOpen()).toBe(true)
+      expect(barState()).toBe('paused')
+
+      HOLDS[last].letGo()
+      pass(5900)
+
+      expect(isOpen()).toBe(true)
+
+      pass(100)
+
+      expect(isOpen()).toBe(false)
+    }
+  )
+})
+
+describe('toastContainer UI: what the window means to other toasts', () => {
+  beforeEach(setUpWindow)
+
+  afterEach(tearDownWindow)
+
+  it('changes nothing for other toasts, which close behind another window', () => {
+    vi.mocked(document.hasFocus).mockReturnValue(false)
+    showNotice()
+
+    expect(barState()).toBe('running')
+
+    setWindowFocus(true)
+    setWindowFocus(false)
+    pass(NOTICE_MS)
+
+    expect(isOpen()).toBe(false)
+  })
+})
