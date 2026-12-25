@@ -16,15 +16,15 @@ export interface McpSettings {
   port?: number
   key: string
   /**
-  The process that listens on the port; none while nothing does. The relay hands the key to no
-  other. An app that crashed leaves its own behind.
+  The process that listened on the port last; none before the first did. The relay hands the key to
+  no other. It stays when the server stops, as after a crash.
   */
   pid?: number
   /**
   When that process was created, in whole milliseconds since 1970: the system gives the number of
   one that ended to a later one, which this tells apart. The relay hands out no key without it.
   */
-  pidCreatedAt?: number
+  pidCreatedAt?: number | undefined
 }
 
 /**
@@ -64,16 +64,6 @@ function checkSettings(value: unknown): McpSettings | undefined {
     ...(pid !== undefined && { pid }),
     ...(pidCreatedAt !== undefined && { pidCreatedAt })
   }
-}
-
-/**
-The settings while nothing listens
-*/
-export function withoutPid(settings: McpSettings): McpSettings {
-  const others = { ...settings }
-  delete others.pid
-  delete others.pidCreatedAt
-  return others
 }
 
 export async function readMcpSettings(directory: string): Promise<McpSettingsRead> {

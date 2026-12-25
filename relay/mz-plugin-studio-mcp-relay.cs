@@ -313,7 +313,7 @@ namespace MzPluginStudio.McpRelay
             long port = NumberOf(fields, PortField);
             long pid = NumberOf(fields, PidField);
             if (port > IPEndPoint.MaxPort || pid > uint.MaxValue) throw new RelayException(Unreadable);
-            // The app names both while it listens, and takes the process out when it stops
+            // The app names both once it has listened, and leaves them there when it stops
             if (port == 0 || pid == 0) throw new RelayException(PortOwner.NotListening);
             return new ServerSettings
             {

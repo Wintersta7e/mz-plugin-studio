@@ -510,7 +510,7 @@ describe('process of the MCP server in its settings file', () => {
 
   afterEach(finish)
 
-  it('is there once the server is turned on, and gone once it is turned off', async () => {
+  it('is there once the server is turned on, and stays once it is turned off', async () => {
     expect.assertions(2)
 
     await prepare()
@@ -521,7 +521,7 @@ describe('process of the MCP server in its settings file', () => {
 
     await configure({ enabled: false })
 
-    expect(saved()).toStrictEqual({ enabled: false, port, key })
+    expect(saved()).toStrictEqual({ enabled: false, port, key, pid, pidCreatedAt })
   })
 
   it.each([
@@ -541,7 +541,7 @@ describe('process of the MCP server in its settings file', () => {
     expect(key).not.toBe(KEY)
   })
 
-  it('is none after a new key while the port is taken', async () => {
+  it('is left as it was after a new key while the port is taken', async () => {
     expect.assertions(3)
 
     const port = await takenPort()
@@ -552,18 +552,18 @@ describe('process of the MCP server in its settings file', () => {
 
     const { key, ...others } = saved()
 
-    expect(others).toStrictEqual({ enabled: true, port })
+    expect(others).toStrictEqual({ enabled: true, port, pid: OLD_PID })
     expect(key).not.toBe(KEY)
   })
 
-  it('is none when the server is turned on and does not get its port', async () => {
+  it('is left as it was when the server is turned on and does not get its port', async () => {
     expect.assertions(2)
 
     const port = await takenPort()
     await prepare({ enabled: false, port, key: KEY, pid: OLD_PID })
 
     await expect(turnOn()).resolves.toStrictEqual({ state: 'port-in-use' })
-    expect(saved()).toStrictEqual({ enabled: true, port, key: KEY })
+    expect(saved()).toStrictEqual({ enabled: true, port, key: KEY, pid: OLD_PID })
   })
 })
 

@@ -528,7 +528,7 @@ describe('main start: MCP server', () => {
     await expect.poll(async () => isAnswered(url)).toBe(false)
     await expectQuit()
 
-    expect(mcpSettings()).not.toHaveProperty('pid')
+    expect(mcpSettings()).toMatchObject({ pid: process.pid, pidCreatedAt: CREATED_AT })
   })
 
   it('answers a running call before the app goes, and holds the app back only once', async () => {

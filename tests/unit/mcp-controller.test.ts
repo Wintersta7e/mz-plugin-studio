@@ -272,14 +272,14 @@ describe('process of the MCP server in its settings file, at a start', () => {
     ])
   })
 
-  it('is none when the port is taken', async () => {
+  it('is left as it was when the port is taken', async () => {
     expect.assertions(1)
 
     const port = await takenPort()
     save({ enabled: true, port, pid: OLD_PID })
     await started()
 
-    expect(saved()).toStrictEqual({ enabled: true, port, key: KEY })
+    expect(saved()).toStrictEqual({ enabled: true, port, key: KEY, pid: OLD_PID })
   })
 })
 
@@ -288,15 +288,17 @@ describe('process of the MCP server in its settings file, at the end of the app'
 
   afterEach(clear)
 
-  it('is taken out, and nothing else', async () => {
-    expect.assertions(2)
+  it('stays, and nothing is written', async () => {
+    expect.assertions(3)
 
     const port = await freePort()
     save({ enabled: true, port })
     const controller = await started()
+    const write = vi.spyOn(settingsFile, 'writeMcpSettings')
     await controller.stop()
 
-    expect(saved()).toStrictEqual({ enabled: true, port, key: KEY })
+    expect(write).not.toHaveBeenCalled()
+    expect(saved()).toStrictEqual({ enabled: true, port, key: KEY, ...PROCESS })
     expect(log.warn).not.toHaveBeenCalled()
   })
 
@@ -314,7 +316,7 @@ describe('process of the MCP server in its settings file, at the end of the app'
     expect(write).not.toHaveBeenCalled()
   })
 
-  it('stays when that cannot be saved, which is only logged', async () => {
+  it('stays when nothing can be saved, and nothing is logged', async () => {
     expect.assertions(3)
 
     save({ enabled: true, port: await freePort() })
@@ -323,9 +325,7 @@ describe('process of the MCP server in its settings file, at the end of the app'
 
     await expect(controller.stop()).resolves.toBeUndefined()
     expect(saved()).toMatchObject({ pid: process.pid })
-    expect(log.warn.mock.calls).toStrictEqual([
-      ['[mcp] This process could not be taken out of the settings: disk full']
-    ])
+    expect(log.warn).not.toHaveBeenCalled()
   })
 
   it('does not hold the app open when the disk does not answer', async () => {
@@ -334,13 +334,14 @@ describe('process of the MCP server in its settings file, at the end of the app'
     save({ enabled: true, port: await freePort() })
     const controller = await started()
     const { begun, release } = holdNextSave()
-    const stopped = controller.stop()
+    const changed = controller.configure({ enabled: false })
     await begun
 
-    await expect(stopped).resolves.toBeUndefined()
+    await expect(controller.stop()).resolves.toBeUndefined()
 
     release()
-    await expect.poll(saved).not.toHaveProperty('pid')
+
+    await expect(changed).resolves.toStrictEqual({ state: 'off' })
   })
 
   it.each([

@@ -1667,7 +1667,7 @@ async function tryRelay(
   await expect(client.ping(IN_TIME)).rejects.toThrow(SERVER_OFF)
   const refused = await tryRelayLines(profile, access.key, SERVER_OFF)
 
-  // As an app leaves its settings that is killed while it listens
+  // As an app leaves its settings that ends while it listens
   await release.close()
   writeFileSync(settingsFile(profile), listening)
   return served + refused + (await tryRelayOnTakenPort(client, profile, access))

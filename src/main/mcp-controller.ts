@@ -1,7 +1,6 @@
 // Turns the MCP server on and off, and decides whether it listens at a start: only when its
 // settings file says the user turned it on. It hands the endpoint in `mcp/` the key and the app's
 // version, as that folder reads no file.
-import { setTimeout as sleep } from 'node:timers/promises'
 import type { Dialog } from 'electron'
 import type { McpConfigureChange } from '../shared/ipc-types'
 import {
@@ -12,13 +11,7 @@ import {
   type McpToolResult
 } from '../shared/mcp-tools'
 import { connectionText, type McpHost } from './mcp-connection'
-import {
-  createMcpKey,
-  readMcpSettings,
-  withoutPid,
-  writeMcpSettings,
-  type McpSettings
-} from './mcp-settings'
+import { createMcpKey, readMcpSettings, writeMcpSettings, type McpSettings } from './mcp-settings'
 import { createCallQueue, type CallQueue } from './mcp/calls'
 import type { McpLog } from './mcp/protocol'
 import { createMcpServer, type McpServer } from './mcp/server'
@@ -144,14 +137,8 @@ async function cutOff({ calls, server }: Running, how: 'close' | 'dropConnection
 }
 
 /**
-`settings` with this process while it listens, and with none while it does not
-*/
-const withPid = ({ status, process: own }: Running, settings: McpSettings): McpSettings =>
-  status.state === 'listening' ? { ...withoutPid(settings), ...own } : withoutPid(settings)
-
-/**
 Listens as `settings` say, on a free port when they name none; answers them with the port it got
-and the process that has it
+and the process that has it, or as they were when it got none
 */
 async function listen(mcp: Running, settings: McpSettings): Promise<McpSettings> {
   await cutOff(mcp, 'close')
@@ -159,13 +146,13 @@ async function listen(mcp: Running, settings: McpSettings): Promise<McpSettings>
   try {
     const port = await mcp.server.listen(settings.port ?? 0)
     mcp.status = { state: 'listening', url: `http://127.0.0.1:${String(port)}${MCP_PATH}` }
-    return withPid(mcp, { ...settings, port })
+    return { ...settings, port, ...mcp.process }
   } catch (error) {
     mcp.status = isPortRefused(error)
       ? { state: 'port-in-use' }
       : { state: 'error', error: reasonOf(error) }
     mcp.log.warn(`[mcp] Not listening: ${reasonOf(error)}`)
-    return withPid(mcp, settings)
+    return settings
   }
 }
 
@@ -239,7 +226,7 @@ async function saveOff(userData: string): Promise<string | undefined> {
   // With no file, or a damaged one, the next start finds the server off anyway
   if (read.kind !== 'ok') return undefined
   try {
-    await writeMcpSettings(userData, { ...withoutPid(read.settings), enabled: false }, true)
+    await writeMcpSettings(userData, { ...read.settings, enabled: false }, true)
     return undefined
   } catch (error) {
     return reasonOf(error)
@@ -265,7 +252,9 @@ async function turnOff(mcp: Running): Promise<McpStatus> {
 async function takeNewKey(mcp: Running, settings: McpSettings): Promise<McpStatus> {
   const key = createMcpKey()
   try {
-    await writeMcpSettings(mcp.userData, withPid(mcp, { ...settings, key }), true)
+    // The start may have failed to save which process listens
+    const own = mcp.status.state === 'listening' ? mcp.process : {}
+    await writeMcpSettings(mcp.userData, { ...settings, key, ...own }, true)
   } catch (error) {
     return refused(mcp, reasonOf(error))
   }
@@ -300,51 +289,20 @@ async function renew(mcp: Running, part: 'key' | 'port'): Promise<McpStatus> {
 }
 
 /**
-How long the end of the app waits for the settings file at most
+Answers a function that runs a step once every earlier one is through, failed or not
 */
-const LAST_WRITE_MS = 500
-
-/**
-Takes the process out of the settings file; never rejects
-*/
-async function forgetPid({ userData, log }: Running): Promise<void> {
-  const read = await readMcpSettings(userData)
-  if (read.kind !== 'ok' || read.settings.pid === undefined) return
-  try {
-    await writeMcpSettings(userData, withoutPid(read.settings), true)
-  } catch (error) {
-    log.warn(`[mcp] This process could not be taken out of the settings: ${reasonOf(error)}`)
-  }
-}
-
-interface Turns {
-  /**
-  Runs a step once every earlier one is through, failed or not
-  */
-  inTurn: <T>(step: () => Promise<T>) => Promise<T>
-  /**
-  No step runs or waits
-  */
-  isIdle: () => boolean
-}
-
-function createTurns(): Turns {
-  const queue = { last: Promise.resolve(), open: 0 }
-  return {
-    inTurn: async (step) => {
-      const { last } = queue
-      const turn = Promise.withResolvers<undefined>()
-      queue.last = turn.promise
-      queue.open += 1
-      await last
-      try {
-        return await step()
-      } finally {
-        queue.open -= 1
-        turn.resolve(undefined)
-      }
-    },
-    isIdle: () => queue.open === 0
+function createTurns(): <T>(step: () => Promise<T>) => Promise<T> {
+  const queue = { last: Promise.resolve() }
+  return async (step) => {
+    const { last } = queue
+    const turn = Promise.withResolvers<undefined>()
+    queue.last = turn.promise
+    await last
+    try {
+      return await step()
+    } finally {
+      turn.resolve(undefined)
+    }
   }
 }
 
@@ -368,13 +326,13 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
     process: {
       pid: process.pid,
       // Rounded down, as the relay does with the system's finer count
-      ...(createdAt !== undefined && { pidCreatedAt: Math.floor(createdAt) })
+      pidCreatedAt: createdAt === undefined ? undefined : Math.floor(createdAt)
     },
     log,
     status: { state: 'off' },
     key: ''
   }
-  const { inTurn, isIdle } = createTurns()
+  const inTurn = createTurns()
   const begun = { start: Promise.resolve() }
 
   return {
@@ -384,17 +342,8 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
     },
     // Not in turn: a question to the user that is still open would hold back the end of the app
     stop: async () => {
-      // A change under way may be about to save a new key or port, which a second write could undo.
-      // The process then stays in the file, as after a crash.
-      const forgotten = isIdle()
-        ? Promise.race([
-            inTurn(async () => forgetPid(mcp)),
-            sleep(LAST_WRITE_MS, undefined, { ref: false })
-          ])
-        : undefined
       await cutOff(mcp, 'close')
       mcp.status = { state: 'off' }
-      await forgotten
     },
     status: async () => {
       await begun.start
