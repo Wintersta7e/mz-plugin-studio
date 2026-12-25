@@ -343,8 +343,8 @@ The code after the registerCommand block that starts at `start`, '' when nothing
 undefined when the block has no end.
 */
 function codeAfterCommand(code: string, start: number): string | undefined {
-  const closingIndex = findBlockEnd(code.slice(start))
-  return closingIndex === -1 ? undefined : code.slice(start + closingIndex + 1).trim()
+  const length = findBlockEnd(code.slice(start))
+  return length === -1 ? undefined : code.slice(start + length).trim()
 }
 
 /**
@@ -463,16 +463,17 @@ function openQuoteAfter(open: string, quote: string): string {
 }
 
 /**
-After the `}` at `index`, the end of the closing `)` and optional `;` that follow it (the
-brace itself without them).
+The index after the `}` at `index` and the closing `)` that may follow it, with one `;`, `,` or
+`}` after that: none of these can begin the code that comes next.
 */
 function callEnd(code: string, index: number): number {
-  const closeMatch = /^\s*\)\s*;?/.exec(code.slice(index + 1))
-  return closeMatch ? index + 1 + closeMatch[0].length : index
+  const close = /^\s*\)\s*[;,}]?/.exec(code.slice(index + 1))
+  return index + 1 + (close?.[0].length ?? 0)
 }
 
 /**
-Find the end of a code block (matching closing brace and parenthesis for registerCommand)
+Find the index after a code block (matching closing brace and parenthesis for registerCommand),
+-1 for a block with no end
 */
 function findBlockEnd(code: string): number {
   let braceCount = 0

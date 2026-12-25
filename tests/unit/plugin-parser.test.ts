@@ -832,6 +832,32 @@ describe('pluginParser: extractCustomCode', () => {
   })
 })
 
+const codeOf = (text: string): string | undefined => PluginParser.parsePlugin(text).customCode
+
+describe('pluginParser: code after the last command', () => {
+  it.each([
+    ['a semicolon and a line end', '});\n'],
+    ['a semicolon and the code on its line', '});'],
+    ['a semicolon, a space and the code on its line', '}); '],
+    ['no semicolon and a line end', '})\n'],
+    ['no semicolon and an indented line', '})\n    '],
+    ['no semicolon and an empty line', '})\n\n    '],
+    ['a semicolon on a line of its own', '})\n;\n'],
+    ['a comma and the code on its line', '}),'],
+    ['the end of the block it stands in', '})\n}\n']
+  ])('keeps the first letter of the code after a last command with %s', (_what, end) => {
+    const after = 'after.x()'
+    const content = `${HEADER}
+(() => {
+    PluginManager.registerCommand('Test', 'DoThing', () => { run() ${end}${after}
+})()
+`
+
+    expect(codeOf(content)).toBe(after)
+    expect(codeOf(content.replaceAll('\n', '\r\n'))).toBe(after)
+  })
+})
+
 describe('pluginParser: real-world plugin', () => {
   it('parses a full-featured plugin header', () => {
     const content = `/*:
