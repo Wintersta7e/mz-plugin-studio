@@ -804,6 +804,15 @@ const READABLE_ENTRIES = GENERATOR_ENTRIES.filter(({ def }) =>
   def.structs.every(({ name }) => /^\w+$/.test(name))
 ).map(({ name, def }): [string, PluginDefinition] => [name, def])
 
+const SPEED = {
+  id: 'p',
+  name: 'speed',
+  text: 'speed',
+  desc: '',
+  type: 'number',
+  default: 5
+} as const
+
 const ownCode = (code: string): string | undefined =>
   open(ACTS_HEADER + code, 'Acts.js').customCode?.replaceAll('\r\n', '\n')
 
@@ -831,6 +840,8 @@ describe('opening a file the studio wrote', () => {
     ['a statement above the marker', '    // Register plugin commands', '    ran();\n'],
     ['a changed parameter read', "Number(params['speed'] || 5)", "Number(params['speed']) * 2"],
     ['a renamed parameter constant', 'const speed =', 'const fast ='],
+    ['a fallback of its own', "params['speed'] || 5", "params['speed'] || Graphics.boxWidth"],
+    ['a read of another key', "params['speed']", "params['Speed (px)']"],
     ['a comment before the function', '(() => {', '// Mine\n(() => {'],
     ['code after the function', '\n})();', '\n})();\nran();'],
     ['another marker', '// ========== Custom Plugin Code ==========', '// Custom code']
@@ -885,6 +896,82 @@ describe('opening a file the studio wrote', () => {
 
     expect(count(saved, "registerCommand(PLUGIN_NAME, 'hurt'")).toBe(1)
     expect(acts(saved)).toStrictEqual(acts(file))
+  })
+})
+
+describe('the lines the studio writes around the code of a file', () => {
+  it.each([
+    ['another number to fall back on', '|| 5)', '|| -1.5e+21)'],
+    ['another name', "PLUGIN_NAME = 'Acts'", "PLUGIN_NAME = 'Core'"],
+    ['another command in a stub', "PLUGIN_NAME, 'heal'", "PLUGIN_NAME, 'cure'"],
+    ['more after the arguments', 'available as: id', 'available as: id, in tiles']
+  ])('gives only the code below its marker with %s', (_what, line, other) => {
+    const code = STUDIO_1_6.replace(line, () => other)
+
+    expect(code).not.toBe(STUDIO_1_6)
+    expect(ownCode(code)).toBe(STUDIO_OWN)
+  })
+
+  it.each([
+    ['that had parameters', [SPEED], 'ran(1 + speed);', '13'],
+    ['that had none', [], 'ran(1);', '1']
+  ])(
+    'gives only its own code after parameters were added in raw mode to one %s',
+    (_what, had, own, ran) => {
+      let file = generatePlugin({
+        ...open(ACTS_HEADER, 'Acts.js'),
+        parameters: had,
+        customCode: own
+      })
+      for (const name of ['power', "it's", 'a\\b']) {
+        const opened = open(file, 'Acts.js')
+        const parameter = { ...SPEED, name, type: 'string' as const, default: '2' }
+        file = save({ ...opened, parameters: [...opened.parameters, parameter] }, opened)
+
+        expect(open(file, 'Acts.js').customCode).toBe(own)
+        expect(open(file.replaceAll('\n', '\r\n'), 'Acts.js').customCode).toBe(own)
+      }
+
+      const opened = open(file, 'Acts.js')
+      const parameters = opened.parameters.map((parameter) => ({
+        ...parameter,
+        type: parameter.type === 'number' ? ('string' as const) : ('number' as const)
+      }))
+      const saved = generatePlugin({ ...opened, parameters })
+
+      expect(count(saved, "const power = Number(params['power'] || 2);")).toBe(1)
+      expect(count(saved, "params['power']")).toBe(1)
+      expect(acts(saved).log.split(',')).toContain(ran)
+    }
+  )
+
+  it('gives only its own code after version 1.6 declared everything twice in raw mode', () => {
+    const [start, added, end] = [
+      "'use strict';\n",
+      "    // --- New parameters (added by MZ Plugin Studio) ---\n    const speed = Number(params['speed'] || 5);\n    // --- End new parameters ---\n",
+      '    const params = PluginManager.parameters(PLUGIN_NAME);\n'
+    ]
+    const parsing = STUDIO_1_6.slice(
+      STUDIO_1_6.indexOf('    // Parse'),
+      STUDIO_1_6.indexOf('    // Register')
+    )
+    const without = STUDIO_1_6.replace(parsing, '')
+    const name = "\n    const PLUGIN_NAME = 'Acts';\n"
+
+    expect(ownCode(STUDIO_1_6.replace(end, () => `${end}\n${added}`))).toBe(STUDIO_OWN)
+    expect(ownCode(without.replace(start, () => start + name + end + added))).toBe(STUDIO_OWN)
+  })
+
+  it('writes the same file again when a default holds a declaration', () => {
+    const file = generatePlugin({
+      ...open(ACTS_HEADER + STUDIO_1_6, 'Acts.js'),
+      parameters: [{ ...SPEED, type: 'note', default: 'const a = 1;\nreturn a;' }]
+    })
+    const once = generatePlugin(open(file, 'Acts.js'))
+
+    expect(open(file, 'Acts.js').customCode).toBe(STUDIO_OWN)
+    expect(once).toBe(file)
+    expect(generatePlugin(open(once, 'Acts.js'))).toBe(file)
   })
 })
 

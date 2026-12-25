@@ -75,6 +75,13 @@ const STUB_START = "\n    PluginManager.registerCommand(PLUGIN_NAME, 'x', functi
 const STUB_END = '\n        // TODO: Implement command logic\n    });\n'
 const STUDIO_RUNS = [
   ['parameters', '', "    const a = JSON.parse(params['a'] || '[]');\n", ''],
+  [
+    'blocks of added parameters',
+    '',
+    "    // --- New parameters (added by MZ Plugin Studio) ---\n    const a = Number(params['a'] || 1);\n    // --- End new parameters ---\n",
+    ''
+  ],
+  ['a long number', "    const a = Number(params['a'] || ", '1', ' );\n'],
   ['a long default', "    const a = params['a'] ?? '", 'a', "';\n"],
   ['a long default of escapes', "    const a = params['a'] ?? '", '\\\\', "';\n"],
   ['a default left open', "    const a = params['a'] ?? '", "\\'", '\n'],

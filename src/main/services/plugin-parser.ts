@@ -12,6 +12,8 @@ import { COMPACT_PARAM_TAG } from '../../shared/compact-param'
 import { camelCase } from '../../shared/naming'
 import { mapCodeLines } from '../../shared/override-extractor'
 import {
+  ADDED_PARAMETERS,
+  ADDED_PARAMETERS_END,
   ARGUMENTS_COMMENT,
   BODY_END,
   BODY_START,
@@ -297,6 +299,8 @@ function extractCodeBody(content: string): string {
 
 // The lines the studio writes before a plugin's own code, as every version since 1.6 wrote them
 const TEXT = String.raw`'[^'\\\n]*(?:\\.[^'\\\n]*)*'`
+// A number as JavaScript writes one; 1.6 to 1.8.0 wrote a `true` or `false` default as it was
+const LITERAL = String.raw`(?:-?(?:\d+(?:\.\d+)?(?:e[-+]\d+)?|Infinity)|NaN|true|false)`
 
 /**
 A line that declares a constant with a value read from `source`
@@ -304,10 +308,10 @@ A line that declares a constant with a value read from `source`
 function readLine(indent: number, source: string): string {
   const read = String.raw`${source}\[${TEXT}\]`
   const values = [
-    String.raw`Number\(${read} \|\| [-+.\w]+\)`,
+    String.raw`Number\(${read} \|\| ${LITERAL}\)`,
     String.raw`\(${read} \?\? '(?:true|false)'\) === 'true'`,
     String.raw`JSON\.parse\(${read} \|\| ${TEXT}\)(?:\.map\((?:Number|s => JSON\.parse\(s\)|v => v === 'true')\))?`,
-    String.raw`${read} (?:\?\?|\|\|) (?:${TEXT}|[-+.\w]+)`
+    String.raw`${read} (?:\?\?|\|\|) (?:${TEXT}|${LITERAL})`
   ]
   return String.raw`${' '.repeat(indent)}const [^\s=]+ = (?:${values.join('|')});\n`
 }
@@ -317,13 +321,20 @@ A pattern that matches exactly `text`
 */
 const exactly = (text: string): string => text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`)
 
+const PARAMETERS_LINE = String.raw`${exactly(parametersLine('params', 'PLUGIN_NAME'))}\n`
+const PARAMETER_READS = `(?:${readLine(4, 'params')})*`
+// Raw mode puts the block right below the parameters line: with a blank line before it, or, when
+// it wrote that line too, without
+const ADDED_BLOCK = String.raw`\n?${exactly(ADDED_PARAMETERS)}\n${PARAMETER_READS}${ADDED_PARAMETERS_END}\n`
+
 const STUDIO_HEAD = new RegExp(
   [
-    String.raw`^${exactly(BODY_START)}\n\n`,
-    String.raw`    const PLUGIN_NAME = (?:${TEXT}|${exactly(OWN_NAME_READER)}${TEXT}\));\n\n`,
-    String.raw`(?:${PARAMETERS_COMMENT}\n`,
-    String.raw`${exactly(parametersLine('params', 'PLUGIN_NAME'))}\n\n`,
-    String.raw`((?:${readLine(4, 'params')})*)\n)?`,
+    String.raw`^${exactly(BODY_START)}\n`,
+    // Raw mode of 1.6 declared the name a second time, above the file's own
+    String.raw`(?:\n    const PLUGIN_NAME = ${TEXT};\n${PARAMETERS_LINE}(?:${ADDED_BLOCK})+)?`,
+    String.raw`\n    const PLUGIN_NAME = (?:${TEXT}|${exactly(OWN_NAME_READER)}${TEXT}\));\n\n`,
+    String.raw`(?:${PARAMETERS_COMMENT}\n${PARAMETERS_LINE}(?:${ADDED_BLOCK})*\n${PARAMETER_READS}\n`,
+    String.raw`|${PARAMETERS_LINE}(?:${ADDED_BLOCK})+\n)?`,
     String.raw`(?:${COMMANDS_COMMENT}\n(?:`,
     String.raw`\n    PluginManager\.registerCommand\(PLUGIN_NAME, ${TEXT}, function\(args\) \{\n`,
     `(?:${readLine(8, 'args')})*`,
@@ -333,19 +344,34 @@ const STUDIO_HEAD = new RegExp(
   ].join('')
 )
 
+// A constant and the key it is read by
+const PARAMETER_READ = new RegExp(
+  String.raw`^    const (\S+) = (?:[\w.]*\()?params\[(${TEXT})\]`,
+  'gm'
+)
+
 /**
 The plugin's own code: all of the code body, or what follows the studio's own lines when the body
 begins with exactly those. A save writes them again, so nothing is lost with them; that holds only
-while they declare the constants the header's parameters give.
+while they read the header's parameters, each into its own constant.
 */
 function extractCustomCode(codeBody: string, parameters: readonly PluginParameter[]): string {
   const text = codeBody.replaceAll('\r\n', '\n')
-  const [head, reads = ''] = STUDIO_HEAD.exec(text) ?? []
+  const [head] = STUDIO_HEAD.exec(text) ?? []
   if (head === undefined || !text.endsWith(`\n${BODY_END}`)) return codeBody
 
-  const read = new Set(reads.matchAll(/const (\S+)/g).map((match) => match[1]))
+  const read = new Set(
+    head.matchAll(PARAMETER_READ).map((match) => {
+      const name = present(match[2])
+        .slice(1, -1)
+        .replaceAll(/\\(['\\])/g, '$1')
+      return `${present(match[1])} ${name.trim()}`
+    })
+  )
   const written = new Set(
-    parameters.filter(({ name }) => !isDivider(name)).map(({ name }) => camelCase(name))
+    parameters
+      .filter(({ name }) => !isDivider(name))
+      .map(({ name }) => `${camelCase(name)} ${name}`)
   )
   if (read.symmetricDifference(written).size > 0) return codeBody
 
