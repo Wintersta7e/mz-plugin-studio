@@ -509,4 +509,11 @@ describe(scanLiterals, () => {
   it('reads a candidate regex that meets a line break as division', () => {
     expect(scanLiterals("x = (\n/ a\n'b'")).toStrictEqual([{ kind: 'string', start: 10, end: 13 }])
   })
+
+  it('reads a regex that a candidate before it on the line ran over', () => {
+    expect(scanLiterals("a = /[ = /b/ + '/'")).toStrictEqual([
+      { kind: 'regex', start: 9, end: 12 },
+      { kind: 'string', start: 15, end: 18 }
+    ])
+  })
 })

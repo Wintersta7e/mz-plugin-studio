@@ -61,6 +61,12 @@ interface ScanState {
   */
   readonly parens: boolean[]
   /**
+  Per character, whether a regex was read there outside a character class, then whether inside one.
+  Each literal found ends past its places, so a candidate that comes to one of them the same way
+  meets the line break an earlier one met.
+  */
+  readonly regexReads: Uint8Array
+  /**
   Per open template substitution, the depth of `{` its code has reached.
   */
   readonly substitutions: number[]
@@ -88,13 +94,17 @@ function stringEnd(code: string, start: number): number {
 
 /**
 Index one past a regex literal opened at `start`, its flags included, or -1 when the
-candidate meets a line break first: then the `/` is division.
+candidate meets a line break first: then the `/` is division. `reads` keeps the reading of a line
+with many candidates linear.
 */
-function regexEnd(code: string, start: number): number {
+function regexEnd(code: string, start: number, reads: Uint8Array): number {
   let at = start + 1
   // A `/` inside a character class does not end the literal
   let isInClass = false
   while (at < code.length && !LINE_BREAK.test(code.charAt(at))) {
+    const place = at * 2 + Number(isInClass)
+    if (reads[place] === 1) return -1
+    reads[place] = 1
     const character = code.charAt(at)
     if (character === '/' && !isInClass) return wordEnd(code, at + 1)
     if (character === '[') isInClass = true
@@ -167,7 +177,7 @@ function scanSlash(state: ScanState): void {
     const close = code.indexOf('*/', state.at + 2)
     addRange(state, 'comment', close === -1 ? code.length : close + 2)
   } else {
-    const end = state.regexAllowed ? regexEnd(code, state.at) : -1
+    const end = state.regexAllowed ? regexEnd(code, state.at, state.regexReads) : -1
     if (end === -1) {
       state.at += 1
       state.regexAllowed = true
@@ -298,6 +308,7 @@ export function scanLiterals(code: string): readonly LiteralRange[] {
     regexAllowed: true,
     previousWord: undefined,
     parens: [],
+    regexReads: new Uint8Array(code.length * 2),
     substitutions: [],
     openTemplates: 0,
     templateStart: 0

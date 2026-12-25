@@ -50,7 +50,8 @@ const COMMAND_RUNS = [
   ['backslashes', '\\'],
   ['line comments', "// don't\n".padEnd(16)],
   ['template literals', '`${{}}` '],
-  ['regular expressions', "(/'}/)  "]
+  ['regular expressions', "(/'}/)  "],
+  ['regular expressions left open', '=/[ ']
 ] as const
 
 const LEGS: [string, (size: number) => string][] = [
