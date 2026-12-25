@@ -3,7 +3,10 @@ Template System Type Definitions
 Core types for the MZ Plugin Studio code template system
 */
 
+import type { TemplateField } from '../../../../../shared/types/template'
 import type { PluginCommand } from '../../../types/plugin'
+
+export type { TemplateField } from '../../../../../shared/types/template'
 
 // Template category enum
 export type TemplateCategory =
@@ -21,28 +24,6 @@ export type TemplateCategory =
   | 'audio-system'
   | 'message-system'
   | 'actor-party'
-
-// One choice of a select field
-interface TemplateFieldOption {
-  value: string
-  label: string
-  group?: string // For grouped dropdowns
-  description?: string
-}
-
-// Template field types for the form
-export interface TemplateField {
-  id: string
-  label: string
-  type: 'text' | 'select' | 'number' | 'boolean' | 'class-select' | 'method-select' | 'key-select'
-  options?: readonly TemplateFieldOption[]
-  default?: string | number | boolean
-  dependsOn?: { field: string; value: unknown } // Conditional display
-  required?: boolean
-  placeholder?: string
-  help?: string
-  group?: string // For grouping fields visually
-}
 
 // Validation result from template validate function
 export interface ValidationResult {
