@@ -844,7 +844,7 @@ You can import existing .js plugins to edit them.
 - Plugin commands with arguments
 - Struct definitions
 - Multi-language blocks
-- Custom code: all of the file's code as it is. If the app wrote the file, only your own code, as long as the app's lines above it still read each parameter as the app does. After a change of your own there, such as a line you added, or after you removed or renamed a parameter in raw mode, it is all of the code
+- Custom code: all of the file's code as it is. If the app wrote the file, only your own code, as long as the lines above it are still ones the app writes. Else, such as after you added a line there, or removed or renamed a parameter in raw mode, it is all of the code
 - Raw source (the complete original file, for raw mode)
 
 ### Limitations
@@ -852,7 +852,7 @@ You can import existing .js plugins to edit them.
 - Heavily customized plugin formats may not parse correctly
 - With raw mode off, a save puts the file's code inside a function. A name other plugins read from the top level of the file, such as `var Imported`, no longer reaches them, and code that needs non-strict JavaScript, such as a variable set without being declared or `this` in a plain function, can stop with an error
 - Code that the Code tab shows in full reads its parameters itself. If you change a parameter in the app later, change it in that code too
-- When the Code tab shows only your own code, a save with raw mode off writes the lines above it again from the Meta, Parameters and Commands tabs. A plugin name, a default value or a command name you changed by hand in those lines is replaced
+- When the Code tab shows only your own code, a save with raw mode off writes the lines above it again from the Meta, Parameters and Commands tabs. A plugin name, a command name, a default value or a way of reading a parameter that you changed by hand in those lines is replaced
 - A plugin opened in an earlier version keeps the code it was read with, which can be only a part. Close its tab and open the file again to read all of it
 
 ### Tips for Importing
