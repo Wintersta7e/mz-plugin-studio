@@ -2,29 +2,37 @@
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: modType=position {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: modType=size {"modType":"size","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Size Modification
@@ -85,43 +93,55 @@ Window_NameBox.prototype.updatePlacement = function() {
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: positionType=middle {"modType":"position","positionType":"middle","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force middle position
-    this.y = (Graphics.boxHeight - this.height) / 2;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force middle position
+        this.y = (Graphics.boxHeight - this.height) / 2;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: positionType=bottom {"modType":"position","positionType":"bottom","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force bottom position (default)
-    this.y = Graphics.boxHeight - this.height;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force bottom position (default)
+        this.y = Graphics.boxHeight - this.height;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: positionType=custom {"modType":"position","positionType":"custom","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
@@ -138,113 +158,145 @@ Window_Message.prototype.updatePlacement = function() {
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: bgType=dim {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: bgType=transparent {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"transparent","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: bgType=custom {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"custom","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: bgColor=empty {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: nameBoxPosition=left {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"left"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: nameBoxPosition=center {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: nameBoxPosition=right {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"right"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: modType=background,bgType=window {"modType":"background","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"window","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Background Modification
@@ -331,99 +383,127 @@ Window_NameBox.prototype.updatePlacement = function() {
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: bgColor=comment-u2028 {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"X */\u2028globalThis.__pwn = 1; /* Y","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: bgColor=comment-u2029 {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"X */\u2029globalThis.__pwn = 1; /* Y","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: bgColor=comment-lf {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"X */\nglobalThis.__pwn = 1; /* Y","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: bgColor=quote-single {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"X' + (globalThis.__pwn = 1) + 'Y","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: bgColor=quote-double {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"X\" + (globalThis.__pwn = 1) + \"Y","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: bgColor=quote-backtick {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"X${globalThis.__pwn = 1}` + (globalThis.__pwn = 1) + `Y","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: modType=background,bgType=custom,bgColor=comment-space {"modType":"background","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"custom","bgColor":"X */ globalThis.__pwn = 1; /* Y","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Background Modification

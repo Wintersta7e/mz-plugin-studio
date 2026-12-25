@@ -196,22 +196,17 @@ Window_ChoiceList.prototype.updatePlacement = function() {
 // Customizes how choice selection works
 
 // Disable wrap-around selection
-Window_ChoiceList.prototype.cursorDown = function(wrap) {
-    const index = this.index();
-    const maxItems = this.maxItems();
-    const maxCols = this.maxCols();
-    if (index < maxItems - maxCols) {
-        this.smoothSelect(index + maxCols);
-    }
-};
+(function() {
+    const _Window_ChoiceList_cursorDown = Window_ChoiceList.prototype.cursorDown;
+    Window_ChoiceList.prototype.cursorDown = function() {
+        _Window_ChoiceList_cursorDown.call(this, false);
+    };
 
-Window_ChoiceList.prototype.cursorUp = function(wrap) {
-    const index = this.index();
-    const maxCols = this.maxCols();
-    if (index >= maxCols) {
-        this.smoothSelect(index - maxCols);
-    }
-};
+    const _Window_ChoiceList_cursorUp = Window_ChoiceList.prototype.cursorUp;
+    Window_ChoiceList.prototype.cursorUp = function() {
+        _Window_ChoiceList_cursorUp.call(this, false);
+    };
+})();
 
 
 // ==== case: modType=behavior,rememberChoice=true {"modType":"behavior","choicePosition":"center","numColumns":2,"choiceWidth":400,"highlightColor":17,"normalColor":0,"disabledColor":8,"windowOpacity":255,"wrapAround":true,"rememberChoice":true}

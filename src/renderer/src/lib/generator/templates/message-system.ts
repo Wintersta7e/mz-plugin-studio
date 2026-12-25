@@ -242,14 +242,17 @@ The line that moves the message window to the top, the middle or (by default) th
 */
 function forcedPositionLines(positionType: unknown): string[] {
   if (positionType === 'top') {
-    return ['    // Force top position', '    this.y = 0;']
+    return ['        // Force top position', '        this.y = 0;']
   }
   if (positionType === 'middle') {
-    return ['    // Force middle position', '    this.y = (Graphics.boxHeight - this.height) / 2;']
+    return [
+      '        // Force middle position',
+      '        this.y = (Graphics.boxHeight - this.height) / 2;'
+    ]
   }
   return [
-    '    // Force bottom position (default)',
-    '    this.y = Graphics.boxHeight - this.height;'
+    '        // Force bottom position (default)',
+    '        this.y = Graphics.boxHeight - this.height;'
   ]
 }
 
@@ -277,16 +280,21 @@ function windowPositionLines(values: MessageWindowModuleValues): string[] {
       '};'
     ]
   }
+  // In a function of its own, so a plugin that holds this code twice still loads
   return [
     ...header,
-    'Window_Message.prototype.updatePlacement = function() {',
-    '    const goldWindow = this._goldWindow;',
-    '    this._positionType = $gameMessage.positionType();',
+    '(function() {',
+    '    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;',
+    '    Window_Message.prototype.updatePlacement = function() {',
+    '        _Window_Message_updatePlacement.call(this);',
     ...forcedPositionLines(positionType),
-    '    if (goldWindow) {',
-    '        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;',
-    '    }',
-    '};'
+    '        // Keep the gold window at the other edge of the screen',
+    '        if (this._goldWindow) {',
+    '            const isTopFree = this.y > 0;',
+    '            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;',
+    '        }',
+    '    };',
+    '})();'
   ]
 }
 
@@ -763,25 +771,22 @@ function choiceStyleLines(values: ChoiceHandlerValues): string[] {
   ]
 }
 
-// The cursor moves that stop at the first and last choice instead of wrapping
+// The cursor moves that stop at the first and last choice instead of wrapping: the game's own
+// moves, told not to wrap. In a function of its own, so a plugin that holds this code twice
+// still loads.
 const NO_WRAP_LINES: readonly string[] = [
   '// Disable wrap-around selection',
-  'Window_ChoiceList.prototype.cursorDown = function(wrap) {',
-  '    const index = this.index();',
-  '    const maxItems = this.maxItems();',
-  '    const maxCols = this.maxCols();',
-  '    if (index < maxItems - maxCols) {',
-  '        this.smoothSelect(index + maxCols);',
-  '    }',
-  '};',
+  '(function() {',
+  '    const _Window_ChoiceList_cursorDown = Window_ChoiceList.prototype.cursorDown;',
+  '    Window_ChoiceList.prototype.cursorDown = function() {',
+  '        _Window_ChoiceList_cursorDown.call(this, false);',
+  '    };',
   '',
-  'Window_ChoiceList.prototype.cursorUp = function(wrap) {',
-  '    const index = this.index();',
-  '    const maxCols = this.maxCols();',
-  '    if (index >= maxCols) {',
-  '        this.smoothSelect(index - maxCols);',
-  '    }',
-  '};',
+  '    const _Window_ChoiceList_cursorUp = Window_ChoiceList.prototype.cursorUp;',
+  '    Window_ChoiceList.prototype.cursorUp = function() {',
+  '        _Window_ChoiceList_cursorUp.call(this, false);',
+  '    };',
+  '})();',
   ''
 ]
 

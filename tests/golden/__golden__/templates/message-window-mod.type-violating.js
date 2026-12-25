@@ -14,15 +14,19 @@
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: type-violating: unlisted choices {"modType":"unlisted","positionType":"unlisted","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"unlisted","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"unlisted"}
 // rejects: Field "Modification Type" must be one of its choices | Field "Position" must be one of its choices | Field "Background Type" must be one of its choices | Field "Name Box Position" must be one of its choices
@@ -32,29 +36,37 @@ Window_Message.prototype.updatePlacement = function() {
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: type-violating: required fields only {"modType":"position"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force top position
-    this.y = 0;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force top position
+        this.y = 0;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: type-violating: positionType="custom",customX=null,customY="abc" {"modType":"position","positionType":"custom","customX":null,"customY":"abc","windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // rejects: Field "Y Position" must be a number
@@ -141,29 +153,37 @@ Window_NameBox.prototype.updatePlacement = function() {
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force middle position
-    this.y = (Graphics.boxHeight - this.height) / 2;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force middle position
+        this.y = (Graphics.boxHeight - this.height) / 2;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: type-violating: positionType="bottom",customY=null {"modType":"position","positionType":"bottom","customX":0,"customY":null,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}
 // Message Window Position Modification
 // Changes the default position of the message window
 
-Window_Message.prototype.updatePlacement = function() {
-    const goldWindow = this._goldWindow;
-    this._positionType = $gameMessage.positionType();
-    // Force bottom position (default)
-    this.y = Graphics.boxHeight - this.height;
-    if (goldWindow) {
-        goldWindow.y = this.y > 0 ? 0 : Graphics.boxHeight - goldWindow.height;
-    }
-};
+(function() {
+    const _Window_Message_updatePlacement = Window_Message.prototype.updatePlacement;
+    Window_Message.prototype.updatePlacement = function() {
+        _Window_Message_updatePlacement.call(this);
+        // Force bottom position (default)
+        this.y = Graphics.boxHeight - this.height;
+        // Keep the gold window at the other edge of the screen
+        if (this._goldWindow) {
+            const isTopFree = this.y > 0;
+            this._goldWindow.y = isTopFree ? 0 : Graphics.boxHeight - this._goldWindow.height;
+        }
+    };
+})();
 
 // ==== case: type-violating: modType="nameBox",nameBoxPosition="right",positionType=null {"modType":"nameBox","positionType":null,"customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"dim","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"right"}
 // Name Box Position Modification

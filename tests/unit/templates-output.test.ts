@@ -479,7 +479,7 @@ describe('custom text code replacement', () => {
 // window rect is as wide as the screen and 4 text lines high: 36 pixels a line, 12 of padding
 // above and below, and 8 more.
 const WINDOW_ENGINE = `
-var Graphics = { boxWidth: 816 };
+var Graphics = { boxWidth: 816, boxHeight: 624 };
 var Rectangle = function (x, y, width, height) {
   this.x = x;
   this.y = y;
@@ -525,7 +525,12 @@ Window_Message.prototype = Object.create(Window_Base.prototype);
 Window_Message.prototype.updateBackground = function () {
   this.setBackgroundType($gameMessage.background());
 };
-var Window_ChoiceList = function () {};
+// A game whose placement another plugin moved 24 pixels to the right
+Window_Message.prototype.updatePlacement = function () {
+  this.x = 24;
+  this.y = 111;
+};
+var Window_ChoiceList = function () { this.moves = []; };
 Window_ChoiceList.prototype = Object.create(Window_Base.prototype);
 Window_ChoiceList.prototype.initialize = function () {};
 Window_ChoiceList.prototype.start = function () {
@@ -534,6 +539,8 @@ Window_ChoiceList.prototype.start = function () {
 Window_ChoiceList.prototype.updateBackground = function () {
   this.setBackgroundType($gameMessage.choiceBackground());
 };
+Window_ChoiceList.prototype.cursorDown = function (wrap) { this.moves.push('down ' + wrap); };
+Window_ChoiceList.prototype.cursorUp = function (wrap) { this.moves.push('up ' + wrap); };
 `
 
 // The window a template's code from its defaults with the given values leaves after `steps` run
@@ -600,6 +607,45 @@ describe('message window visible lines', () => {
     )
 
     expect(shown).toMatchObject({ x: 108, width: 600, height })
+  })
+})
+
+describe('message window forced position', () => {
+  it.each([
+    ['top', 0, 524],
+    ['middle', 222, 0],
+    ['bottom', 444, 0]
+  ])('forces %s on top of the placement the game already has', (positionType, y, goldY) => {
+    const shown = windowAfter(
+      'message-window-mod',
+      { modType: 'position', positionType },
+      'var shown = new Window_Message(); shown.height = 180; shown._goldWindow = { height: 100 }; shown.updatePlacement();'
+    )
+
+    expect(shown).toMatchObject({ x: 24, y, _goldWindow: { y: goldY } })
+  })
+})
+
+describe('choice selection without wrap-around', () => {
+  it('leaves the moves to the game and tells it not to wrap', () => {
+    const shown = windowAfter(
+      'message-choice-handler',
+      { modType: 'behavior', wrapAround: false },
+      'var shown = new Window_ChoiceList(); shown.cursorDown(true); shown.cursorUp(true);'
+    )
+
+    expect(shown).toMatchObject({ moves: ['down false', 'up false'] })
+  })
+})
+
+describe('message templates a plugin holds twice', () => {
+  it.each([
+    ['message-window-mod', { modType: 'position', positionType: 'top' }],
+    ['message-choice-handler', { modType: 'behavior', wrapAround: false }]
+  ])('%s still loads', (id, values) => {
+    const code = templateOf(id).generate({ ...getTemplateDefaults(id), ...values })
+
+    expect(loadFailure(`${code}\n\n${code}`)).toBeNull()
   })
 })
 
