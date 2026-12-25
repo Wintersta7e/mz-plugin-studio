@@ -1,6 +1,6 @@
 // The MCP server is off unless its settings file says otherwise; it keeps the port it first got,
 // and says why when it cannot listen. The key is made up at run time.
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -105,10 +105,29 @@ describe('start of the MCP server', () => {
     writeFileSync(file(), `{"enabled":true,"key":"${KEY}"`)
     const controller = await started()
 
-    await expect(controller.status()).resolves.toStrictEqual({ state: 'off' })
+    await expect(controller.status()).resolves.toStrictEqual({
+      state: 'off',
+      error:
+        'The server did not start, because its settings file mcp-server.json is damaged. When you turn it on, it gets a new port and a new access key, so every program needs the new connection.'
+    })
     expect(log.warn.mock.calls).toStrictEqual([
       ['[mcp] Off, as its settings cannot be used: it is not a settings file']
     ])
+  })
+
+  it('stays off when the file cannot be read, and says why and what to do', async () => {
+    expect.assertions(1)
+
+    // A folder in its place fails the read on every system, for an administrator too
+    mkdirSync(file())
+    const controller = await started()
+
+    await expect(controller.status()).resolves.toStrictEqual({
+      state: 'off',
+      error: expect.stringMatching(
+        /^The server did not start, because its settings file mcp-server\.json cannot be read\. Once it can be, turn the server on\. The reason: \S/
+      ) as unknown
+    })
   })
 
   it('listens on loopback when turned on, and comes back on the port it first got', async () => {

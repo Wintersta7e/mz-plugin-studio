@@ -342,8 +342,8 @@ describe('the published docs describe the MCP server', () => {
 
   it("the guide's MCP section names the texts of its tab and the longest line a program can read", () => {
     const section = sectionOf('docs/USER_GUIDE.md', guideHeading)
-    const { switchLabel, statusBar, copyConnection, newKey, newPort } = MCP_COPY
-    const names = [switchLabel, statusBar, copyConnection, newKey, newPort]
+    const { switchLabel, statusBar, statusBarFailed, copyConnection, newKey, newPort } = MCP_COPY
+    const names = [switchLabel, statusBar, statusBarFailed, copyConnection, newKey, newPort]
     const stated = /longer than about ([\d,]+) characters/.exec(section)?.at(1)
 
     expect(names.filter((name) => !section.includes(`**${name}**`))).toStrictEqual([])

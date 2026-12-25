@@ -1,5 +1,6 @@
 // The MCP server in Settings: what it says of the server, its switch and buttons from the keyboard,
-// and the status bar's note that the server is on. The texts come from the app's own list.
+// and the status bar's note that the server is on, or that it does not run although it should. The
+// texts come from the app's own list.
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -246,21 +247,40 @@ describe('status bar: MCP server', () => {
 
   afterEach(unstubGlobals)
 
-  it('has a button only while the server listens, which opens its settings', async () => {
+  it('has no button while the server is off, or not known to be on', () => {
     expect.hasAssertions()
 
-    const onOpenMcpSettings = vi.fn<() => void>()
-    render(<StatusBar onOpenMcpSettings={onOpenMcpSettings} />)
-    const shown: boolean[] = []
-    for (const status of [OFF, PORT_IN_USE, { state: 'error' } as const, LISTENING]) {
-      act(() => {
-        useMcpStatusStore.setState({ status })
-      })
-      shown.push(screen.queryByRole('button', { name: MCP_COPY.statusBar }) !== null)
-    }
-    await userEvent.click(button(MCP_COPY.statusBar))
+    render(<StatusBar onOpenMcpSettings={vi.fn<() => void>()} />)
+    const before = screen.queryAllByRole('button')
+    act(() => {
+      useMcpStatusStore.setState({ status: OFF })
+    })
 
-    expect(shown).toStrictEqual([false, false, false, true])
-    expect(onOpenMcpSettings).toHaveBeenCalledTimes(1)
+    expect([...before, ...screen.queryAllByRole('button')]).toStrictEqual([])
   })
+
+  it.each<[string, McpStatus, string, string]>([
+    ['listens', LISTENING, MCP_COPY.statusBar, 'text-primary-text'],
+    ['has no port', PORT_IN_USE, MCP_COPY.statusBarFailed, 'light:text-warning-text'],
+    [
+      'could not start',
+      { state: 'error', error: 'disk full' },
+      MCP_COPY.statusBarFailed,
+      'light:text-warning-text'
+    ]
+  ])(
+    'has a button in its own colour for a server that %s, which opens its settings',
+    async (_name, status, text, colour) => {
+      expect.hasAssertions()
+
+      const onOpenMcpSettings = vi.fn<() => void>()
+      useMcpStatusStore.setState({ status })
+      render(<StatusBar onOpenMcpSettings={onOpenMcpSettings} />)
+      await userEvent.click(screen.getByRole('button'))
+
+      expect(screen.getByRole('button')).toHaveAccessibleName(text)
+      expect(screen.getByRole('button')).toHaveClass(colour)
+      expect(onOpenMcpSettings).toHaveBeenCalledTimes(1)
+    }
+  )
 })

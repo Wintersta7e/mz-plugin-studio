@@ -198,19 +198,24 @@ function useIsShowingSaved(): boolean {
   return isShowingSaved
 }
 
-// Says that programs on this computer can reach the plugins, and leads to where that is turned off
+// Says that programs on this computer can reach the plugins, or that they cannot although the server
+// is turned on, and leads to where that is changed
 function McpStatusButton({ onOpen }: Readonly<{ onOpen: () => void }>) {
-  const isListening = useMcpStatusStore((s) => s.status?.state === 'listening')
-  if (!isListening) return
+  const state = useMcpStatusStore((s) => s.status?.state ?? 'off')
+  if (state === 'off') return
+  const isListening = state === 'listening'
   return (
     <button
       type="button"
       data-testid="status-mcp"
-      className="flex items-center gap-1 text-primary-text hover:underline"
+      className={cn(
+        'flex items-center gap-1 hover:underline',
+        isListening ? 'text-primary-text' : 'text-amber-400 light:text-warning-text'
+      )}
       onClick={onOpen}
     >
       <Plug className="h-3 w-3" />
-      {MCP_COPY.statusBar}
+      {isListening ? MCP_COPY.statusBar : MCP_COPY.statusBarFailed}
     </button>
   )
 }

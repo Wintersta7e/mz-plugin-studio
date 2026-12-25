@@ -87,6 +87,15 @@ const PORT_REFUSED: ReadonlySet<unknown> = new Set(['EADDRINUSE', 'EACCES'])
 const isPortRefused = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && PORT_REFUSED.has(error.code)
 
+/**
+Why a server the user may have turned on did not start. A file that cannot be read may still hold
+the key in use; a damaged one is written anew.
+*/
+const NOT_STARTED = `The server did not start, because its settings file ${MCP_SETTINGS_FILE}`
+const DAMAGED = `${NOT_STARTED} is damaged. When you turn it on, it gets a new port and a new access key, so every program needs the new connection.`
+const unreadable = (reason: string): string =>
+  `${NOT_STARTED} cannot be read. Once it can be, turn the server on. The reason: ${reason}`
+
 const NO_SETTINGS = `The settings file ${MCP_SETTINGS_FILE} is missing or damaged. Turn the server off and on again.`
 
 /**
@@ -165,8 +174,10 @@ async function startSaved(mcp: Running): Promise<void> {
   const read = await readMcpSettings(userData)
   if (read.kind === 'absent') return
   if (read.kind !== 'ok') {
-    const reason = read.kind === 'unreadable' ? read.reason : 'it is not a settings file'
+    const isDamaged = read.kind === 'invalid'
+    const reason = isDamaged ? 'it is not a settings file' : read.reason
     log.warn(`[mcp] Off, as its settings cannot be used: ${reason}`)
+    mcp.status = { state: 'off', error: isDamaged ? DAMAGED : unreadable(reason) }
     return
   }
   if (!read.settings.enabled) return

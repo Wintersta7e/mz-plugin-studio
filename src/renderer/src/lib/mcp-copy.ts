@@ -5,6 +5,7 @@ import type { McpStatus } from '../../../shared/ipc-types'
 export const MCP_COPY = {
   tab: 'MCP',
   statusBar: 'MCP server on',
+  statusBarFailed: 'MCP server not running',
   about:
     'Lets a program on this computer, such as an AI assistant, work on the plugins you have open here. It uses MCP, the Model Context Protocol. The server is off until you turn it on, and other computers cannot reach it.',
   access:
@@ -36,7 +37,7 @@ export function mcpStatusText({ state, url = '', error = '' }: McpStatus): strin
       'Not running: its port is not available. Another program uses it, or the system keeps it for itself. Choose New Port to get a new port and a new access key, then copy the connection again for each program that uses it.'
   }
   if (error === '') return texts[state]
-  // A server that is off may be so by that very change; main then says what became of it
+  // A server that is off may be so by that very change, or never have started; main then says which
   const outcome = state === 'off' ? error : `Your last change was not made: ${error}`
   return `${texts[state]}\n${outcome}`
 }

@@ -1,15 +1,16 @@
 // The app's main views scanned for WCAG 2.1 A and AA violations, in the dark and in the light theme:
 // the start view, the dialog that makes a plugin from a template, a plugin's parameters, the command
 // builder, each menu of the menu row, the editor with its code preview hidden, the settings dialog
-// with the MCP server off and on, its About tab and the licenses, the message about saved data the app could not read, and what the app says of a project with faults in
+// with the MCP server off, on, without its port and with damaged settings, its About tab and the licenses, the message about saved data the app could not read, and what the app says of a project with faults in
 // it. Every violation is printed with the elements it names, so one run lists them all.
 // The buttons that show on hover are also walked to with the Tab key: only a real page leaves an
 // element that is not shown out of the tab order. So is the fade between two plugins, as only a real
 // page refuses the focus to a view that is leaving.
-import { readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { AxeBuilder } from '@axe-core/playwright'
-import type { Locator, Page } from '@playwright/test'
+import type { ElectronApplication, Locator, Page } from '@playwright/test'
+import { MCP_COPY } from '../../src/renderer/src/lib/mcp-copy'
 import type { PersistedKey } from '../../src/renderer/src/stores/persist'
 import {
   animationsSettled,
@@ -19,6 +20,7 @@ import {
   field,
   fixtureProjectFor,
   flushSavedState,
+  launchTwin,
   loadFixtureProject,
   newPlugin,
   openFromBrowser,
@@ -27,9 +29,12 @@ import {
   previewShows,
   queueDialog,
   restoreV160Profile,
+  runRoot,
+  teardown,
   test,
   type LaunchedApp
 } from '../fixtures/app'
+import { settingsFile } from '../fixtures/mcp'
 import { type Theme, THEMES } from '../visual/states'
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
@@ -158,6 +163,26 @@ async function scanAll(
 
 const LICENSES_PANE = '[data-testid="license-entries"]'
 
+/**
+The port the MCP server listens on
+*/
+async function mcpPort(page: Page): Promise<number> {
+  const { url = '' } = await page.evaluate(async () => globalThis.api.mcp.status())
+  return Number(new URL(url).port)
+}
+
+/**
+Takes a port in the app's own process, so that it is free again once the app is gone
+*/
+async function holdPort(app: ElectronApplication, port: number): Promise<void> {
+  await app.evaluate(async (_electron, wanted) => {
+    const { createServer } = process.getBuiltinModule('node:net')
+    await new Promise<void>((resolve, reject) => {
+      createServer().once('error', reject).listen(wanted, '127.0.0.1', resolve)
+    })
+  }, port)
+}
+
 const MAIN_STATES: readonly ViewState[] = [
   {
     view: 'start',
@@ -247,7 +272,33 @@ const MAIN_STATES: readonly ViewState[] = [
     show: async ({ page }) => {
       await page.keyboard.press('Escape')
       await expect(page.getByRole('dialog')).toBeHidden()
-      await expect(page.getByTestId('status-mcp')).toBeVisible()
+      await expect(page.getByTestId('status-mcp')).toHaveText(MCP_COPY.statusBar)
+    }
+  },
+  {
+    view: 'settings, MCP server without its port',
+    show: async ({ app, page }) => {
+      const port = await mcpPort(page)
+      await page.getByTestId('status-mcp').click()
+      const toggle = page.getByTestId('mcp-switch')
+      await toggle.click()
+      await expect(toggle).not.toBeChecked()
+      await holdPort(app, port)
+      await queueDialog(app, 'showMessageBox', 'confirm')
+      await toggle.click()
+      const newPort = page
+        .getByRole('dialog')
+        .locator('button')
+        .filter({ hasText: MCP_COPY.newPort })
+      await expect(newPort).toBeVisible()
+    }
+  },
+  {
+    view: 'MCP server not running, in the status bar',
+    show: async ({ page }) => {
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toBeHidden()
+      await expect(page.getByTestId('status-mcp')).toHaveText(MCP_COPY.statusBarFailed)
     }
   }
 ]
@@ -348,6 +399,30 @@ for (const [name, states] of [
 ] as const) {
   test(`${name} no accessibility violations in the light theme`, async ({ twin }) => {
     expect(await scanAll(twin, states, 'light')).toEqual([])
+  })
+}
+
+const DAMAGED_MCP_STATES: readonly ViewState[] = [
+  {
+    view: 'settings, MCP server with a damaged settings file',
+    show: async ({ page }) => {
+      await page.getByTestId('settings-open').click()
+      await page.getByTestId('settings-tab-mcp').click()
+      await expect(page.getByRole('tabpanel').getByRole('status')).toContainText('is damaged')
+    }
+  }
+]
+
+for (const theme of THEMES) {
+  test(`the damaged settings of the MCP server have no accessibility violations, ${theme}`, async () => {
+    const profile = mkdtempSync(path.join(runRoot(), 'damaged-mcp-'))
+    writeFileSync(settingsFile(profile), '{"enabled":')
+    const twin = await launchTwin({ userDataDir: profile })
+    try {
+      expect(await scanAll(twin, DAMAGED_MCP_STATES, theme)).toEqual([])
+    } finally {
+      await teardown(twin.app)
+    }
   })
 }
 

@@ -1095,6 +1095,7 @@ The command starts the relay, `mz-plugin-studio-mcp-relay.exe`, a small helper y
 If a program does not connect:
 
 - Start the app before the other program, and check that the status bar shows **MCP server on**. A program that was started first often does not try again by itself: reconnect the server in that program, or start the program again.
+- If the status bar shows **MCP server not running**, the server is turned on but could not start. Click it to see why in this tab. If the server is off although you turned it on, this tab says why too.
 - After **New Key** or **New Port**, click **Copy Connection** again and enter the new connection in the program.
 - If the program starts the relay, check that the path in the command leads to `mz-plugin-studio-mcp-relay.exe`. The relay's answer to the program says what is wrong and what to do. You never start the relay yourself: if you double-click it, it only says so.
 
