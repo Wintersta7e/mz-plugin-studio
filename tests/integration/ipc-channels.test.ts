@@ -70,12 +70,14 @@ const showMessageBox = vi
 
 const minimize = vi.fn<WindowPort['minimize']>()
 const maximize = vi.fn<WindowPort['maximize']>()
+const unmaximize = vi.fn<WindowPort['unmaximize']>()
+const isMaximized = vi.fn<WindowPort['isMaximized']>().mockReturnValue(false)
 const close = vi.fn<WindowPort['close']>()
 const win: WindowPort = {
   minimize,
   maximize,
-  unmaximize: vi.fn<WindowPort['unmaximize']>(),
-  isMaximized: vi.fn<WindowPort['isMaximized']>().mockReturnValue(false),
+  unmaximize,
+  isMaximized,
   close
 }
 // What the stand-ins for main's dependencies answer
@@ -304,6 +306,19 @@ describe('ipc channels: valid calls', () => {
       handled: [...INVOKE_CHANNELS],
       listened: [...SEND_CHANNELS]
     })
+  })
+})
+
+describe('ipc channels: the maximize button', () => {
+  it('gives a maximized window its former size back', () => {
+    const ipc = registered()
+    maximize.mockClear()
+    isMaximized.mockReturnValueOnce(true)
+
+    ipc.send('window-maximize')
+
+    expect(unmaximize).toHaveBeenCalledTimes(1)
+    expect(maximize).not.toHaveBeenCalled()
   })
 })
 

@@ -116,6 +116,22 @@ describe('open project: loading', () => {
     ).toStrictEqual([root])
     expect(second.access.getCurrentProjectRoot()).toBeUndefined()
   })
+
+  it('asks about a project again when the list of opened folders cannot be read', async () => {
+    expect.assertions(2)
+
+    const root = await project()
+    const userData = await freshFolder('open-project-user-data-')
+    // A folder in the place of the file, which no read gets past
+    await mkdir(path.join(userData, 'project-roots.json'))
+    const { ipc, access, answer } = await session(userData)
+    answer(CANCEL)
+
+    await expect(ipc.invoke('project:load', root)).rejects.toThrow(
+      `${ACCESS_DENIED}${PROJECT_OPEN_CANCELLED}`
+    )
+    expect(access.getCurrentProjectRoot()).toBeUndefined()
+  })
 })
 
 describe('open project: where the folder dialog opens', () => {

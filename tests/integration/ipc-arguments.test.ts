@@ -230,7 +230,7 @@ describe('ipc arguments: save and open dialogs', () => {
   afterAll(afterAllTests(caseProblems))
 
   it('reduces save and open dialog options to what they may carry', async () => {
-    expect.assertions(32)
+    expect.assertions(33)
 
     const filters = [{ name: 'JavaScript', extensions: ['js'] }]
     passes('dialog:save-file', ['x'], [{}])
@@ -243,6 +243,7 @@ describe('ipc arguments: save and open dialogs', () => {
     )
     passes('dialog:save-file', [{ filters: [{ name: 'n', extensions: [1] }] }], [{}])
     passes('dialog:save-file', [{ filters: 'js' }], [{}])
+    passes('dialog:save-file', [{ filters: ['js'] }], [{}])
     passes('dialog:open-file', [null], [{}])
 
     for (const defaultPath of ['../x.js', '\\\\server\\share\\x.js', '//server/share/x.js']) {

@@ -11,7 +11,7 @@
     "suite": {
       "src/main": {
         "lines": 98,
-        "branches": 96
+        "branches": 97
       },
       "src/preload": {
         "lines": 57,
