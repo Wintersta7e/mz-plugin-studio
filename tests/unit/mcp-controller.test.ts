@@ -19,15 +19,19 @@ const file = (): string => path.join(state.directory, 'mcp-server.json')
 const save = (settings: object): void => {
   writeFileSync(file(), JSON.stringify({ key: KEY, ...settings }))
 }
+const saved = (): unknown => JSON.parse(readFileSync(file(), 'utf8'))
 const savedPort = (): unknown => {
-  const saved: unknown = JSON.parse(readFileSync(file(), 'utf8'))
-  return typeof saved === 'object' && saved !== null && 'port' in saved ? saved.port : undefined
+  const settings = saved()
+  return typeof settings === 'object' && settings !== null && 'port' in settings
+    ? settings.port
+    : undefined
 }
 
 async function started() {
   const controller = createMcpController({
     userData: state.directory,
     appVersion: '1.2.3',
+    host: { platform: 'linux', portableDirectory: undefined, appData: state.directory },
     log,
     dialog: { showMessageBox: vi.fn<(...args: unknown[]) => Promise<MessageBoxReturnValue>>() },
     writeClipboard: vi.fn<(text: string) => Promise<void>>(),
@@ -165,4 +169,182 @@ describe('start of the MCP server on a port it does not get', () => {
     await expect(controller.status()).resolves.toMatchObject({ state: answered })
     expect(savedPort()).toBe(50_000)
   })
+})
+
+/**
+A process id that is not this one's, as a crash leaves in the file
+*/
+const OLD_PID = process.pid + 1
+
+/**
+A port nothing holds at the moment
+*/
+async function freePort(): Promise<number> {
+  const port = await takenPort()
+  await new Promise((resolve) => holders.pop()?.close(resolve))
+  return port
+}
+
+/**
+Has the next write of the settings file wait, and answers how to let it through
+*/
+function holdNextSave() {
+  const { writeMcpSettings } = settingsFile
+  const begun = Promise.withResolvers<undefined>()
+  const released = Promise.withResolvers<undefined>()
+  const write = vi
+    .spyOn(settingsFile, 'writeMcpSettings')
+    .mockImplementationOnce(async (...args) => {
+      begun.resolve(undefined)
+      await released.promise
+      await writeMcpSettings(...args)
+    })
+  return {
+    write,
+    begun: begun.promise,
+    release: () => {
+      released.resolve(undefined)
+    }
+  }
+}
+
+describe('process of the MCP server in its settings file, at a start', () => {
+  beforeEach(prepare)
+
+  afterEach(clear)
+
+  it.each([
+    ['names another process', { pid: OLD_PID }],
+    ['names none', {}]
+  ])('is this one, on the port it had, when the file %s', async (_name, before) => {
+    expect.assertions(1)
+
+    const port = await freePort()
+    save({ enabled: true, port, ...before })
+    const controller = await started()
+    const during = saved()
+    await controller.stop()
+
+    expect(during).toStrictEqual({ enabled: true, port, key: KEY, pid: process.pid })
+  })
+
+  it('may be missing: the server listens all the same, and the log says so', async () => {
+    expect.assertions(4)
+
+    const port = await freePort()
+    save({ enabled: true, port, pid: OLD_PID })
+    vi.spyOn(settingsFile, 'writeMcpSettings').mockRejectedValueOnce(new Error('disk full'))
+    const controller = await started()
+
+    await expect(controller.status()).resolves.toMatchObject({ state: 'listening' })
+    expect(saved()).toStrictEqual({ enabled: true, port, key: KEY, pid: OLD_PID })
+
+    await controller.stop()
+
+    expect(log.info.mock.calls).toStrictEqual([[`[mcp] Listening on 127.0.0.1:${String(port)}`]])
+    expect(log.warn.mock.calls).toStrictEqual([
+      ['[mcp] The relay will not connect, as the settings do not name this process: disk full']
+    ])
+  })
+
+  it('is none when the port is taken', async () => {
+    expect.assertions(1)
+
+    const port = await takenPort()
+    save({ enabled: true, port, pid: OLD_PID })
+    await started()
+
+    expect(saved()).toStrictEqual({ enabled: true, port, key: KEY })
+  })
+})
+
+describe('process of the MCP server in its settings file, at the end of the app', () => {
+  beforeEach(prepare)
+
+  afterEach(clear)
+
+  it('is taken out, and nothing else', async () => {
+    expect.assertions(2)
+
+    const port = await freePort()
+    save({ enabled: true, port })
+    const controller = await started()
+    await controller.stop()
+
+    expect(saved()).toStrictEqual({ enabled: true, port, key: KEY })
+    expect(log.warn).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['is off', { enabled: false }],
+    ['is damaged', { enabled: 'yes' }]
+  ])('writes nothing when the file %s and names none', async (_name, settings) => {
+    expect.assertions(1)
+
+    save(settings)
+    const write = vi.spyOn(settingsFile, 'writeMcpSettings')
+    const controller = await started()
+    await controller.stop()
+
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('stays when that cannot be saved, which is only logged', async () => {
+    expect.assertions(3)
+
+    save({ enabled: true, port: await freePort() })
+    const controller = await started()
+    vi.spyOn(settingsFile, 'writeMcpSettings').mockRejectedValueOnce(new Error('disk full'))
+
+    await expect(controller.stop()).resolves.toBeUndefined()
+    expect(saved()).toMatchObject({ pid: process.pid })
+    expect(log.warn.mock.calls).toStrictEqual([
+      ['[mcp] This process could not be taken out of the settings: disk full']
+    ])
+  })
+
+  it('does not hold the app open when the disk does not answer', async () => {
+    expect.assertions(2)
+
+    save({ enabled: true, port: await freePort() })
+    const controller = await started()
+    const { begun, release } = holdNextSave()
+    const stopped = controller.stop()
+    await begun
+
+    await expect(stopped).resolves.toBeUndefined()
+
+    release()
+    await expect.poll(saved).not.toHaveProperty('pid')
+  })
+
+  it.each([
+    ['key', { newKey: true }],
+    ['port', { newPort: true }]
+  ] as const)(
+    'is left alone while a new %s is being saved, which is kept',
+    async (_name, change) => {
+      expect.assertions(5)
+
+      const port = await freePort()
+      save({ enabled: true, port })
+      const controller = await started()
+      const { write, begun, release } = holdNextSave()
+      const changed = controller.configure(change)
+      await begun
+
+      await expect(controller.stop()).resolves.toBeUndefined()
+
+      release()
+      await changed
+      // Runs after every step that was asked for before it, a write by the end of the app too
+      await expect(controller.copyConnection()).rejects.toThrow('The MCP server is not on')
+
+      const sent = write.mock.lastCall?.[1]
+
+      expect(write).toHaveBeenCalledTimes(1)
+      expect(saved()).toStrictEqual(sent)
+      expect(sent?.key).not.toBe(KEY)
+    }
+  )
 })

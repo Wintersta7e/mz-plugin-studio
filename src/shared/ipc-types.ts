@@ -396,7 +396,8 @@ interface McpAPI {
   */
   configure: Invoker<typeof IPC_CHANNELS.MCP_CONFIGURE>
   /**
-  Has main put the server's address and access key on the clipboard; rejects unless it listens
+  Has main put the server's address and access key on the clipboard, on Windows with how to start
+  the relay; rejects unless it listens
   */
   copyConnection: Invoker<typeof IPC_CHANNELS.MCP_COPY_CONNECTION>
   /**

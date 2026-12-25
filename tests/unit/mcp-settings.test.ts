@@ -66,6 +66,10 @@ describe('settings file of the MCP server', () => {
     ['port 0', JSON.stringify({ enabled: true, port: 0, key: KEY })],
     ['port 65536', JSON.stringify({ enabled: true, port: 65_536, key: KEY })],
     ['half a port', JSON.stringify({ enabled: true, port: 1.5, key: KEY })],
+    ['process 0', JSON.stringify({ enabled: true, key: KEY, pid: 0 })],
+    ['half a process', JSON.stringify({ enabled: true, key: KEY, pid: 1.5 })],
+    ['a process that is text', JSON.stringify({ enabled: true, key: KEY, pid: '4242' })],
+    ['a process that is null', `{"enabled":true,"key":"${KEY}","pid":null}`],
     ['a field it does not know', JSON.stringify({ enabled: true, key: KEY, host: '0.0.0.0' })]
   ])('refuses %s as a whole', async (_name, text) => {
     expect.hasAssertions()
@@ -75,7 +79,9 @@ describe('settings file of the MCP server', () => {
 
   it.each([
     ['without a port', { enabled: false, key: KEY }],
-    ['with a port', { enabled: true, port: 65_535, key: KEY }]
+    ['with a port', { enabled: true, port: 65_535, key: KEY }],
+    ['with a process', { enabled: true, port: 65_535, key: KEY, pid: 4242 }],
+    ['with a process and no port', { enabled: true, key: KEY, pid: 1 }]
   ])('reads back what it wrote, %s', async (_name, settings) => {
     expect.assertions(2)
 

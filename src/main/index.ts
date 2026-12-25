@@ -135,6 +135,12 @@ function createController(): McpController {
   return createMcpController({
     userData: app.getPath('userData'),
     appVersion: app.getVersion(),
+    host: {
+      platform: process.platform,
+      // Set by the portable exe, which unpacks the app elsewhere and starts it there
+      portableDirectory: process.env['PORTABLE_EXECUTABLE_DIR'],
+      appData: app.getPath('appData')
+    },
     log,
     dialog,
     writeClipboard: async (text) => clipboard.writeText(text),

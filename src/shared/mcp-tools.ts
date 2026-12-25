@@ -34,6 +34,16 @@ The file in the app's user data folder that keeps whether the server is on, its 
 export const MCP_SETTINGS_FILE = 'mcp-server.json'
 
 /**
+The program that a client starts to reach the server over stdio; Windows only
+*/
+export const MCP_RELAY_FILE = 'mz-plugin-studio-mcp-relay.exe'
+
+/**
+The app's user data folder by name, where the relay looks unless it is told another folder
+*/
+export const MCP_RELAY_DATA_FOLDER = 'mz-plugin-studio'
+
+/**
 Largest request body the server reads: room for the custom code of a very large plugin
 */
 export const MCP_MAX_REQUEST_BYTES = 1_048_576

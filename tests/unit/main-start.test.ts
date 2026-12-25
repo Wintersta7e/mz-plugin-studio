@@ -481,23 +481,36 @@ async function callInWindow(url: string): Promise<{ answer: Promise<string> }> {
   return { answer }
 }
 
+const mcpSettings = (): unknown => JSON.parse(readFileSync(profile('mcp-server.json'), 'utf8'))
+
+/**
+Waits for the app to go on with the quit it held back, by which it is done with its settings file
+*/
+async function expectQuit(): Promise<void> {
+  await expect.poll(() => fake.calls).toContain('app.quit')
+}
+
 describe('main start: MCP server', () => {
   beforeEach(prepare)
 
   afterEach(finish)
 
   it('starts it after the window when it is turned on, and ends it with the app', async () => {
-    expect.assertions(4)
+    expect.assertions(7)
 
     const { line, url } = await startListening()
 
     expect(fake.calls.indexOf('log Main window created')).toBeLessThan(fake.calls.indexOf(line))
+    expect(mcpSettings()).toMatchObject({ pid: process.pid })
     // Without the key it is turned away, which also shows it is there
     await expect(fetch(url)).resolves.toMatchObject({ status: 405 })
 
     isQuitHeldBack()
 
     await expect.poll(async () => isAnswered(url)).toBe(false)
+    await expectQuit()
+
+    expect(mcpSettings()).not.toHaveProperty('pid')
   })
 
   it('answers a running call before the app goes, and holds the app back only once', async () => {
@@ -530,7 +543,7 @@ describe('main start: MCP server', () => {
   it.each(['did-start-loading', 'render-process-gone', 'closed'])(
     'answers a running call when its page is gone: %s',
     async (event) => {
-      expect.assertions(4)
+      expect.assertions(5)
 
       const { url } = await startListening()
       const { answer } = await callInWindow(url)
@@ -541,6 +554,7 @@ describe('main start: MCP server', () => {
       isQuitHeldBack()
 
       await expect.poll(async () => isAnswered(url)).toBe(false)
+      await expectQuit()
     }
   )
 })

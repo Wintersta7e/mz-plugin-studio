@@ -1,5 +1,5 @@
 // The MCP server's settings file in the app's user data folder: whether the server is on, its
-// port and its access key. Only main reads or writes it.
+// port, its access key and the process that listens. Only main writes it; the relay reads it too.
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -15,6 +15,11 @@ export interface McpSettings {
   */
   port?: number
   key: string
+  /**
+  The process that listens on the port; none while nothing does. The relay hands the key to no
+  other. An app that crashed leaves its own behind.
+  */
+  pid?: number
 }
 
 /**
@@ -32,17 +37,35 @@ const KEY = /^[0-9a-f]{64}$/
 Readable by the user alone, as the file holds the key
 */
 const PRIVATE_MODE = 0o600
-const FIELDS: ReadonlySet<string> = new Set(['enabled', 'port', 'key'])
+const FIELDS: ReadonlySet<string> = new Set(['enabled', 'port', 'key', 'pid'])
 
 const isPort = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 65_535
 
+const isPid = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
+
 function checkSettings(value: unknown): McpSettings | undefined {
   if (!isRecord(value) || Object.keys(value).some((field) => !FIELDS.has(field))) return undefined
-  const { enabled, port, key } = value
+  const { enabled, port, key, pid } = value
   if (typeof enabled !== 'boolean' || typeof key !== 'string' || !KEY.test(key)) return undefined
-  if (port === undefined) return { enabled, key }
-  return isPort(port) ? { enabled, port, key } : undefined
+  if (port !== undefined && !isPort(port)) return undefined
+  if (pid !== undefined && !isPid(pid)) return undefined
+  return {
+    enabled,
+    ...(port !== undefined && { port }),
+    key,
+    ...(pid !== undefined && { pid })
+  }
+}
+
+/**
+The settings while nothing listens
+*/
+export function withoutPid(settings: McpSettings): McpSettings {
+  const others = { ...settings }
+  delete others.pid
+  return others
 }
 
 export async function readMcpSettings(directory: string): Promise<McpSettingsRead> {

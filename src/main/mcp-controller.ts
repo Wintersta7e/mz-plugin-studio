@@ -1,6 +1,7 @@
 // Turns the MCP server on and off, and decides whether it listens at a start: only when its
 // settings file says the user turned it on. It hands the endpoint in `mcp/` the key and the app's
 // version, as that folder reads no file.
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { Dialog } from 'electron'
 import type { McpConfigureChange } from '../shared/ipc-types'
 import {
@@ -10,7 +11,14 @@ import {
   type McpToolCall,
   type McpToolResult
 } from '../shared/mcp-tools'
-import { createMcpKey, readMcpSettings, writeMcpSettings, type McpSettings } from './mcp-settings'
+import { connectionText, type McpHost } from './mcp-connection'
+import {
+  createMcpKey,
+  readMcpSettings,
+  withoutPid,
+  writeMcpSettings,
+  type McpSettings
+} from './mcp-settings'
 import { createCallQueue, type CallQueue } from './mcp/calls'
 import type { McpLog } from './mcp/protocol'
 import { createMcpServer, type McpServer } from './mcp/server'
@@ -21,6 +29,7 @@ interface McpControllerDependencies {
   */
   userData: string
   appVersion: string
+  host: McpHost
   log: McpLog
   dialog: Pick<Dialog, 'showMessageBox'>
   writeClipboard: (text: string) => Promise<void>
@@ -50,7 +59,8 @@ export interface McpController {
   */
   configure(change: McpConfigureChange): Promise<McpStatus>
   /**
-  Puts the address and the key on the clipboard; rejects unless the server listens
+  Puts the address and the key on the clipboard, on Windows with how to start the relay; rejects
+  unless the server listens
   */
   copyConnection(): Promise<void>
   /**
@@ -128,7 +138,14 @@ async function cutOff({ calls, server }: Running, how: 'close' | 'dropConnection
 }
 
 /**
+`settings` with this process while it listens, and with none while it does not
+*/
+const withPid = ({ status }: Running, settings: McpSettings): McpSettings =>
+  status.state === 'listening' ? { ...settings, pid: process.pid } : withoutPid(settings)
+
+/**
 Listens as `settings` say, on a free port when they name none; answers them with the port it got
+and the process that has it
 */
 async function listen(mcp: Running, settings: McpSettings): Promise<McpSettings> {
   await cutOff(mcp, 'close')
@@ -136,13 +153,13 @@ async function listen(mcp: Running, settings: McpSettings): Promise<McpSettings>
   try {
     const port = await mcp.server.listen(settings.port ?? 0)
     mcp.status = { state: 'listening', url: `http://127.0.0.1:${String(port)}${MCP_PATH}` }
-    return { ...settings, port }
+    return withPid(mcp, { ...settings, port })
   } catch (error) {
     mcp.status = isPortRefused(error)
       ? { state: 'port-in-use' }
       : { state: 'error', error: reasonOf(error) }
     mcp.log.warn(`[mcp] Not listening: ${reasonOf(error)}`)
-    return settings
+    return withPid(mcp, settings)
   }
 }
 
@@ -161,11 +178,22 @@ async function startSaved(mcp: Running): Promise<void> {
   }
   if (!read.settings.enabled) return
   const settings = await listen(mcp, read.settings)
+  const isPortKept = settings.port === read.settings.port
   try {
-    // The port is what clients are set up with, so one that cannot be kept is not served
-    if (settings.port !== read.settings.port) await writeMcpSettings(userData, settings, true)
+    if (!isPortKept || settings.pid !== read.settings.pid) {
+      await writeMcpSettings(userData, settings, true)
+    }
     logListening(mcp, settings.port)
   } catch (error) {
+    if (isPortKept) {
+      // Only the relay asks for the process, and it is not the only way in
+      logListening(mcp, settings.port)
+      log.warn(
+        `[mcp] The relay will not connect, as the settings do not name this process: ${reasonOf(error)}`
+      )
+      return
+    }
+    // The port is what clients are set up with, so one that cannot be kept is not served
     await cutOff(mcp, 'close')
     mcp.status = { state: 'error', error: reasonOf(error) }
     log.warn(`[mcp] Not listening: ${reasonOf(error)}`)
@@ -203,7 +231,7 @@ async function saveOff(userData: string): Promise<string | undefined> {
   // With no file, or a damaged one, the next start finds the server off anyway
   if (read.kind !== 'ok') return undefined
   try {
-    await writeMcpSettings(userData, { ...read.settings, enabled: false }, true)
+    await writeMcpSettings(userData, { ...withoutPid(read.settings), enabled: false }, true)
     return undefined
   } catch (error) {
     return reasonOf(error)
@@ -229,7 +257,7 @@ async function turnOff(mcp: Running): Promise<McpStatus> {
 async function takeNewKey(mcp: Running, settings: McpSettings): Promise<McpStatus> {
   const key = createMcpKey()
   try {
-    await writeMcpSettings(mcp.userData, { ...settings, key }, true)
+    await writeMcpSettings(mcp.userData, withPid(mcp, { ...settings, key }), true)
   } catch (error) {
     return refused(mcp, reasonOf(error))
   }
@@ -264,25 +292,56 @@ async function renew(mcp: Running, part: 'key' | 'port'): Promise<McpStatus> {
 }
 
 /**
-Answers a function that runs each step once every earlier one is through, failed or not
+How long the end of the app waits for the settings file at most
 */
-function createTurns(): <T>(step: () => Promise<T>) => Promise<T> {
-  const queue = { last: Promise.resolve() }
-  return async (step) => {
-    const { last } = queue
-    const turn = Promise.withResolvers<undefined>()
-    queue.last = turn.promise
-    await last
-    try {
-      return await step()
-    } finally {
-      turn.resolve(undefined)
-    }
+const LAST_WRITE_MS = 500
+
+/**
+Takes the process out of the settings file; never rejects
+*/
+async function forgetPid({ userData, log }: Running): Promise<void> {
+  const read = await readMcpSettings(userData)
+  if (read.kind !== 'ok' || read.settings.pid === undefined) return
+  try {
+    await writeMcpSettings(userData, withoutPid(read.settings), true)
+  } catch (error) {
+    log.warn(`[mcp] This process could not be taken out of the settings: ${reasonOf(error)}`)
+  }
+}
+
+interface Turns {
+  /**
+  Runs a step once every earlier one is through, failed or not
+  */
+  inTurn: <T>(step: () => Promise<T>) => Promise<T>
+  /**
+  No step runs or waits
+  */
+  isIdle: () => boolean
+}
+
+function createTurns(): Turns {
+  const queue = { last: Promise.resolve(), open: 0 }
+  return {
+    inTurn: async (step) => {
+      const { last } = queue
+      const turn = Promise.withResolvers<undefined>()
+      queue.last = turn.promise
+      queue.open += 1
+      await last
+      try {
+        return await step()
+      } finally {
+        queue.open -= 1
+        turn.resolve(undefined)
+      }
+    },
+    isIdle: () => queue.open === 0
   }
 }
 
 export function createMcpController(dependencies: McpControllerDependencies): McpController {
-  const { userData, appVersion, log, dialog, writeClipboard, sendCall } = dependencies
+  const { userData, appVersion, host, log, dialog, writeClipboard, sendCall } = dependencies
   const calls = createCallQueue({ send: sendCall, log })
   const server = createMcpServer({
     getKey: () => mcp.key,
@@ -291,7 +350,7 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
     log
   })
   const mcp: Running = { server, calls, userData, log, status: { state: 'off' }, key: '' }
-  const inTurn = createTurns()
+  const { inTurn, isIdle } = createTurns()
   const begun = { start: Promise.resolve() }
 
   return {
@@ -301,8 +360,17 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
     },
     // Not in turn: a question to the user that is still open would hold back the end of the app
     stop: async () => {
+      // A change under way may be about to save a new key or port, which a second write could undo.
+      // The process then stays in the file, as after a crash.
+      const forgotten = isIdle()
+        ? Promise.race([
+            inTurn(async () => forgetPid(mcp)),
+            sleep(LAST_WRITE_MS, undefined, { ref: false })
+          ])
+        : undefined
       await cutOff(mcp, 'close')
       mcp.status = { state: 'off' }
+      await forgotten
     },
     status: async () => {
       await begun.start
@@ -317,7 +385,7 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
       inTurn(async () => {
         const { url } = mcp.status
         if (url === undefined) throw new Error('The MCP server is not on')
-        await writeClipboard(`URL: ${url}\nAuthorization: Bearer ${mcp.key}\n`)
+        await writeClipboard(await connectionText({ url, key: mcp.key }, userData, host))
       }),
     attach: () => {
       calls.attach()

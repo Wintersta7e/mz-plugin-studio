@@ -67,6 +67,7 @@ interface Saved {
   enabled?: unknown
   port?: unknown
   key?: unknown
+  pid?: unknown
 }
 
 function saved(): Saved {
@@ -76,7 +77,10 @@ function saved(): Saved {
   return settings
 }
 
-async function prepare(settings?: Saved | string): Promise<void> {
+async function prepare(
+  settings?: Saved | string,
+  platform: NodeJS.Platform = 'linux'
+): Promise<void> {
   const directory = mkdtempSync(path.join(tmpdir(), 'mcp-ipc-'))
   if (settings !== undefined) {
     const text = typeof settings === 'string' ? settings : JSON.stringify(settings)
@@ -86,6 +90,7 @@ async function prepare(settings?: Saved | string): Promise<void> {
   const controller = createMcpController({
     userData: directory,
     appVersion: '1.2.3',
+    host: { platform, portableDirectory: directory, appData: directory },
     log,
     dialog,
     writeClipboard,
@@ -431,6 +436,7 @@ describe('changing the MCP server while it is on', () => {
       enabled: true,
       port: expect.any(Number) as unknown,
       key: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
+      pid: process.pid,
       isOldPort: false
     })
 
@@ -455,6 +461,73 @@ describe('changing the MCP server while it is on', () => {
     })
     await expect(pingStatus(url, KEY)).resolves.toBe(200)
     await expect(configure({ enabled: false })).resolves.toStrictEqual({ state: 'off' })
+  })
+})
+
+/**
+A process id that is not this one's, as a crash leaves in the file
+*/
+const OLD_PID = process.pid + 1
+
+describe('process of the MCP server in its settings file', () => {
+  beforeEach(clear)
+
+  afterEach(finish)
+
+  it('is there once the server is turned on, and gone once it is turned off', async () => {
+    expect.assertions(2)
+
+    await prepare()
+    await turnOn()
+    const { port, key, pid } = saved()
+
+    expect(pid).toBe(process.pid)
+
+    await configure({ enabled: false })
+
+    expect(saved()).toStrictEqual({ enabled: false, port, key })
+  })
+
+  it.each([
+    ['key', { newKey: true }],
+    ['port', { newPort: true }]
+  ])('is this one after a new %s, even if the start could not save it', async (_name, change) => {
+    expect.assertions(2)
+
+    await prepare({ enabled: true, key: KEY })
+    const { port } = saved()
+    writeFileSync(file(), JSON.stringify({ enabled: true, port, key: KEY, pid: OLD_PID }))
+    await configure(change)
+
+    const { key, pid } = saved()
+
+    expect(pid).toBe(process.pid)
+    expect(key).not.toBe(KEY)
+  })
+
+  it('is none after a new key while the port is taken', async () => {
+    expect.assertions(3)
+
+    const port = await takenPort()
+    await prepare({ enabled: true, port, key: KEY })
+    writeFileSync(file(), JSON.stringify({ enabled: true, port, key: KEY, pid: OLD_PID }))
+
+    await expect(configure({ newKey: true })).resolves.toStrictEqual({ state: 'port-in-use' })
+
+    const { key, ...others } = saved()
+
+    expect(others).toStrictEqual({ enabled: true, port })
+    expect(key).not.toBe(KEY)
+  })
+
+  it('is none when the server is turned on and does not get its port', async () => {
+    expect.assertions(2)
+
+    const port = await takenPort()
+    await prepare({ enabled: false, port, key: KEY, pid: OLD_PID })
+
+    await expect(turnOn()).resolves.toStrictEqual({ state: 'port-in-use' })
+    expect(saved()).toStrictEqual({ enabled: true, port, key: KEY })
   })
 })
 
@@ -575,6 +648,23 @@ describe('requests about the MCP server', () => {
     await expect(invoke('mcp:copy-connection')).resolves.toBeUndefined()
     expect(writeClipboard.mock.calls).toStrictEqual([
       [`URL: ${url}\nAuthorization: Bearer ${KEY}\n`]
+    ])
+  })
+
+  it('copies how to start the relay as well on Windows, for this data folder', async () => {
+    expect.assertions(2)
+
+    await prepare({ enabled: true, key: KEY }, 'win32')
+    const url = await address()
+    const { directory } = running()
+    const relay = path.join(directory, 'mz-plugin-studio-mcp-relay.exe')
+    writeFileSync(relay, '')
+
+    await expect(invoke('mcp:copy-connection')).resolves.toBeUndefined()
+    expect(writeClipboard.mock.calls).toStrictEqual([
+      [
+        `URL: ${url}\nAuthorization: Bearer ${KEY}\nCommand, for a client that starts a program instead: "${relay}" --data-dir "${directory}"\n`
+      ]
     ])
   })
 
