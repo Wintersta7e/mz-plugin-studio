@@ -419,6 +419,40 @@ export async function queueDialog<M extends DialogMethod>(
   if (!isQueued) throw new Error('e2e dialog stub: queueDialog before stubDialogs')
 }
 
+/**
+Keeps the next message box open until `release`: it is answered from the queue, and counted among
+the calls, only then
+*/
+export async function holdMessageBox(
+  app: ElectronApplication
+): Promise<{ opened: () => Promise<void>; release: () => Promise<void> }> {
+  const held = await app.evaluateHandle(({ dialog }) => {
+    const opened = Promise.withResolvers<undefined>()
+    const released = Promise.withResolvers<undefined>()
+    const showMessageBox = dialog.showMessageBox.bind(dialog)
+    Object.assign(dialog, {
+      showMessageBox: async (...args: unknown[]): Promise<unknown> => {
+        Object.assign(dialog, { showMessageBox })
+        opened.resolve(undefined)
+        await released.promise
+        const answer: unknown = Reflect.apply(showMessageBox, undefined, args)
+        return answer
+      }
+    })
+    return { opened, released }
+  })
+  return {
+    opened: async () => {
+      await held.evaluate(async ({ opened }) => opened.promise)
+    },
+    release: async () => {
+      await held.evaluate(({ released }) => {
+        released.resolve(undefined)
+      })
+    }
+  }
+}
+
 export async function dialogCalls(app: ElectronApplication): Promise<DialogCall[]> {
   return app.evaluate(() => globalThis.e2eDialogs?.calls ?? [])
 }

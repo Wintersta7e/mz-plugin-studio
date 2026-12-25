@@ -1,6 +1,7 @@
 // What a flow needs to be a client of the app's MCP server: turning it on, its settings file, the
 // official client, a bare request, and what a call changed on disk. The key stays in this process:
 // what is handed to the page or to main ends up in a kept trace.
+import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { request } from 'node:http'
 import path from 'node:path'
@@ -12,7 +13,7 @@ import {
   type McpStatus,
   type McpToolRequest
 } from '../../src/shared/mcp-tools'
-import { isRecord, queueDialog, type LaunchedApp } from './app'
+import { field, isList, isRecord, queueDialog, type LaunchedApp } from './app'
 
 export interface McpAccess {
   url: string
@@ -80,7 +81,10 @@ export interface ToolAnswer {
   value: unknown
 }
 
-const toolAnswer = (result: unknown): ToolAnswer => {
+/**
+The answer in `result`, all that the client got for a call
+*/
+export const toolAnswer = (result: unknown): ToolAnswer => {
   if (!isRecord(result)) throw new TypeError('a tool call was answered without a result')
   return { isError: result['isError'] === true, value: result['structuredContent'] }
 }
@@ -90,6 +94,20 @@ export async function callTool(
   { tool, args }: McpToolRequest
 ): Promise<ToolAnswer> {
   return toolAnswer(await client.callTool({ name: tool, arguments: { ...args } }))
+}
+
+export function textAt(value: unknown, ...keys: string[]): string {
+  let found = value
+  for (const key of keys) found = field(found, key)
+  if (typeof found !== 'string') throw new TypeError(`no text at ${keys.join('.')}`)
+  return found
+}
+
+export function listAt(value: unknown, ...keys: string[]): unknown[] {
+  let found = value
+  for (const key of keys) found = field(found, key)
+  if (!isList(found)) throw new TypeError(`no list at ${keys.join('.')}`)
+  return found
 }
 
 /**
@@ -152,6 +170,9 @@ export async function callOnce(
   if (status !== 200 || !isRecord(parsed)) throw new Error(`HTTP ${String(status)}: ${body}`)
   return toolAnswer(parsed['result'])
 }
+
+export const sha256 = (file: string): string =>
+  createHash('sha256').update(readFileSync(file)).digest('hex')
 
 type Manifest = Map<string, { size: number; mtimeNs: bigint }>
 

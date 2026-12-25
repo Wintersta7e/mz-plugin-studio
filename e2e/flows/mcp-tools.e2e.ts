@@ -1,7 +1,6 @@
 // The MCP server of the running app, asked as its clients ask it: every tool and every edit does
 // its work without a dialog, only a save writes, and only its one file; the tab in use stays as the
 // user has it; the server is on only once the user agreed, and no call runs in a window not ready.
-import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -26,7 +25,6 @@ import {
   expect,
   field,
   flushSavedState,
-  isList,
   isRecord,
   launchTwin,
   loadFixtureProject,
@@ -46,10 +44,13 @@ import {
   changedFiles,
   connectClient,
   enableMcp,
+  listAt,
   projectManifest,
   readSettingsFile,
   settingsFile,
+  sha256,
   statusFor,
+  textAt,
   type ToolAnswer
 } from '../fixtures/mcp'
 import { listListeningSockets } from '../fixtures/sockets'
@@ -103,23 +104,6 @@ const OPERATIONS: readonly McpEditOperation[] = [
   { op: 'setCustomCode', code: OWN_CODE },
   TEMPLATE
 ]
-
-const sha256 = (file: string): string =>
-  createHash('sha256').update(readFileSync(file)).digest('hex')
-
-function textAt(value: unknown, ...keys: string[]): string {
-  let found = value
-  for (const key of keys) found = field(found, key)
-  if (typeof found !== 'string') throw new TypeError(`no text at ${keys.join('.')}`)
-  return found
-}
-
-function listAt(value: unknown, ...keys: string[]): unknown[] {
-  let found = value
-  for (const key of keys) found = field(found, key)
-  if (!isList(found)) throw new TypeError(`no list at ${keys.join('.')}`)
-  return found
-}
 
 const configure = async (page: Page, change: McpConfigureChange): Promise<McpStatus> =>
   page.evaluate(async (asked) => globalThis.api.mcp.configure(asked), change)
