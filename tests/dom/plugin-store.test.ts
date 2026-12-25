@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPersistedState, isRecord } from '../../src/renderer/src/stores/persist'
+import { flushPersistedState } from '../../src/renderer/src/stores/persist'
+import { isRecord } from '../../src/shared/unknown-value'
 import { usePluginStore } from '../../src/renderer/src/stores/plugin-store'
 import {
   createEmptyPlugin,

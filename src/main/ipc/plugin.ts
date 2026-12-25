@@ -16,6 +16,7 @@ import {
   type SkippedPluginFile
 } from '../../shared/ipc-types'
 import { extractOverrides } from '../../shared/override-extractor'
+import { reasonOf } from '../../shared/unknown-value'
 import {
   assertSafeFilePath,
   assertSafeFilename,
@@ -217,10 +218,7 @@ export async function loadPluginFile(projectPath: string, filename: string): Pro
   } catch (error) {
     if (!(error instanceof NotUtf8Error))
       log.error(`[plugin:load] Failed to load ${filename}:`, error)
-    throw new Error(
-      `Failed to load plugin "${filename}": ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error }
-    )
+    throw new Error(`Failed to load plugin "${filename}": ${reasonOf(error)}`, { cause: error })
   }
 }
 
@@ -278,10 +276,7 @@ function parsePluginText(content: string): PluginDefinition {
     return PluginParser.parsePlugin(content)
   } catch (error) {
     log.error('[plugin:parse] Failed to parse plugin:', error)
-    throw new Error(
-      `Failed to parse plugin: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error }
-    )
+    throw new Error(`Failed to parse plugin: ${reasonOf(error)}`, { cause: error })
   }
 }
 

@@ -4,6 +4,7 @@
 // write that fails is reported and retried instead of thrown out of `set()`.
 import log from 'electron-log/renderer'
 import type { PersistOptions, PersistStorage } from 'zustand/middleware'
+import { isRecord, reasonOf } from '../../../shared/unknown-value'
 import { useToastStore } from './toast-store'
 
 /**
@@ -206,10 +207,6 @@ export function formatRestoreReport(entries: RestoreReportEntry[]): string {
         ]),
     `Backups can be exported or deleted in ${BACKUPS_PLACE}.`
   ].join(' ')
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export const checkString: FieldCheck<string> = (value) =>
@@ -457,10 +454,6 @@ const flushesInSteps = new Map<PersistedKey, ReturnType<typeof setTimeout>>()
 // Whether storage took a write that main was not yet asked to put on disk
 const disk: { hasUnsavedWrite: boolean } = { hasUnsavedWrite: false }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 // The notice each store's failed write showed last, so a held close can show it again
 const failureNotices = new Map<PersistedKey, string>()
 
@@ -477,7 +470,7 @@ function reportFailedWrite(name: PersistedKey, error: unknown): void {
     shownFailures.add(name)
     showFailure(
       name,
-      `Recent changes to ${area} could not be saved (${errorText(error)}); saving is tried again at the next change. Nothing was deleted.`
+      `Recent changes to ${area} could not be saved (${reasonOf(error)}); saving is tried again at the next change. Nothing was deleted.`
     )
     return
   }

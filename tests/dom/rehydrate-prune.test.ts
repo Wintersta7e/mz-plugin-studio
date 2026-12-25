@@ -1,7 +1,7 @@
 // Raw-mode switches saved for tabs that are no longer open are dropped when the stores load,
 // both from the ui store's state and from what it saved; a load with none to drop saves nothing.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { isRecord } from '../../src/renderer/src/stores/persist'
+import { isRecord } from '../../src/shared/unknown-value'
 import { createEmptyPlugin } from '../../src/shared/types/plugin'
 import { flushStores, flushPrune, resetStoreModules, seed } from './support/load-persisted'
 

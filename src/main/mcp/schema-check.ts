@@ -1,6 +1,7 @@
 // Checks a value against the part of JSON Schema the tools' published schemas use, so that what a
 // client reads in a schema is also what a call is held to: no tool has a second list of checks.
 import type { McpSchema } from '../../shared/mcp-tools'
+import { isRecord } from '../../shared/unknown-value'
 
 /**
 Every keyword the check below reads; `description` says nothing to check
@@ -48,10 +49,6 @@ near as many, and past about a thousand a call never reaches the window's page, 
 answers it.
 */
 const MAX_DEPTH = 32
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 const isList = (value: unknown): value is unknown[] => Array.isArray(value)
 

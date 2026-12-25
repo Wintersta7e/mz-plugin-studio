@@ -1,6 +1,6 @@
 // Typed views of persisted state: the store hooks the last `loadStores` imported, and saved JSON
 // read through checks, so a wrong shape fails by name instead of a cast hiding it.
-import { isRecord } from '../../../src/renderer/src/stores/persist'
+import { isRecord } from '../../../src/shared/unknown-value'
 import type { usePluginStore } from '../../../src/renderer/src/stores/plugin-store'
 import type { useSettingsStore } from '../../../src/renderer/src/stores/settings-store'
 import type { useUIStore } from '../../../src/renderer/src/stores/ui-store'

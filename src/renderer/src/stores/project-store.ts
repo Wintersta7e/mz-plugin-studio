@@ -23,6 +23,7 @@ import { validateDependencies, type DependencyReport } from '../lib/dependency-a
 import { detectConflicts, type ConflictReport } from '../lib/conflict-detector'
 import mzClasses from '../data/mz-classes.json'
 import type { SkippedPluginFile } from '../../../shared/ipc-types'
+import { reasonOf } from '../../../shared/unknown-value'
 
 /**
 A loaded project's game data: the project's lists, without its path, title and map list
@@ -117,7 +118,7 @@ async function scanFindings(path: string): Promise<ReturnType<typeof noFindings>
     }
   } catch (error) {
     log.error('Dependency scan failed:', error)
-    return { ...noFindings(), scanFailure: error instanceof Error ? error.message : String(error) }
+    return { ...noFindings(), scanFailure: reasonOf(error) }
   }
 }
 

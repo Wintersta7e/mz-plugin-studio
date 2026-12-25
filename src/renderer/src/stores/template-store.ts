@@ -4,10 +4,10 @@ import {
   checkArrayOf,
   checkString,
   definePersist,
-  isRecord,
   type FieldCheck,
   type MigrationStep
 } from './persist'
+import { isRecord } from '../../../shared/unknown-value'
 
 interface TemplateStoreState {
   favorites: string[] // template IDs

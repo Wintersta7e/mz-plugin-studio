@@ -20,7 +20,7 @@ import type {
   MZTroop
 } from '../../shared/types/mz'
 import { isFileNotFound } from '../file-access'
-import { isRecord } from '../ipc/arguments'
+import { isRecord } from '../../shared/unknown-value'
 
 /**
 Text read from a data file: text as written, anything else (a number, a list, null) as empty.

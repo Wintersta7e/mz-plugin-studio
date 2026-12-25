@@ -43,6 +43,7 @@ import { ExportMenu } from './ExportMenu'
 import { PreviewToggle } from './PreviewToggle'
 import { cn, refusalReason, userMessage } from '../../lib/utilities'
 import type { PluginBaseline, PluginDefinition } from '../../types/plugin'
+import { reasonOf } from '../../../../shared/unknown-value'
 import log from 'electron-log/renderer'
 
 const RAW_UNAVAILABLE = 'Raw mode unavailable: plugin was not imported from a file'
@@ -144,7 +145,7 @@ function usePreviewOutput(
       log.error('Code generation error:', error)
       return {
         ok: true,
-        code: `// Code generation error: ${error instanceof Error ? error.message : String(error)}`,
+        code: `// Code generation error: ${reasonOf(error)}`,
         parseError: null,
         engineResidual: []
       }

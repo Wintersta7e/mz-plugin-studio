@@ -15,6 +15,7 @@ import {
   isUncText,
   type PlatformPath
 } from '../../shared/path-safety'
+import { isRecord, reasonOf } from '../../shared/unknown-value'
 import { replaceFile } from '../atomic-write'
 import {
   getCurrentProjectRoot,
@@ -25,7 +26,7 @@ import {
   recordWriteGrant
 } from '../file-access'
 import { ProjectParser } from '../services/project-parser'
-import { checkFilters, invalidArguments, isFilterExtension, isRecord } from './arguments'
+import { checkFilters, invalidArguments, isFilterExtension } from './arguments'
 import type { InvokeHandlers } from './registration'
 
 /**
@@ -509,9 +510,6 @@ function isDialogKind(kind: string): boolean {
   const extension = /^(?:open-file|save-file):\.(.+)$/.exec(kind)?.[1]
   return extension !== undefined && isFilterExtension(extension)
 }
-
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
 
 /**
 The folders kept in `file`, by kind, oldest choice first. Only known kinds and local absolute

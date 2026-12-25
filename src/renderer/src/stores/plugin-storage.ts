@@ -5,7 +5,6 @@
 // then the index, then removes the keys of closed tabs and replaced content, so a flush cut off at
 // any write still loads each tab whole.
 import {
-  isRecord,
   schemaOf,
   type FieldPath,
   type SavedKeys,
@@ -13,6 +12,7 @@ import {
   type WritePlan,
   type WriteStep
 } from './persist'
+import { isRecord } from '../../../shared/unknown-value'
 
 const INDEX_KEY = 'mz-plugin-studio-plugin'
 

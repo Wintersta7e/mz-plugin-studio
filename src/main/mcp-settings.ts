@@ -4,9 +4,9 @@ import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { MCP_SETTINGS_FILE } from '../shared/mcp-tools'
+import { isRecord, reasonOf } from '../shared/unknown-value'
 import { replaceFile } from './atomic-write'
 import { isFileNotFound } from './file-access'
-import { isRecord } from './ipc/arguments'
 
 export interface McpSettings {
   enabled: boolean
@@ -74,8 +74,9 @@ export async function readMcpSettings(directory: string): Promise<McpSettingsRea
   try {
     text = await readFile(path.join(directory, MCP_SETTINGS_FILE), 'utf8')
   } catch (error) {
-    if (isFileNotFound(error)) return { kind: 'absent' }
-    return { kind: 'unreadable', reason: error instanceof Error ? error.message : String(error) }
+    return isFileNotFound(error)
+      ? { kind: 'absent' }
+      : { kind: 'unreadable', reason: reasonOf(error) }
   }
   try {
     const settings = checkSettings(JSON.parse(text))

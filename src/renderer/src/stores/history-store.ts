@@ -1,6 +1,6 @@
 import { create, type StoreApi } from 'zustand'
 import type { PluginDefinition } from '../types/plugin'
-import { isRecord } from './persist'
+import { isRecord } from '../../../shared/unknown-value'
 
 /**
 A state of a tab kept in its undo history: the definition without its file text, sharing every

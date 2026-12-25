@@ -26,7 +26,7 @@ vi.mock<{ default: RendererLoggerView }>(import('electron-log/renderer'), () => 
   }
 }))
 
-import { isRecord } from '../../src/renderer/src/stores/persist'
+import { isRecord } from '../../src/shared/unknown-value'
 import { useProjectStore } from '../../src/renderer/src/stores/project-store'
 import { flushStores, unstubGlobals } from './support/load-persisted'
 

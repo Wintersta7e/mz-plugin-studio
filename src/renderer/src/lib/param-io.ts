@@ -5,6 +5,7 @@ import {
   type PluginParameter,
   type SelectOption
 } from '../types/plugin'
+import { isRecord } from '../../../shared/unknown-value'
 import { pathText, type FieldLabels, type FieldPath } from '../stores/persist'
 
 /**
@@ -33,10 +34,6 @@ export function serializeParams(params: PluginParameter[], sourceName: string): 
 type ParameterShape =
   | { ok: true; parameter: Omit<PluginParameter, 'id'>; dropped: FieldPath[] }
   | { ok: false; reason: 'shape' | 'type' }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function isParamType(value: unknown): value is ParamType {
   return typeof value === 'string' && ALL_PARAM_TYPES.has(value)

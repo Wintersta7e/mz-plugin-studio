@@ -6,8 +6,9 @@ import {
   RENDERER_REFUSAL_KINDS,
   type McpToolResult
 } from '../../shared/mcp-tools'
+import { isRecord } from '../../shared/unknown-value'
 import type { McpController } from '../mcp-controller'
-import { invalidArguments, isRecord, jsonLength, stringArg } from './arguments'
+import { invalidArguments, jsonLength, stringArg } from './arguments'
 import type { InvokeHandlers } from './registration'
 
 type StatusChannel = typeof IPC_CHANNELS.MCP_STATUS

@@ -4,6 +4,7 @@
 // without the request's content.
 import { ipcMain, type WebContents } from 'electron'
 import log from 'electron-log/main'
+import { reasonOf } from '../../shared/unknown-value'
 import { authorize, type AccessClass } from '../file-access'
 import {
   INVOKE_CHANNELS,
@@ -144,7 +145,7 @@ function admit<T>(channel: string, step: () => T): T {
   try {
     return step()
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
+    const reason = reasonOf(error)
     log.warn(`[ipc] refused ${channel}: ${reason}`)
     throw error
   }

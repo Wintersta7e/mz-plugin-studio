@@ -12,7 +12,8 @@ import {
   type McpToolResult,
   type TransportRefusalKind
 } from '../../shared/mcp-tools'
-import { assertSubset, checkSchema, isRecord } from './schema-check'
+import { assertSubset, checkSchema } from './schema-check'
+import { isRecord } from '../../shared/unknown-value'
 
 // A schema that asks for more than the check reads would let anything through in silence
 for (const tool of MCP_TOOLS) assertSubset(MCP_TOOL_DESCRIPTORS[tool].inputSchema)

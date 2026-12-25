@@ -2,16 +2,13 @@
 // fields the channel reads, so nothing unexpected reaches a handler.
 import type { FileFilter, SaveGuard } from '../../shared/ipc-types'
 import { isAllowedExtension } from '../../shared/path-safety'
+import { isRecord } from '../../shared/unknown-value'
 
 /**
 The error a request with arguments of the wrong shape rejects with
 */
 export function invalidArguments(channel: string): Error {
   return new Error(`Invalid arguments: ${channel}`)
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**

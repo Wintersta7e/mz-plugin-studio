@@ -9,6 +9,7 @@ import {
 } from '../../shared/ipc-types'
 import type { MZProject } from '../../shared/types/mz'
 import { assertSafeProjectPath, isUncText } from '../../shared/path-safety'
+import { reasonOf } from '../../shared/unknown-value'
 import { isProjectRootGranted, recordProjectRoot, setCurrentProjectRoot } from '../file-access'
 import { stringArg } from './arguments'
 import { dialogKind, type DialogFolderMemory } from './dialog'
@@ -54,10 +55,7 @@ async function runProjectLoad(root: string): Promise<MZProject> {
     return result
   } catch (error) {
     log.error(`[project:load] Failed to load project at ${root}:`, error)
-    throw new Error(
-      `Failed to load project: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error }
-    )
+    throw new Error(`Failed to load project: ${reasonOf(error)}`, { cause: error })
   }
 }
 

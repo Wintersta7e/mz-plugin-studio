@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import log from 'electron-log/main'
 import { replaceFile } from './atomic-write'
-import { isRecord } from './ipc/arguments'
 import { accessDenied } from '../shared/ipc-types'
+import { isRecord, reasonOf } from '../shared/unknown-value'
 import {
   assertSafeFilePath,
   assertSafeProjectPath,
@@ -140,9 +140,6 @@ Whether a file operation failed because the file is not there
 export function isFileNotFound(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
-
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
 
 /**
 The granted project folders kept in `directory`; a missing or unreadable file grants none

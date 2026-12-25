@@ -14,6 +14,7 @@ import {
 } from './plugin-output'
 import {
   didReloadFromProject,
+  findTab,
   isSameFile,
   prepareSave,
   type SavePreparation,
@@ -61,8 +62,7 @@ What the log calls a plugin: its file, or its name when it was made here
 export const logName = (plugin: PluginDefinition): string => plugin.importedFrom ?? plugin.meta.name
 
 function findOpenPlugin(pluginId: string): PluginDefinition {
-  const { plugin: active, openPlugins } = usePluginStore.getState()
-  const plugin = active.id === pluginId ? active : openPlugins.find((p) => p.id === pluginId)
+  const plugin = findTab(pluginId)
   if (plugin === undefined) throw new Error(`No open plugin ${pluginId}`)
   return plugin
 }

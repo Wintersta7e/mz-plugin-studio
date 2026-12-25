@@ -6,9 +6,9 @@ import {
   checkRecordOf,
   checkString,
   definePersist,
-  isRecord,
   type MigrationStep
 } from './persist'
+import { isRecord } from '../../../shared/unknown-value'
 
 /**
 What a requested diff compares the plugin's code with, and the line above it that says so

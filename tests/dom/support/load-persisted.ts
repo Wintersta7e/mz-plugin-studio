@@ -1,6 +1,7 @@
 // Imports every persisted store afresh, so each hydrates from what localStorage holds now.
 import { vi } from 'vitest'
-import { flushPersistedState, isRecord } from '../../../src/renderer/src/stores/persist'
+import { flushPersistedState } from '../../../src/renderer/src/stores/persist'
+import { isRecord } from '../../../src/shared/unknown-value'
 import type * as Persist from '../../../src/renderer/src/stores/persist'
 import { CONTENT_KEY_PREFIX, TAB_KEY_PREFIX } from '../../../src/renderer/src/stores/plugin-storage'
 import { PERSISTED_KEYS, type PersistedKey } from '../../helpers/persist-v160'

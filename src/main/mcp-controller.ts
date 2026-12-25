@@ -10,6 +10,7 @@ import {
   type McpToolCall,
   type McpToolResult
 } from '../shared/mcp-tools'
+import { reasonOf } from '../shared/unknown-value'
 import { connectionText, type McpHost } from './mcp-connection'
 import { createMcpKey, readMcpSettings, writeMcpSettings, type McpSettings } from './mcp-settings'
 import { createCallQueue, type CallQueue } from './mcp/calls'
@@ -77,9 +78,6 @@ export interface McpController {
   */
   result(callId: string, result: McpToolResult): void
 }
-
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
 
 /**
 What a bind fails with when the port is not to be had: another program has it, or the system keeps it,

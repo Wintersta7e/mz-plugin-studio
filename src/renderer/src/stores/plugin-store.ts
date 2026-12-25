@@ -24,11 +24,11 @@ import {
   checkString,
   checkStringOrNull,
   definePersist,
-  isRecord,
   type FieldCheck,
   type FieldPath,
   type MigrationStep
 } from './persist'
+import { isRecord } from '../../../shared/unknown-value'
 import {
   addedId,
   editedPlugin,

@@ -14,9 +14,9 @@ import {
 import {
   FLUSH_MAX_DELAY_MS,
   FLUSH_QUIET_MS,
-  flushPersistedState,
-  isRecord
+  flushPersistedState
 } from '../../src/renderer/src/stores/persist'
+import { isRecord } from '../../src/shared/unknown-value'
 import { TAB_KEY_PREFIX } from '../../src/renderer/src/stores/plugin-storage'
 import { createEmptyPlugin } from '../../src/renderer/src/types/plugin'
 import { createFakeApi } from '../helpers/fake-api'
