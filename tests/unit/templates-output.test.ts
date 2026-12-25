@@ -470,7 +470,8 @@ describe('custom text code replacement', () => {
   })
 })
 
-// The engine's window background, as RPG Maker MZ defines it: a Window background makes the frame
+// Stand-ins for the engine's window background, written for these tests: they act as RPG Maker MZ
+// does where a template can tell, and are not copied from it. A Window background makes the frame
 // opaque, Dim and Transparent make it clear, and only Dim shows the dimmer sprite, made on first
 // use. A choice list sets its background each time it starts, a message window each message.
 // The dimmer sprite sits 4 pixels left of the window, its bitmap 8 pixels wider than the window.
@@ -490,11 +491,7 @@ Scene_Message.prototype.calcWindowHeight = function (numLines, selectable) {
   return numLines * 36 + 12 * 2;
 };
 Scene_Message.prototype.messageWindowRect = function () {
-  const ww = Graphics.boxWidth;
-  const wh = this.calcWindowHeight(4, false) + 8;
-  const wx = (Graphics.boxWidth - ww) / 2;
-  const wy = 0;
-  return new Rectangle(wx, wy, ww, wh);
+  return new Rectangle(0, 0, Graphics.boxWidth, this.calcWindowHeight(4, false) + 8);
 };
 var Bitmap = function (width, height) {
   this.width = width;
@@ -507,16 +504,8 @@ Bitmap.prototype.fillRect = function (x, y, width, height, color) {
 };
 var Window_Base = function () {};
 Window_Base.prototype.setBackgroundType = function (type) {
-  if (type === 0) {
-    this.opacity = 255;
-  } else {
-    this.opacity = 0;
-  }
-  if (type === 1) {
-    this.showBackgroundDimmer();
-  } else {
-    this.hideBackgroundDimmer();
-  }
+  this.opacity = type === 0 ? 255 : 0;
+  type === 1 ? this.showBackgroundDimmer() : this.hideBackgroundDimmer();
 };
 Window_Base.prototype.showBackgroundDimmer = function () {
   if (!this._dimmerSprite) {
@@ -525,9 +514,7 @@ Window_Base.prototype.showBackgroundDimmer = function () {
   this._dimmerSprite.visible = true;
 };
 Window_Base.prototype.hideBackgroundDimmer = function () {
-  if (this._dimmerSprite) {
-    this._dimmerSprite.visible = false;
-  }
+  Object.assign(this._dimmerSprite ?? {}, { visible: false });
 };
 var $gameMessage = {
   background: function () { return 0; },
@@ -536,8 +523,7 @@ var $gameMessage = {
 var Window_Message = function () {};
 Window_Message.prototype = Object.create(Window_Base.prototype);
 Window_Message.prototype.updateBackground = function () {
-  this._background = $gameMessage.background();
-  this.setBackgroundType(this._background);
+  this.setBackgroundType($gameMessage.background());
 };
 var Window_ChoiceList = function () {};
 Window_ChoiceList.prototype = Object.create(Window_Base.prototype);
@@ -546,8 +532,7 @@ Window_ChoiceList.prototype.start = function () {
   this.updateBackground();
 };
 Window_ChoiceList.prototype.updateBackground = function () {
-  this._background = $gameMessage.choiceBackground();
-  this.setBackgroundType(this._background);
+  this.setBackgroundType($gameMessage.choiceBackground());
 };
 `
 
