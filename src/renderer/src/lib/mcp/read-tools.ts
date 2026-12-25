@@ -36,19 +36,25 @@ Whether a page or window was asked for, has more to give and still holds nothing
 const isStuck = ({ offset, nextOffset }: McpPage<unknown>): boolean => nextOffset === offset
 const isStuckAt = ({ fromLine, nextLine }: McpLineWindow): boolean => nextLine === fromLine
 
-const tooLarge = (what: string, next: string): Refusal =>
-  refused(
-    'too-large',
-    `${what} is too large for an answer. Go on with ${next}. Ask the user to look at this one in the studio.`
-  )
+const ASK_USER = 'Ask the user to look at this one in the studio.'
+const READ_AS_CODE =
+  'Read this one in the text of generate_code, or ask the user to look at it in the studio.'
+
+const tooLarge = (what: string, next: string, instead: string): Refusal =>
+  refused('too-large', `${what} is too large for an answer. Go on with ${next}. ${instead}`)
 
 const lineTooLong = ({ fromLine }: McpLineWindow): Refusal =>
-  tooLarge(`Line ${String(fromLine)} alone`, `fromLine ${String(fromLine + 1)}`)
+  tooLarge(`Line ${String(fromLine)} alone`, `fromLine ${String(fromLine + 1)}`, ASK_USER)
 
-const entryTooLarge = (id: string | number, { offset }: McpPage<unknown>): Refusal =>
+const entryTooLarge = (
+  id: string | number,
+  { offset }: McpPage<unknown>,
+  instead: string
+): Refusal =>
   tooLarge(
     `The entry at offset ${String(offset)}, id ${String(id)},`,
-    `offset ${String(offset + 1)}`
+    `offset ${String(offset + 1)}`,
+    instead
   )
 
 /**
@@ -95,7 +101,7 @@ export function getProjectData({
   const entries = pageWithin(list, offset, roomBeside({ kind, entries: 0, ...searched }))
   const next = list[offset]
   return next !== undefined && isStuck(entries)
-    ? entryTooLarge(next.id, entries)
+    ? entryTooLarge(next.id, entries, ASK_USER)
     : { ok: true, value: { kind, entries, ...searched } }
 }
 
@@ -216,7 +222,7 @@ function noRoomFor(
     )
   }
   if (isNoLine) return lineTooLong(lines)
-  return isNoEntry ? entryTooLarge(next.id, entries) : undefined
+  return isNoEntry ? entryTooLarge(next.id, entries, READ_AS_CODE) : undefined
 }
 
 /**

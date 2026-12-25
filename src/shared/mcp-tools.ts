@@ -598,14 +598,16 @@ const OPERATION_FIELDS: {
 Where the custom code of a plugin runs, which its text alone does not show
 */
 const CODE_PLACE =
-  "Custom code runs inside the plugin's own function, after const PLUGIN_NAME, const params and one constant per parameter (const moveSpeed for move-speed). Do not declare these again, and add no header."
+  "Custom code runs inside the plugin's own function, after const PLUGIN_NAME and, if the plugin has parameters, const params and a constant for each (const moveSpeed for move-speed) but dividers, whose name has --- or ===. Do not declare these again, and add no header."
 
 /**
 What a client could not tell from an operation's name and fields
 */
 const OPERATION_NOTES: Readonly<Record<string, string>> = {
+  updateParameter:
+    "With raw mode off, a new name also renames the parameter's constant, but not where the custom code uses it.",
   updateCommand:
-    'A new name also replaces the old one where the custom code registers the command in the form the studio writes.',
+    'With raw mode off, a new name also replaces the old one where the custom code registers the command in the form the studio writes.',
   addCommand:
     "Adds the command to the header only. Its code goes into the custom code: PluginManager.registerCommand(PLUGIN_NAME, 'name', args => { ... })",
   setCustomCode: `Replaces all of the custom code. ${CODE_PLACE}`,
@@ -726,7 +728,7 @@ const REPLACES = { readOnlyHint: false, destructiveHint: true, openWorldHint: fa
 What raw mode means for a client, for each tool that gives it a plugin in raw mode or edits one
 */
 const RAW_MODE =
-  'In raw mode an imported plugin keeps its code and its translated texts as the file has them. Its header, parameters, commands and structs can be edited if the file has a main annotation block; its code only after the user has turned raw mode off.'
+  'In raw mode an imported plugin keeps its code and its translated texts as the file has them. Its header, parameters, commands and structs can be edited if the file has a main annotation block; its code only after the user has turned raw mode off. A new name of a parameter or a command does not reach the code, so one the code uses must keep its name until then.'
 
 const NEXT_PAGE =
   'In pages: items has the part of the list from offset on, and total is how long the list is. Call again with nextOffset as offset until an answer has none.'

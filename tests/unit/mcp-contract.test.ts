@@ -87,6 +87,31 @@ describe('what the MCP tools say of themselves', () => {
     }
   )
 
+  it.each(['get_studio_state', 'open_project_plugin', 'edit_plugin'] as const)(
+    '%s tells that a new name does not reach the code in raw mode',
+    (tool) => {
+      expect(MCP_TOOL_DESCRIPTORS[tool].description).toMatch(
+        /In raw mode .* new name of a parameter or a command does not reach the code, so one the code uses must keep its name until then\./
+      )
+    }
+  )
+
+  it.each([
+    [
+      'updateCommand',
+      /^With raw mode off, a new name also replaces the old one where the custom code/
+    ],
+    [
+      'updateParameter',
+      /^With raw mode off, a new name also renames .*constant, but not where the custom code uses it\./
+    ]
+  ])('edit_plugin tells what a new name in %s changes in the code, and when', (op, told) => {
+    const { operations } = MCP_TOOL_DESCRIPTORS.edit_plugin.inputSchema.properties
+    const form = operations.items?.oneOf?.find(({ properties }) => properties?.['op']?.const === op)
+
+    expect(form?.description).toMatch(told)
+  })
+
   it('get_plugin tells that the custom code of an imported plugin can be a part, and where the rest is', () => {
     expect(MCP_TOOL_DESCRIPTORS.get_plugin.description).toMatch(
       /custom code of an imported plugin can be only a part.*generate_code has the whole file/

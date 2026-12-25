@@ -503,7 +503,9 @@ describe('get_plugin: what no answer can hold', () => {
       items: [{ id: 'p0' }],
       nextOffset: 1
     })
-    expect(page(1)).toStrictEqual(tooLarge(/p1.*offset 2.*Ask the user/))
+    expect(page(1)).toStrictEqual(
+      tooLarge(/p1.*offset 2.*in the text of generate_code, or ask the user/)
+    )
     expect(valueOf(page(2)).plugin.parameters).toMatchObject({ items: [{ id: 'p2' }] })
   })
 
@@ -570,13 +572,29 @@ const codeNote = (): string => {
   )
 }
 
+// Each text that says where custom code runs
+const CODE_PLACES: [title: string, told: () => string][] = [
+  ['the note of setCustomCode', codeNote],
+  ['the instructions of the server', () => MCP_INSTRUCTIONS]
+]
+
+/**
+The constants the studio declares before the custom code of a plugin with these parameters
+*/
+async function declaredBefore(parameters: PluginParameter[]): Promise<string[]> {
+  const { id: tabId } = opened({ parameters, customCode: '// mine' })
+  const code = await readCode(tabId)
+  return code
+    .slice(0, code.indexOf('// mine'))
+    .matchAll(/^ {4}const (\w+) = /gm)
+    .map(([, name = '']) => name)
+    .toArray()
+}
+
 describe('generate_code: what comes before the custom code', () => {
   beforeEach(prepare)
 
-  it.each([
-    ['the note of setCustomCode', codeNote],
-    ['the instructions of the server', (): string => MCP_INSTRUCTIONS]
-  ])('is declared there as %s say, and need not be again', async (_, told) => {
+  it.each(CODE_PLACES)('is declared there as %s say, and need not be again', async (_, told) => {
     expect.assertions(3)
 
     const { id: tabId } = opened({
@@ -596,6 +614,23 @@ describe('generate_code: what comes before the custom code', () => {
     )
     expect(before).toContain('(() => {')
   })
+
+  it.each(CODE_PLACES)(
+    'is less without parameters or with dividers only, as %s say',
+    async (_, told) => {
+      expect.assertions(3)
+
+      const dividers = ['--- Speed ---', '=== Look ==='].map((name, index) =>
+        parameter(index, { name })
+      )
+
+      await expect(declaredBefore([])).resolves.toStrictEqual(['PLUGIN_NAME'])
+      await expect(declaredBefore(dividers)).resolves.toStrictEqual(['PLUGIN_NAME', 'params'])
+      expect(told()).toMatch(
+        /after const PLUGIN_NAME and, if the plugin has parameters, const params and a constant for each .*but dividers, whose name has --- or ===\./
+      )
+    }
+  )
 })
 
 describe('generate_code', () => {
@@ -853,7 +888,7 @@ describe('get_project_data', () => {
     useProjectStore.setState({ project: { ...sampleProject(), switches } })
 
     expect(getProjectData({ kind: 'switches' })).toStrictEqual(
-      tooLarge(/7.*offset 1.*Ask the user/)
+      tooLarge(/7.*offset 1\. Ask the user/)
     )
   })
 })
