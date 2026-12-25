@@ -465,13 +465,26 @@ describe('save_plugin: a file main cannot write', () => {
   it('gives the reason when the write fails, and what to do about a bad name', async () => {
     expect.hasAssertions()
 
-    await expect(refusedSave(openNew('a/b'))).resolves.toStrictEqual({
+    vi.mocked(globalThis.api.plugin.save).mockRejectedValueOnce(new Error('no space left'))
+
+    await expect(refusedSave(openNew('New_Plugin'))).resolves.toStrictEqual({
       ok: false,
       kind: 'failed',
+      message: expect.stringMatching(
+        /^js\/plugins\/New_Plugin\.js was not written: no space left\. .*save_plugin again/
+      ) as unknown
+    })
+
+    vi.mocked(globalThis.api.plugin.save).mockClear()
+
+    await expect(refusedSave(openNew('a/b'))).resolves.toStrictEqual({
+      ok: false,
+      kind: 'invalid-arguments',
       message: expect.stringMatching(
         /^js\/plugins\/a\/b\.js was not written: Invalid filename: .*updateMeta.*save_plugin again/
       ) as unknown
     })
+    expect(globalThis.api.plugin.save).not.toHaveBeenCalled()
   })
 })
 

@@ -1,6 +1,7 @@
 // The tool of the MCP server that writes a file. It asks nobody: a save the user would be asked
 // about is refused, and the client is sent to the user, whose answer it can never give itself.
 import log from 'electron-log/renderer'
+import { unsafeFileNameReason } from '../../../../shared/file-name'
 import type { McpToolArgs } from '../../../../shared/mcp-tools'
 import type { NotSavedKind } from '../../../../shared/save-refusal'
 import { usePluginStore, useProjectStore } from '../../stores'
@@ -110,6 +111,14 @@ export async function savePluginTool({
     )
   }
   const filename = saveFileName(tab)
+  // The file of an imported plugin keeps its name, whatever the plugin is called
+  const badName = tab.importedFrom === undefined ? unsafeFileNameReason(filename) : undefined
+  if (badName !== undefined) {
+    return refused(
+      'invalid-arguments',
+      `${notWritten(filename, badName)} The file is named after the plugin: give it another name with updateMeta of edit_plugin, then ${AGAIN}`
+    )
+  }
   const wasDirty = isDirty(tabId)
   let saved: Awaited<ReturnType<typeof saveTabToProject>>
   try {

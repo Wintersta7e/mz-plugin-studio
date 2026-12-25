@@ -20,7 +20,7 @@ import {
   listTemplates,
   validateOpenPlugin
 } from './read-tools'
-import { failed, type ToolAnswer } from './refusals'
+import { failed, refused, type ToolAnswer } from './refusals'
 import { savePluginTool } from './save-tool'
 
 type Executor<T extends McpToolName> = (
@@ -68,7 +68,8 @@ async function answer({ callId, tool, args }: McpToolCall): Promise<void> {
     log.error(`[mcp] The result of ${tool} was not taken`, error)
     await globalThis.api.mcp.toolResult(
       callId,
-      failed(
+      refused(
+        'too-large',
         `${tool} ran, but its answer is too large to send. Ask for less at a time, or call get_studio_state to see what was done.`
       )
     )

@@ -570,7 +570,7 @@ describe('calls main sends the window', () => {
 
     expect(toolResult.mock.lastCall).toStrictEqual([
       '1',
-      { ok: false, kind: 'failed', message: expect.stringMatching(/too large/) as unknown }
+      { ok: false, kind: 'too-large', message: expect.stringMatching(/too large/) as unknown }
     ])
   })
 })
