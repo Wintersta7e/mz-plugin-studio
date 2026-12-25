@@ -90,8 +90,8 @@ namespace MzPluginStudio.McpRelay
         private const string AnswerTypes = "application/json, text/event-stream";
         // Longer than the app lets a call wait for its turn and then run
         private const int TimeLimitMs = 100000;
-        // The app drops the connection of a larger message, mostly before its answer is read. Only
-        // for the words then: an app that takes more is sent more.
+        // The app refuses a larger message with an answer of its own. Only for the words when the
+        // connection is lost before that is read: an app that takes more is sent more.
         private const int LargestMessage = 1048576;
 
         private const string Unreachable =

@@ -23,6 +23,7 @@ import {
   type Received,
   type Sent
 } from '../helpers/mcp-requests'
+import { MIB, nextOf, nextRequest, openRaw, type RawClient } from '../helpers/mcp-raw-client'
 
 const KEY = 'a1'.repeat(32)
 const NOT_READY = { kind: 'not-ready', message: 'No window yet' } as const
@@ -193,6 +194,151 @@ describe('front door of the MCP server: what it says', () => {
     await stopServer()
 
     await expect(send({ body: PING })).rejects.toMatchObject({ code: 'ECONNREFUSED' })
+  })
+})
+
+const rawClients: RawClient[] = []
+
+/**
+A client that has sent the head of a request with a body, to which `headers` are added
+*/
+async function sendHead(headers: readonly string[]): Promise<RawClient> {
+  const client = await openRaw(current.port)
+  rawClients.push(client)
+  const head = [
+    'POST /mcp HTTP/1.1',
+    `Host: 127.0.0.1:${String(current.port)}`,
+    'Content-Type: application/json',
+    ...headers
+  ]
+  await client.write(`${head.join('\r\n')}\r\n\r\n`)
+  return client
+}
+
+/**
+Starts a server for which time passes only where a test says so
+*/
+async function startServerInStoppedTime(): Promise<void> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await startServer()
+}
+
+async function stopRawClients(): Promise<void> {
+  for (const client of rawClients.splice(0)) client.destroy()
+  await stopServer()
+  vi.useRealTimers()
+}
+
+const chunkOf = (size: number): string => `${size.toString(16)}\r\n${'x'.repeat(size)}\r\n`
+
+// More than the system holds for a connection, so all of it goes out only if the server reads it
+const LARGE = 8 * MIB
+const HOLDS_KEY = `Authorization: Bearer ${KEY}`
+const SAYS_LENGTH = `Content-Length: ${String(LARGE)}`
+const IN_CHUNKS = 'Transfer-Encoding: chunked'
+
+describe('front door of the MCP server: a client that still sends', () => {
+  beforeEach(startServerInStoppedTime)
+
+  afterEach(stopRawClients)
+
+  it.each([
+    ['a body that says it is over the limit', 413, [HOLDS_KEY, SAYS_LENGTH], 'x'.repeat(LARGE)],
+    [
+      'a body over the limit that does not say so',
+      413,
+      [HOLDS_KEY, IN_CHUNKS],
+      `${chunkOf(LARGE)}0\r\n\r\n`
+    ],
+    ['a large body without the key', 401, [SAYS_LENGTH], 'x'.repeat(LARGE)]
+  ])(
+    'gets its answer to %s whole after sending all of it',
+    async (_name, status, headers, body) => {
+      expect.assertions(3)
+
+      const client = await sendHead(headers)
+      await client.write(body)
+      const { head, body: answer } = await client.readAll()
+
+      expect(head).toMatch(new RegExp(String.raw`^HTTP/1\.1 ${String(status)} `))
+      expect(head).toMatch(/^connection: close$/im)
+      expect(JSON.parse(answer)).toMatchObject({ jsonrpc: '2.0', error: {} })
+    }
+  )
+
+  it('is not read without end when it has no key', async () => {
+    expect.assertions(2)
+
+    const seen = nextRequest()
+    const client = await sendHead([IN_CHUNKS])
+    const { socket } = await seen
+    const cutOff = nextOf(socket, 'close')
+    const answer = client.readAll()
+    const piece = chunkOf(MIB)
+    let sent = 0
+    try {
+      for (; sent < 64; sent += 1) await client.write(piece)
+    } catch {
+      // Cut off, as it should be
+    }
+    client.destroy()
+    await cutOff
+
+    expect(socket.bytesRead).toBeLessThan(20 * MIB)
+    await expect(answer).resolves.toMatchObject({
+      head: expect.stringMatching(/^HTTP\/1\.1 401 /) as unknown
+    })
+  })
+
+  it('does not hold its connection by sending little, or nothing', async () => {
+    expect.assertions(3)
+
+    const seen = nextRequest()
+    const client = await sendHead([SAYS_LENGTH])
+    const { request, socket } = await seen
+    const answer = await client.readAnswer()
+    const isOpenAfterAnswer = !socket.destroyed
+    vi.advanceTimersByTime(1500)
+    const byteRead = nextOf(request, 'data')
+    await client.write('x')
+    await byteRead
+    const isOpenAfterByte = !socket.destroyed
+    const cutOff = nextOf(socket, 'close')
+    vi.advanceTimersByTime(1000)
+    await cutOff
+
+    expect(answer.head).toMatch(/^HTTP\/1\.1 401 /)
+    expect({ isOpenAfterAnswer, isOpenAfterByte }).toStrictEqual({
+      isOpenAfterAnswer: true,
+      isOpenAfterByte: true
+    })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('front door of the MCP server: a refused client while the server goes', () => {
+  beforeEach(startServerInStoppedTime)
+
+  afterEach(stopRawClients)
+
+  it.each([
+    ['stops', async (server?: McpServer) => server?.close()],
+    ['drops its connections', async (server?: McpServer) => server?.dropConnections()]
+  ])('is cut off at once when the server %s', async (_name, cut) => {
+    expect.assertions(3)
+
+    const seen = nextRequest()
+    const client = await sendHead([SAYS_LENGTH])
+    const { request, socket } = await seen
+    await client.readAnswer()
+
+    expect(socket.destroyed).toBe(false)
+
+    const ended = nextOf(request, 'close')
+    await Promise.all([ended, cut(current.server)])
+
+    expect(socket.destroyed).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 

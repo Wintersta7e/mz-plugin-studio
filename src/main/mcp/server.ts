@@ -14,6 +14,12 @@ How long a client has to take the answers still going out before its connection 
 */
 const LAST_ANSWERS_MS = 500
 
+/**
+How much, and for how long, a client may go on sending after its request was refused
+*/
+const DISCARDED_BYTES = 16 * MCP_MAX_REQUEST_BYTES
+const DISCARDING_MS = 2000
+
 export interface McpServerDependencies extends ProtocolDependencies {
   getKey(): string
 }
@@ -86,21 +92,23 @@ function refusalOf(request: IncomingMessage, port: number, key: string): Refusal
 }
 
 /**
-The request's body, or undefined once it passes the limit; the rest is then left unread
+The request's body, or undefined once it passes the limit; the rest is then not read yet
 */
 async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
   const chunks: Buffer[] = []
   let size = 0
   return new Promise((resolve, reject) => {
-    request.on('data', (chunk: Buffer) => {
+    const keep = (chunk: Buffer): void => {
       size += chunk.length
       if (size > MCP_MAX_REQUEST_BYTES) {
-        request.pause()
+        request.off('data', keep).pause()
+        chunks.length = 0
         resolve(undefined)
         return
       }
       chunks.push(chunk)
-    })
+    }
+    request.on('data', keep)
     request.on('end', () => {
       resolve(Buffer.concat(chunks))
     })
@@ -108,23 +116,70 @@ async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
   })
 }
 
+/**
+Reads what is left of a refused request and throws it away, then calls `end`: at the body's end, or
+once the client has sent too much or taken too long. A connection closed with bytes unread is
+reset, and a client that still sends then fails before it reads its answer.
+*/
+function discardRest(request: IncomingMessage, end: () => void): void {
+  let size = 0
+  const discard = (chunk: Buffer): void => {
+    size += chunk.length
+    if (size > DISCARDED_BYTES) stop()
+  }
+  const timer = setTimeout(stop, DISCARDING_MS)
+  function stop(): void {
+    clearTimeout(timer)
+    request.off('data', discard).pause()
+    end()
+  }
+  request.once('end', stop)
+  // The connection may be lost, or dropped, before any of that
+  request.once('close', () => {
+    clearTimeout(timer)
+  })
+  request.on('data', discard).resume()
+}
+
 interface Reply {
   status: number
   body?: object
   headers?: Record<string, string>
+  /**
+  The request, when its body was not read to the end
+  */
+  unread?: IncomingMessage
+}
+
+function refusalReply(request: IncomingMessage, { status, reason, headers }: Refusal): Reply {
+  // The body may never end, so the connection is not kept for another request
+  const all = { ...headers, Connection: 'close' }
+  return { status, body: refusalBody(reason), headers: all, unread: request }
 }
 
 /**
 Sends one line of JSON: a client that speaks over stdio gets the body as a line
 */
-function send(response: ServerResponse, { status, body, headers }: Reply): void {
+function send(response: ServerResponse, { status, body, headers, unread }: Reply): void {
   if (body === undefined) {
     response.writeHead(status, headers).end()
     return
   }
-  response
-    .writeHead(status, { ...headers, 'Content-Type': 'application/json' })
-    .end(JSON.stringify(body))
+  const text = JSON.stringify(body)
+  response.writeHead(status, {
+    ...headers,
+    'Content-Type': 'application/json',
+    'Content-Length': Buffer.byteLength(text)
+  })
+  if (unread === undefined) {
+    response.end(text)
+    return
+  }
+  // The client has the whole answer now; ending the response is what closes the connection
+  response.write(text)
+  discardRest(unread, () => {
+    response.end()
+  })
 }
 
 /**
@@ -188,10 +243,9 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
     response: ServerResponse,
     port: number
   ): Promise<Reply> => {
-    const refuse = ({ status, reason, headers }: Refusal): Reply => {
-      logOnce(reason)
-      // The body may be unread, so what follows on this connection cannot be told apart from it
-      return { status, body: refusalBody(reason), headers: { ...headers, Connection: 'close' } }
+    const refuse = (refused: Refusal): Reply => {
+      logOnce(refused.reason)
+      return refusalReply(request, refused)
     }
     const refusal = refusalOf(request, port, dependencies.getKey())
     if (refusal !== undefined) return refuse(refusal)
