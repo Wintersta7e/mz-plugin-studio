@@ -6,10 +6,12 @@ import { editPlugin } from '../../src/renderer/src/lib/mcp/edit-tools'
 import { listTemplates } from '../../src/renderer/src/lib/mcp/read-tools'
 import { startHistoryRecording, useHistoryStore } from '../../src/renderer/src/stores/history-store'
 import { usePluginStore } from '../../src/renderer/src/stores'
+import { jsonBytes } from '../../src/shared/json-size'
 import {
   MCP_MAX_VALUE_BYTES,
   type McpEditOperation,
   type McpPage,
+  type McpToolArgs,
   type McpToolResult
 } from '../../src/shared/mcp-tools'
 import {
@@ -74,13 +76,20 @@ const behindNow = (): PluginDefinition | undefined =>
 const edit = async (...operations: McpEditOperation[]): Promise<McpToolResult> =>
   editPlugin({ tabId: 'behind', operations })
 
-async function pageAt(offset?: number): Promise<McpPage<{ id: string }>> {
-  const result = await listTemplates(offset === undefined ? {} : { offset })
+type Templates = Extract<Awaited<ReturnType<typeof listTemplates>>, { ok: true }>['value']
+
+async function askTemplates(args: McpToolArgs['list_templates']): Promise<Templates> {
+  const result = await listTemplates(args)
   if (!result.ok) throw new Error(result.message)
-  const { value } = result
 
-  expect(Buffer.byteLength(JSON.stringify(value))).toBeLessThanOrEqual(MCP_MAX_VALUE_BYTES)
+  expect(jsonBytes(result.value)).toBeLessThanOrEqual(MCP_MAX_VALUE_BYTES)
 
+  return result.value
+}
+
+async function pageAt(offset?: number): Promise<McpPage<{ id: string }>> {
+  const value = await askTemplates(offset === undefined ? {} : { offset })
+  if (!('templates' in value)) throw new Error('no list of templates')
   return value.templates
 }
 
@@ -98,33 +107,64 @@ async function pagesOfTemplates(): Promise<McpPage<{ id: string }>[]> {
 describe('list_templates', () => {
   beforeEach(resetStores)
 
-  it('names every template with its fields', async () => {
+  it('names every template to choose from, without its fields', async () => {
     expect.hasAssertions()
 
     const { getAllTemplates } = await loadTemplateRegistry()
     const pages = await pagesOfTemplates()
     const listed = pages.flatMap(({ items }) => items)
     process.stdout.write(
-      `templates listed ${String(listed.length)} / held ${String(getAllTemplates().length)}\n`
+      `templates listed ${String(listed.length)} / held ${String(getAllTemplates().length)}, bytes ${String(jsonBytes(listed))}\n`
     )
 
     expect(listed.length).toBeGreaterThan(0)
     expect(listed).toStrictEqual(
-      getAllTemplates().map(({ id, name, category, description, fields }) => ({
+      getAllTemplates().map(({ id, name, category, description }) => ({
         id,
         name,
         category,
-        description,
-        fields
+        description
       }))
     )
+  })
+
+  it('gives each template it names with its fields, in an answer of its own', async () => {
+    expect.hasAssertions()
+
+    const { getAllTemplates } = await loadTemplateRegistry()
+    const pages = await pagesOfTemplates()
+    const ids = pages.flatMap(({ items }) => items.map(({ id }) => id))
+    const answers = await Promise.all(ids.map(async (templateId) => askTemplates({ templateId })))
+    const largest = Math.max(...answers.map((value) => jsonBytes(value)))
+    process.stdout.write(
+      `templates read ${String(answers.length)}, largest ${String(largest)} bytes\n`
+    )
+
+    expect(answers.length).toBeGreaterThan(0)
+    expect(answers).toStrictEqual(
+      getAllTemplates().map(({ id, name, category, description, fields }) => ({
+        template: { id, name, category, description, fields }
+      }))
+    )
+  })
+
+  it('knows no other template, and says where the ids are', async () => {
+    expect.assertions(1)
+
+    await expect(listTemplates({ templateId: 'audio' })).resolves.toStrictEqual({
+      ok: false,
+      kind: 'unknown-template',
+      message: expect.stringMatching(
+        /no template with this templateId.*list_templates without templateId/
+      ) as unknown
+    })
   })
 
   it('gives more templates than one answer holds in pages', async () => {
     expect.hasAssertions()
 
     const registry = await loadTemplateRegistry()
-    const many = [1, 2, 3].flatMap((copy) =>
+    const many = Array.from({ length: 20 }, (_, copy) => copy).flatMap((copy) =>
       registry
         .getAllTemplates()
         .map((template) => ({ ...template, id: `${template.id}-${String(copy)}` }))
@@ -290,14 +330,14 @@ const REFUSED: [string, string, Record<string, unknown>, string, string][] = [
     'gone',
     {},
     'unknown-template',
-    String.raw`names a template there is not\. ${NEXT}Call list_templates`
+    String.raw`names a template there is not\. ${NEXT}Call list_templates without templateId`
   ],
   [
     'a required field left out',
     'plugin-command-basic',
     {},
     'invalid-template-values',
-    String.raw`has values that do not fit the template: Field "Command Name" is required\. ${NEXT}.*list_templates`
+    String.raw`has values that do not fit the template: Field "Command Name" is required\. ${NEXT}Call list_templates with this templateId`
   ],
   [
     'a value of the wrong type',

@@ -518,7 +518,7 @@ const REFUSED: [string, string, McpEditOperation, RegExp, Partial<PluginDefiniti
     'a template',
     'unknown-template',
     { op: 'insertTemplate', templateId: 'any', values: {} },
-    /names a template there is not.*Call list_templates/
+    /names a template there is not.*Call list_templates without templateId/
   ],
   [
     'the code of a file in raw mode',

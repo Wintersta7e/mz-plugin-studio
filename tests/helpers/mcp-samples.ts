@@ -14,7 +14,7 @@ export const SAMPLE_ARGUMENTS: SampleArguments = {
     page: { list: 'parameters', offset: 0 },
     text: { field: 'help', language: 'ja', fromLine: 1, lineCount: 2000 }
   },
-  list_templates: { offset: 0 },
+  list_templates: { templateId: 'audio-se-player', offset: 0 },
   generate_code: { tabId: 'tab-1', window: { fromLine: 1, lineCount: 20 } },
   validate_plugin: { tabId: 'tab-1' },
   create_plugin: { meta: { name: 'Sample_Plugin', localizations: { ja: { help: 'x' } } } },

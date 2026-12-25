@@ -250,7 +250,7 @@ export interface McpToolArgs {
   get_project_data: { kind: ProjectDataKind; offset?: number }
   list_project_plugins: { offset?: number }
   get_plugin: { tabId: string; page?: ListPage; text?: TextWindow }
-  list_templates: { offset?: number }
+  list_templates: { templateId?: string; offset?: number }
   generate_code: { tabId: string; window?: LineWindow }
   validate_plugin: { tabId: string }
   create_plugin: { meta?: Partial<PluginMeta> }
@@ -315,13 +315,19 @@ export interface McpTab {
 }
 
 /**
-What a client needs of a code template to insert it
+What a client needs of a code template to choose it
 */
-interface McpTemplate {
+interface McpTemplateSummary {
   id: string
   name: string
   category: string
   description: string
+}
+
+/**
+What it needs to insert one
+*/
+interface McpTemplate extends McpTemplateSummary {
   fields: readonly TemplateField[]
 }
 
@@ -338,7 +344,7 @@ export interface McpToolValues {
   get_project_data: { kind: ProjectDataKind; entries: McpPage<{ id: number; name: string }> }
   list_project_plugins: { files: McpPage<string> }
   get_plugin: { plugin: McpPlugin; text?: McpLineWindow }
-  list_templates: { templates: McpPage<McpTemplate> }
+  list_templates: { templates: McpPage<McpTemplateSummary> } | { template: McpTemplate }
   generate_code: {
     length: number
     lineCount: number
@@ -573,11 +579,11 @@ const OPERATION_FIELDS: {
   replaceCode: objectOf({ oldText: nonEmptyText, newText: text }, { oldText: true, newText: true }),
   insertTemplate: objectOf(
     {
-      templateId: { type: 'string', description: 'A template id from list_templates' },
+      templateId: { type: 'string', description: 'The id of a template in list_templates' },
       values: {
         type: 'object',
         description:
-          "Values for the template's fields, by the id of the field. One left out gets its default; pluginName gets the name of the plugin."
+          "Values for the template's fields, by the id of the field: list_templates with this templateId gives them. One left out gets its default; pluginName gets the name of the plugin."
       }
     },
     { templateId: true, values: true }
@@ -775,8 +781,17 @@ export const MCP_TOOL_DESCRIPTORS: {
   },
   list_templates: {
     title: 'List code templates',
-    description: `The code templates edit_plugin inserts with insertTemplate, in templates: the id, name, category and description of each, and in fields what it takes. A field has an id, a label and a type, and maybe help, a placeholder, a group and a default, which counts when you give no value. A required field must have a value, one with options takes only the value of an option, and one with dependsOn counts only while that other field has the value named. ${NEXT_PAGE}`,
-    inputSchema: objectOf({ offset }, {}),
+    description: `The code templates edit_plugin inserts with insertTemplate. Without templateId: all of them to choose from, in templates, with the id, name, category and description of each. ${NEXT_PAGE} With templateId: that one, in template, and in its fields what it takes. A field has an id, a label and a type, and maybe help, a placeholder, a group and a default, which counts when you give no value. A required field must have a value, one with options takes only the value of an option, and one with dependsOn counts only while that other field has the value named.`,
+    inputSchema: objectOf(
+      {
+        templateId: {
+          type: 'string',
+          description: 'The template to read with its fields; leave it out for the list of all'
+        },
+        offset
+      },
+      {}
+    ),
     annotations: READS
   },
   generate_code: {

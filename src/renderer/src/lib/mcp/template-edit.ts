@@ -33,7 +33,7 @@ const badValues = (reason: string): TemplateProblem => ({
   ok: false,
   kind: 'invalid-template-values',
   reason,
-  next: 'Correct them by the fields list_templates gives for this template, each with its id and its label, and send the whole list again.'
+  next: 'Call list_templates with this templateId, correct the values by the fields it gives, each with its id and its label, and send the whole list again.'
 })
 
 /**
@@ -50,7 +50,7 @@ export function templateEdit(
       ok: false,
       kind: 'unknown-template',
       reason: 'names a template there is not',
-      next: 'Call list_templates for the ids, correct templateId and send the whole list again.'
+      next: 'Call list_templates without templateId for the ids, correct templateId and send the whole list again.'
     }
   }
   const known = new Set(template.fields.map(({ id }) => id))

@@ -239,6 +239,7 @@ const ANSWER_FIELDS: {
   },
   list_templates: {
     templates: true,
+    template: true,
     id: true,
     name: true,
     category: true,

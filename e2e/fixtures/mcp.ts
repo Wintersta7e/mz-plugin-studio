@@ -189,7 +189,7 @@ export function listAt(value: unknown, ...keys: string[]): unknown[] {
 }
 
 /**
-Every template list_templates gives, page after page
+Every template list_templates names, page after page
 */
 export async function listedTemplates(
   call: (request: McpToolRequest) => Promise<unknown>

@@ -115,23 +115,34 @@ export async function listProjectPlugins({
 }
 
 /**
-The code templates edit_plugin can insert
+The code templates edit_plugin can insert, without what each takes; or one of them with its fields
 */
 export async function listTemplates({
+  templateId,
   offset = 0
 }: McpToolArgs['list_templates']): Promise<ToolAnswer<'list_templates'>> {
-  const { getAllTemplates } = await loadTemplateRegistry()
-  const listed = getAllTemplates().map(({ id, name, category, description, fields }) => ({
-    id,
-    name,
-    category,
-    description,
-    fields
-  }))
-  return {
-    ok: true,
-    value: { templates: pageWithin(listed, offset, roomBeside({ templates: 0 })) }
+  const { getAllTemplates, getTemplate } = await loadTemplateRegistry()
+  if (templateId === undefined) {
+    const listed = getAllTemplates().map(({ id, name, category, description }) => ({
+      id,
+      name,
+      category,
+      description
+    }))
+    return {
+      ok: true,
+      value: { templates: pageWithin(listed, offset, roomBeside({ templates: 0 })) }
+    }
   }
+  const template = getTemplate(templateId)
+  if (template === undefined) {
+    return refused(
+      'unknown-template',
+      'There is no template with this templateId. Call list_templates without templateId for the ids there are, then again with one of them.'
+    )
+  }
+  const { id, name, category, description, fields } = template
+  return { ok: true, value: { template: { id, name, category, description, fields } } }
 }
 
 /**
