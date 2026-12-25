@@ -153,35 +153,41 @@ async function situation(
 }
 
 /**
-Has a client save the tab, and gives all that it got for it beside what the save changed
+Has a client save the tab, and gives all that it got for it beside what the save changed. A message
+to the user that was there before counts as changed when it names the tab's file: it is the new one.
 */
 async function saveByClient(
   session: Session,
-  tabId: string
-): Promise<{ raw: unknown; base: unknown; changed: object }> {
+  tabId: string,
+  file = 'no file'
+): Promise<{ raw: unknown; base: unknown; dirty: unknown; changed: object }> {
   const before = await situation(session, tabId)
   const raw: unknown = await session.client.callTool({ name: 'save_plugin', arguments: { tabId } })
   const after = await situation(session, tabId)
   return {
     raw,
     base: before.base,
+    dirty: before.dirty,
     changed: {
       writes: changedFiles(before.files, after.files),
       dirty: after.dirty,
       base: after.base,
       dialogs: after.dialogs - before.dialogs,
-      toasts: after.toasts.filter((toast) => !before.toasts.includes(toast))
+      toasts: after.toasts.filter(
+        (toast) => toast.includes(` ${file}`) || !before.toasts.includes(toast)
+      )
     }
   }
 }
 
 /**
-Has a client save the tab into `<name>.js`, which must then hold the code the tab stands for
+Has a client save the tab into `<name>.js`, which must then hold the code the tab stands for, and
+the user must have one message about it
 */
 async function expectSaved(session: Session, tabId: string, name: string): Promise<void> {
   const file = fileOf(session, name)
   const code = await call(session, { tool: 'generate_code', args: { tabId } })
-  const { raw, changed } = await saveByClient(session, tabId)
+  const { raw, dirty, changed } = await saveByClient(session, tabId, `${name}.js`)
   expect(toolAnswer(raw)).toStrictEqual({
     isError: false,
     value: { file, dirtyAfter: false }
@@ -193,7 +199,11 @@ async function expectSaved(session: Session, tabId: string, name: string): Promi
     dirty: false,
     base: { path: file, sha256: written },
     dialogs: 0,
-    toasts: []
+    toasts: [
+      dirty === true
+        ? `A connected program saved ${name}.js, including any unsaved changes you had made.`
+        : `A connected program saved ${name}.js.`
+    ]
   })
 }
 

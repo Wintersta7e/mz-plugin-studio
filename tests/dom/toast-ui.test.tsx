@@ -134,3 +134,30 @@ describe('toastContainer UI: timing', () => {
     expect(useToastStore.getState().toasts).toHaveLength(0)
   })
 })
+
+describe('toastContainer UI: a second toast about the same thing', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('is announced again and leaves the focus where it was', () => {
+    const { addToast } = useToastStore.getState()
+    const again = { type: 'info', message: 'Saved again', subject: 'a.js' } as const
+    addToast(again)
+    render(<ToastContainer />)
+    const close = screen.getByRole('button', { name: 'Dismiss notification' })
+    act(() => {
+      close.focus()
+    })
+    const text = screen.getByText('Saved again')
+    act(() => {
+      vi.advanceTimersByTime(1000)
+      addToast(again)
+    })
+
+    // A screen reader reads a text put into the page, not one that stays as it was
+    expect(screen.getByText('Saved again')).not.toBe(text)
+    expect(screen.getAllByRole('button')).toStrictEqual([close])
+    expect(close).toHaveFocus()
+  })
+})

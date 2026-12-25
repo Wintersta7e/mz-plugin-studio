@@ -4,7 +4,8 @@ import log from 'electron-log/renderer'
 import type { McpToolArgs } from '../../../../shared/mcp-tools'
 import type { NotSavedKind } from '../../../../shared/save-refusal'
 import { usePluginStore, useProjectStore } from '../../stores'
-import { saveFileName } from '../plugin-output'
+import { NOTICE_MS, useToastStore } from '../../stores/toast-store'
+import { fileNameOf, saveFileName } from '../plugin-output'
 import { findTab } from '../raw-mode'
 import { logName, saveTabToProject } from '../save-plugin'
 import { userMessage } from '../utilities'
@@ -66,8 +67,30 @@ const NOT_SAVED: Readonly<Record<NotSavedKind, readonly [reason: string, next: s
 const notWritten = (filename: string, reason: string): string =>
   `js/plugins/${filename} was not written: ${reason}.`
 
+const isDirty = (tabId: string): boolean =>
+  usePluginStore.getState().dirtyByPluginId[tabId] === true
+
 /**
-Writes an open plugin into the open project as Save All does, without a question or a toast
+Tells the user that a client saved `file`. Nothing records who made the changes in it, so the text
+holds whether the user made some or none.
+*/
+function tellUser(
+  file: string,
+  { wasDirty, isDirtyAfter }: { wasDirty: boolean; isDirtyAfter: boolean }
+): void {
+  const yours = wasDirty ? ', including any unsaved changes you had made' : ''
+  const later = isDirtyAfter ? ' Changes made during the save are not in the file yet.' : ''
+  useToastStore.getState().addToast({
+    type: 'info',
+    message: `A connected program saved ${fileNameOf(file)}${yours}.${later}`,
+    subject: file,
+    duration: NOTICE_MS
+  })
+}
+
+/**
+Writes an open plugin into the open project as Save All does, but asks the user nothing and tells
+them of the save
 */
 export async function savePluginTool({
   tabId
@@ -83,6 +106,7 @@ export async function savePluginTool({
     )
   }
   const filename = saveFileName(tab)
+  const wasDirty = isDirty(tabId)
   let saved: Awaited<ReturnType<typeof saveTabToProject>>
   try {
     saved = await saveTabToProject(tabId, project.path)
@@ -98,6 +122,8 @@ export async function savePluginTool({
   }
   const { record, syntaxWarning, parseError, engineResidual } = saved
   usePluginStore.getState().recordSaves([record])
+  const isDirtyAfter = isDirty(tabId)
+  tellUser(record.path, { wasDirty, isDirtyAfter })
   return {
     ok: true,
     value: {
@@ -110,7 +136,7 @@ export async function savePluginTool({
       }),
       ...(parseError !== null && { parseError }),
       ...(engineResidual.length > 0 && { engineResidual }),
-      dirtyAfter: usePluginStore.getState().dirtyByPluginId[tabId] === true
+      dirtyAfter: isDirtyAfter
     }
   }
 }

@@ -1,8 +1,8 @@
 // The app's main views scanned for WCAG 2.1 A and AA violations, in the dark and in the light theme:
 // the start view, the dialog that makes a plugin from a template, a plugin's parameters, the command
 // builder, each menu of the menu row, the editor with its code preview hidden, the settings dialog
-// with the MCP server off, on, without its port and with damaged settings, its About tab and the licenses, the message about saved data the app could not read, and what the app says of a project with faults in
-// it. Every violation is printed with the elements it names, so one run lists them all.
+// with the MCP server off, on, without its port and with damaged settings, its About tab and the licenses, the message about saved data the app could not read, what the app says of a project with faults in
+// it, and of a plugin a connected program saved. Every violation is printed with the elements it names, so one run lists them all.
 // The buttons that show on hover are also walked to with the Tab key: only a real page leaves an
 // element that is not shown out of the tab order. So is the fade between two plugins, as only a real
 // page refuses the focus to a view that is leaving.
@@ -34,7 +34,7 @@ import {
   test,
   type LaunchedApp
 } from '../fixtures/app'
-import { settingsFile } from '../fixtures/mcp'
+import { callOnce, enableMcp, settingsFile, textAt } from '../fixtures/mcp'
 import { type Theme, THEMES } from '../visual/states'
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
@@ -665,6 +665,19 @@ const MESSAGE_STATES: readonly ViewState[] = [
       await openProject(app, page, project)
       const button = page.getByTestId('toast-viewport').locator('button')
       await expect(button.filter({ hasText: /^Reload .* from / })).toBeVisible()
+    }
+  },
+  {
+    view: 'a plugin saved by a connected program',
+    show: async (twin) => {
+      const access = await enableMcp(twin)
+      const args = { meta: { name: 'Saved_By_A_Client' } }
+      const { value } = await callOnce(access, { tool: 'create_plugin', args })
+      const tabId = textAt(value, 'tabId')
+      await callOnce(access, { tool: 'save_plugin', args: { tabId } })
+      const messages = twin.page.getByTestId('toast-viewport').locator(':scope > *')
+      // It goes after a while, but not from under the mouse
+      await messages.filter({ hasText: 'A connected program saved Saved_By_A_Client.js' }).hover()
     }
   }
 ]

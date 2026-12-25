@@ -21,15 +21,18 @@ export interface Toast {
   message: string
   duration: number
   createdAt: number
+  subject?: string
   action?: ToastAction
 }
 
-interface AddToastInput {
+/**
+`subject` is what the toast is about: a second toast about it takes the place of the first
+*/
+type AddToastInput = {
   type: ToastType
   message: string
   duration?: number
-  action?: ToastAction
-}
+} & ({ action?: ToastAction; subject?: never } | { action?: never; subject: string })
 
 // Past this, the oldest timed toasts without an action make room; the others stay until dismissed
 const MAX_TOASTS = 5
@@ -64,6 +67,9 @@ interface Countdown {
 }
 const timerMap = new Map<string, Countdown>()
 
+// Whether the toast is open and its countdown waits
+const isPaused = (id: string): boolean => timerMap.get(id)?.handle === null
+
 const isEvictable = (toast: Toast): boolean => toast.duration > 0 && toast.action === undefined
 
 function stopCountdown(id: string): void {
@@ -94,7 +100,12 @@ export const useToastStore = create<ToastState>((set, get) => {
     toasts: [],
 
     addToast: (input) => {
-      const id = `toast-${String(++counter)}-${String(Date.now())}`
+      const open =
+        input.subject === undefined
+          ? undefined
+          : get().toasts.find(({ subject }) => subject === input.subject)
+      // Under the id of the open one, whose place it takes, the focus and the pointer stay on it
+      const id = open?.id ?? `toast-${String(++counter)}-${String(Date.now())}`
       const duration = input.duration ?? 3000
       const toast: Toast = {
         id,
@@ -102,11 +113,15 @@ export const useToastStore = create<ToastState>((set, get) => {
         message: input.message,
         duration,
         createdAt: Date.now(),
+        ...(input.subject !== undefined && { subject: input.subject }),
         ...(input.action && { action: input.action })
       }
 
       set((state) => {
-        const next = [...state.toasts, toast]
+        const next =
+          open === undefined
+            ? [...state.toasts, toast]
+            : state.toasts.map((t) => (t === open ? toast : t))
         // Oldest first, so the newest timed toasts are the ones kept; the new one always shows
         let excess = next.length - MAX_TOASTS
         if (excess <= 0) return { toasts: next }
@@ -120,7 +135,11 @@ export const useToastStore = create<ToastState>((set, get) => {
         }
       })
 
-      if (duration > 0) startCountdown(id, duration)
+      const isHeld = isPaused(id)
+      stopCountdown(id)
+      if (duration <= 0) return
+      if (isHeld) timerMap.set(id, { handle: null, endsAt: 0, left: duration })
+      else startCountdown(id, duration)
     },
 
     dismiss: (id) => {

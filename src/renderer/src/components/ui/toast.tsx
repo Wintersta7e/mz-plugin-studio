@@ -84,12 +84,14 @@ function ToastItem({
   type,
   message,
   duration,
+  createdAt,
   action
 }: Readonly<{
   id: string
   type: ToastType
   message: string
   duration: number
+  createdAt: number
   action?: ToastAction
 }>): React.ReactElement {
   const dismiss = useToastStore((s) => s.dismiss)
@@ -122,7 +124,10 @@ function ToastItem({
     >
       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="space-y-2">
-        <p className="text-sm text-foreground">{message}</p>
+        {/* A new element for a toast that took this one's place, so that it is announced too */}
+        <p key={createdAt} className="text-sm text-foreground">
+          {message}
+        </p>
         {action && (
           <Button
             size="sm"
@@ -145,7 +150,9 @@ function ToastItem({
       >
         <X className="h-3 w-3" />
       </button>
-      {duration > 0 && <ToastProgress type={type} duration={duration} paused={paused} />}
+      {duration > 0 && (
+        <ToastProgress key={createdAt} type={type} duration={duration} paused={paused} />
+      )}
     </motion.div>
   )
 }

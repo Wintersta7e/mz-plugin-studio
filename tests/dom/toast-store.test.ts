@@ -361,3 +361,52 @@ describe('resetStores and toast countdowns', () => {
     expect(writes).not.toHaveBeenCalled()
   })
 })
+
+describe('toastStore: a toast about the same thing', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
+
+  it('takes the place of the open one and has its full time', () => {
+    const { addToast } = useToastStore.getState()
+    addToast({ type: 'info', message: 'First', subject: 'a.js', duration: 1000 })
+    addToast({ type: 'info', message: 'Other', subject: 'b.js', duration: 5000 })
+    const { id } = toastAt(0)
+    vi.advanceTimersByTime(900)
+    addToast({ type: 'info', message: 'Second', subject: 'a.js', duration: 1000 })
+
+    expect(useToastStore.getState().toasts.map(({ message }) => message)).toStrictEqual([
+      'Second',
+      'Other'
+    ])
+    expect(toastAt(0).id).toBe(id)
+
+    vi.advanceTimersByTime(900)
+
+    expect(toastAt(0).message).toBe('Second')
+
+    vi.advanceTimersByTime(100)
+
+    expect(useToastStore.getState().toasts.map(({ message }) => message)).toStrictEqual(['Other'])
+  })
+
+  it('waits as the open one did while the user reads it', () => {
+    const { addToast, pause, resume } = useToastStore.getState()
+    addToast({ type: 'info', message: 'First', subject: 'a.js', duration: 1000 })
+    const { id } = toastAt(0)
+    pause(id)
+    addToast({ type: 'info', message: 'Second', subject: 'a.js', duration: 1000 })
+    vi.advanceTimersByTime(5000)
+
+    expect(toastAt(0).message).toBe('Second')
+
+    resume(id)
+    vi.advanceTimersByTime(999)
+
+    expect(useToastStore.getState().toasts).toHaveLength(1)
+
+    vi.advanceTimersByTime(1)
+
+    expect(useToastStore.getState().toasts).toHaveLength(0)
+  })
+})

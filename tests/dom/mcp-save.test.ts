@@ -171,7 +171,7 @@ const shownState = (): unknown[] => [
 ]
 
 /**
-What the user works with: the tab shown, its undo steps, the panels, and nothing asked or announced
+What the user works with: the tab shown, its undo steps, the panels, and nothing asked
 */
 function shownWork(): object {
   const { plugin, activePluginId, isDirty } = usePluginStore.getState()
@@ -181,10 +181,25 @@ function shownWork(): object {
     isDirty,
     stacks: useHistoryStore.getState().stacks,
     ui: useUIStore.getState(),
-    toasts: useToastStore.getState().toasts,
     asked: vi.mocked(globalThis.api.dialog.message).mock.calls.length
   }
 }
+
+/**
+What the app tells the user, oldest first
+*/
+const told = (): object[] =>
+  useToastStore.getState().toasts.map(({ type, message }) => ({ type, message }))
+
+const YOURS_TOO = ', including any unsaved changes you had made'
+
+/**
+What the user is told of a client's save of `file`
+*/
+const savedNotice = (file: string, more: string): object => ({
+  type: 'info',
+  message: `A connected program saved ${file}${more}.`
+})
 
 function tabOf(id: string): PluginDefinition {
   const tab = usePluginStore.getState().openPlugins.find((open) => open.id === id)
@@ -472,7 +487,10 @@ describe('save_plugin', () => {
       baseByPluginId: { [id]: { path: fileOf('New_Plugin.js'), sha256: sha(code) } },
       dirtyByPluginId: { shown: true }
     })
-    expect(shownWork()).toStrictEqual(before)
+    expect({ work: shownWork(), told: told() }).toStrictEqual({
+      work: before,
+      told: [savedNotice('New_Plugin.js', YOURS_TOO)]
+    })
 
     // The user's own edit still waits to be recorded as one step
     commitPending('shown')
@@ -532,7 +550,10 @@ describe('save_plugin: what the client hears of a file it wrote', () => {
         dirtyAfter: false
       }
     })
-    expect(useToastStore.getState().toasts).toStrictEqual([])
+    expect(told()).toStrictEqual([
+      savedNotice('New_Engine.js', YOURS_TOO),
+      savedNotice('Broken.js', YOURS_TOO)
+    ])
   })
 
   it('leaves the line of a fault out when main cannot tell it', async () => {
@@ -550,6 +571,32 @@ describe('save_plugin: what the client hears of a file it wrote', () => {
       value: { syntaxWarning: { message: NO_LINE?.message } }
     })
     await expect(save(openNew('Other_Plugin'))).resolves.not.toHaveProperty('value.syntaxWarning')
+  })
+})
+
+describe('save_plugin: what the user is told', () => {
+  beforeEach(prepare)
+
+  it('says nothing of unsaved changes when the tab had none', async () => {
+    expect.hasAssertions()
+
+    await expect(save(await openFile(SOURCE))).resolves.toMatchObject({ ok: true })
+    expect(told()).toStrictEqual([savedNotice('Read_Plugin.js', '')])
+  })
+
+  it('has one message for each file, and the last save of a file is the one it tells of', async () => {
+    expect.hasAssertions()
+
+    const id = await openFile(SOURCE)
+    await save(id)
+    await save(openNew('New_Plugin'))
+    change(id, describeAs('Changed'))
+    await save(id)
+
+    expect(told()).toStrictEqual([
+      savedNotice('Read_Plugin.js', YOURS_TOO),
+      savedNotice('New_Plugin.js', YOURS_TOO)
+    ])
   })
 })
 
@@ -579,7 +626,18 @@ describe('save_plugin: a plugin the user changes while it is written', () => {
       value: { file: fileOf('New_Plugin.js'), dirtyAfter: true }
     })
     await expect(textOf('New_Plugin.js')).resolves.not.toContain('Typed meanwhile')
-    expect(usePluginStore.getState().dirtyByPluginId[id]).toBe(true)
+    expect({
+      dirty: usePluginStore.getState().dirtyByPluginId[id],
+      told: told()
+    }).toStrictEqual({
+      dirty: true,
+      told: [
+        savedNotice(
+          'New_Plugin.js',
+          `${YOURS_TOO}. Changes made during the save are not in the file yet`
+        )
+      ]
+    })
 
     // The next save writes what was left out
     await expect(save(id)).resolves.toMatchObject({ value: { dirtyAfter: false } })
