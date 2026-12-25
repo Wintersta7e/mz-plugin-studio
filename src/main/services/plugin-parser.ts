@@ -464,10 +464,11 @@ function openQuoteAfter(open: string, quote: string): string {
 
 /**
 The index after the `}` at `index` and the closing `)` that may follow it, with one `;`, `,` or
-`}` after that: none of these can begin the code that comes next.
+`}` after that, or a `;` and the `}` of the block the call stands in: none of these can begin the
+code that comes next.
 */
 function callEnd(code: string, index: number): number {
-  const close = /^\s*\)\s*[;,}]?/.exec(code.slice(index + 1))
+  const close = /^\s*\)\s*(?:;\s*\}|[;,}])?/.exec(code.slice(index + 1))
   return index + 1 + (close?.[0].length ?? 0)
 }
 

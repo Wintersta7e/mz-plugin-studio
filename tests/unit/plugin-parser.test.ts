@@ -844,7 +844,9 @@ describe('pluginParser: code after the last command', () => {
     ['no semicolon and an empty line', '})\n\n    '],
     ['a semicolon on a line of its own', '})\n;\n'],
     ['a comma and the code on its line', '}),'],
-    ['the end of the block it stands in', '})\n}\n']
+    ['the end of the block it stands in', '})\n}\n'],
+    ['a semicolon and the end of its block on one line', '});}'],
+    ['a semicolon and the end of its block on the next line', '});\n}\n']
   ])('keeps the first letter of the code after a last command with %s', (_what, end) => {
     const after = 'after.x()'
     const content = `${HEADER}
@@ -855,6 +857,19 @@ describe('pluginParser: code after the last command', () => {
 
     expect(codeOf(content)).toBe(after)
     expect(codeOf(content.replaceAll('\n', '\r\n'))).toBe(after)
+  })
+
+  it.each([
+    ['on its line', '});'],
+    ['on the next line', '});\n']
+  ])('keeps a block whole that begins the code %s', (_where, end) => {
+    const block = '{ after.x() }'
+    const content = `${HEADER}
+PluginManager.registerCommand('Test', 'DoThing', () => { run() ${end}${block}
+`
+
+    expect(codeOf(content)).toBe(block)
+    expect(codeOf(content.replaceAll('\n', '\r\n'))).toBe(block)
   })
 })
 
