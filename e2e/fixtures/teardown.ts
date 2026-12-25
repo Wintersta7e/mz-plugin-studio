@@ -67,7 +67,7 @@ const printLine = (line: string): void => {
   process.stdout.write(`${line}\n`)
 }
 
-const runFile: RunFile = (file, args, done, environment = {}) => {
+export const runFile: RunFile = (file, args, done, environment = {}) => {
   execFile(
     file,
     args,
@@ -78,7 +78,7 @@ const runFile: RunFile = (file, args, done, environment = {}) => {
   )
 }
 
-const valueOf = (value: unknown, key: string): unknown =>
+export const valueOf = (value: unknown, key: string): unknown =>
   typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined
 
 // The code of a failed system call, undefined for any other error
@@ -211,7 +211,7 @@ const WIN32_QUERY =
 Runs PowerShell with `args` and reads the JSON it printed as a list: one item comes back as an
 object, more as a list
 */
-async function powershellItems(
+export async function powershellItems(
   run: RunFile,
   args: readonly string[],
   environment?: Readonly<Record<string, string>>

@@ -3,15 +3,18 @@
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FullConfig, FullResult, Suite, TestCase } from '@playwright/test/reporter'
+import { listListeningSockets } from '../../e2e/fixtures/sockets'
 import {
   isRunning,
   killTree,
   liveProcesses,
   lockHolders,
+  type ProcessRecord,
   type RunFile
 } from '../../e2e/fixtures/teardown'
 import EndToEndReporter from '../../e2e/reporter'
@@ -811,6 +814,101 @@ describe('e2e harness: process list', () => {
         ppid: self?.ppid,
         executable: self?.executablePath?.toLowerCase()
       }).toStrictEqual({ ppid: process.ppid, executable: process.execPath.toLowerCase() })
+    }
+  )
+})
+
+const processRecord = (pid: number, ppid: number): ProcessRecord => ({
+  pid,
+  ppid,
+  name: 'app',
+  executablePath: undefined,
+  commandLine: undefined
+})
+
+const processWalk = (records: ProcessRecord[]): (() => Promise<ProcessRecord[]>) =>
+  vi.fn<() => Promise<ProcessRecord[]>>().mockResolvedValue(records)
+
+describe('e2e harness: listening sockets', () => {
+  it('fails when the process it is asked about is not there, rather than find no socket', async () => {
+    expect.assertions(2)
+
+    const others = [processRecord(8, 1)]
+
+    await expect(
+      listListeningSockets(7, { platform: 'linux', processes: processWalk([]) })
+    ).rejects.toThrow('no process 7: no socket was looked for')
+    await expect(
+      listListeningSockets(7, { platform: 'linux', processes: processWalk(others) })
+    ).rejects.toThrow('no process 7: no socket was looked for')
+  })
+
+  it('reads the Windows socket query, and names those of the process and all below it', async () => {
+    expect.hasAssertions()
+
+    const asked: string[] = []
+    const answering: RunFile = (file, args, done) => {
+      asked.push([file, ...args].join(' '))
+      done(
+        undefined,
+        '[{"LocalAddress":"127.0.0.1","LocalPort":50001,"OwningProcess":7},' +
+          '{"LocalAddress":"::1","LocalPort":50002,"OwningProcess":9},' +
+          '{"LocalAddress":"0.0.0.0","LocalPort":135,"OwningProcess":4}]'
+      )
+    }
+    // 9 is a grandchild of 7, listed before its parent; 4 is no relative
+    const tree = [
+      processRecord(9, 8),
+      processRecord(8, 7),
+      processRecord(7, 1),
+      processRecord(4, 0)
+    ]
+    const scan = await listListeningSockets(7, {
+      platform: 'win32',
+      execFile: answering,
+      processes: processWalk(tree)
+    })
+
+    expect(scan).toStrictEqual({
+      processes: 3,
+      unread: [],
+      sockets: [
+        { address: '127.0.0.1', port: 50_001, pid: 7 },
+        { address: '::1', port: 50_002, pid: 9 }
+      ]
+    })
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toMatch(/^powershell -NoProfile -Command Get-NetTCPConnection -State Listen /)
+  })
+
+  // On Windows this runs two cold PowerShell queries, as the process list above does one
+  it(
+    'finds the sockets this process opens on this machine, over IPv4 and IPv6',
+    { timeout: 30_000 },
+    async () => {
+      expect.hasAssertions()
+
+      const servers: Server[] = []
+      const opened: { address: string; port: number; pid: number }[] = []
+      try {
+        for (const host of ['127.0.0.1', '::1']) {
+          const server = createServer().listen(0, host)
+          servers.push(server)
+          await once(server, 'listening')
+          const bound = server.address()
+          if (typeof bound !== 'object' || bound === null) throw new Error(`no port on ${host}`)
+          opened.push({ address: host, port: bound.port, pid: process.pid })
+        }
+        const { processes, unread, sockets } = await listListeningSockets(process.pid)
+        process.stdout.write(
+          `sockets: processes ${String(processes)}, found ${String(sockets.length)}\n`
+        )
+
+        expect(unread).toStrictEqual([])
+        expect(sockets).toStrictEqual(expect.arrayContaining(opened))
+      } finally {
+        for (const server of servers) server.close()
+      }
     }
   )
 })
