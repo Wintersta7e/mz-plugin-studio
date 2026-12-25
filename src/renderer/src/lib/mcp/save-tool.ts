@@ -71,6 +71,17 @@ const notWritten = (filename: string, reason: string): string =>
 const isDirty = (tabId: string): boolean =>
   usePluginStore.getState().dirtyByPluginId[tabId] === true
 
+const YOURS_TOO = ', including any unsaved changes you had made'
+
+/**
+Whether the open message about a file, which the next one replaces, says that the user's changes
+went into it: they may not have read it yet
+*/
+const isToldOfTheirs = (path: string): boolean =>
+  useToastStore
+    .getState()
+    .toasts.some(({ subject, message }) => subject === path && message.includes(YOURS_TOO))
+
 /**
 Tells the user that a client saved a file, and warns them when the game cannot run its code. Nothing
 records who made the changes in it, so the text holds whether the user made some or none.
@@ -80,7 +91,7 @@ function tellUser(
   { wasDirty, isDirtyAfter }: { wasDirty: boolean; isDirtyAfter: boolean }
 ): void {
   const { path } = saved.record
-  const yours = wasDirty ? ', including any unsaved changes you had made' : ''
+  const yours = wasDirty || isToldOfTheirs(path) ? YOURS_TOO : ''
   const notes = [`A connected program saved ${fileNameOf(path)}${yours}.`]
   if (isDirtyAfter) notes.push('Changes made during the save are not in the file yet.')
   // The compiler's own words, in the first warning, end without a full stop: nothing follows them

@@ -274,6 +274,28 @@ describe('toastStore: eviction', () => {
       'Refused 4'
     ])
   })
+
+  it('evicts news before a warning or an error, and the oldest of those when there is no news', () => {
+    const { addToast } = useToastStore.getState()
+    const shown = (): string[] => useToastStore.getState().toasts.map(({ message }) => message)
+    addToast({ type: 'warning', message: 'Cannot run' })
+    addToast({ type: 'info', message: 'News 1' })
+    addToast({ type: 'error', message: 'Refused' })
+    addToast({ type: 'success', message: 'News 2' })
+    addToast({ type: 'info', message: 'News 3' })
+    addToast({ type: 'info', message: 'News 4' })
+
+    expect(shown()).toStrictEqual(['Cannot run', 'Refused', 'News 2', 'News 3', 'News 4'])
+
+    for (const index of [1, 2, 3])
+      addToast({ type: 'warning', message: `Warning ${String(index)}` })
+
+    expect(shown()).toStrictEqual(['Cannot run', 'Refused', 'Warning 1', 'Warning 2', 'Warning 3'])
+
+    addToast({ type: 'info', message: 'News 5' })
+
+    expect(shown()).toStrictEqual(['Refused', 'Warning 1', 'Warning 2', 'Warning 3', 'News 5'])
+  })
 })
 
 // Shows a toast with an action; returns what its action and its dismissal call

@@ -32,7 +32,8 @@ type AddToastInput = {
   duration?: number
 } & ({ action?: ToastAction; subject?: never } | { action?: never; subject: string })
 
-// Past this, the oldest timed toasts without an action make room; the others stay until dismissed
+// Past this, timed toasts without an action make room, news before a warning or an error and the
+// oldest first; the others stay until dismissed
 const MAX_TOASTS = 5
 
 // Long enough to read an error, a refusal, a Save All report or why a project did not open
@@ -69,6 +70,20 @@ const timerMap = new Map<string, Countdown>()
 const isPaused = (id: string): boolean => timerMap.get(id)?.handle === null
 
 const isEvictable = (toast: Toast): boolean => toast.duration > 0 && toast.action === undefined
+
+const isNews = ({ type }: Toast): boolean => type === 'info' || type === 'success'
+
+/**
+The toasts that make room for `added`, the newest of `toasts`
+*/
+function evictedFor(added: Toast, toasts: readonly Toast[]): Set<Toast> {
+  const evictable = toasts.filter((toast) => toast !== added && isEvictable(toast))
+  const inOrder = [
+    ...evictable.filter((toast) => isNews(toast)),
+    ...evictable.filter((toast) => !isNews(toast))
+  ]
+  return new Set(inOrder.slice(0, Math.max(0, toasts.length - MAX_TOASTS)))
+}
 
 function stopCountdown(id: string): void {
   const handle = timerMap.get(id)?.handle
@@ -120,17 +135,9 @@ export const useToastStore = create<ToastState>((set, get) => {
           open === undefined
             ? [...state.toasts, toast]
             : state.toasts.map((t) => (t === open ? toast : t))
-        // Oldest first, so the newest timed toasts are the ones kept; the new one always shows
-        let excess = next.length - MAX_TOASTS
-        if (excess <= 0) return { toasts: next }
-        return {
-          toasts: next.filter((t) => {
-            if (t === toast || excess <= 0 || !isEvictable(t)) return true
-            excess--
-            stopCountdown(t.id)
-            return false
-          })
-        }
+        const evicted = evictedFor(toast, next)
+        for (const { id: gone } of evicted) stopCountdown(gone)
+        return { toasts: next.filter((t) => !evicted.has(t)) }
       })
 
       const isHeld = isPaused(id)

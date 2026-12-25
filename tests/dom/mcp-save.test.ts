@@ -629,6 +629,22 @@ describe('save_plugin: what the user is told', () => {
       savedNotice('New_Plugin.js', YOURS_TOO)
     ])
   })
+
+  it('still tells of the unsaved changes after a second save, until its message is closed', async () => {
+    expect.hasAssertions()
+
+    const id = await openFile(SOURCE)
+    change(id, describeAs('Half done'))
+    await save(id)
+    await save(id)
+
+    expect(told()).toStrictEqual([savedNotice('Read_Plugin.js', YOURS_TOO)])
+
+    useToastStore.getState().dismissAll()
+    await save(id)
+
+    expect(told()).toStrictEqual([savedNotice('Read_Plugin.js', '')])
+  })
 })
 
 /**
