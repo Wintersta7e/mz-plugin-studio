@@ -187,6 +187,30 @@ describe('a list of edits to an open tab', () => {
   })
 })
 
+describe('the ids a list of edits answers with', () => {
+  beforeEach(prepare)
+
+  afterEach(finish)
+
+  it('are those of each item added, in their order, and none for the other edits', () => {
+    openTwo()
+
+    expect(
+      applyTabOperations('shown', [
+        { op: 'addParameter', parameter: parameter('p3') },
+        { op: 'updateParameter', parameterId: 'p3', changes: { desc: 'Changed' } },
+        { op: 'addCommand', command: { ...RUN, id: 'c2', name: 'stop' } },
+        { op: 'addCommandArg', commandId: 'c2', arg: parameter('a2') },
+        { op: 'removeCommandArg', commandId: 'c2', argId: 'a1' },
+        { op: 'addStruct', struct: { id: 's2', name: 'Other', parameters: [] } },
+        { op: 'addStructParam', structId: 's2', parameter: parameter('f2') },
+        { op: 'insertTemplate', code: 'one()', command: { ...RUN, id: 'c3', name: 'jump' } },
+        { op: 'insertTemplate', code: 'two()', command: { ...RUN, id: 'c4', name: 'jump' } }
+      ])
+    ).toStrictEqual({ ok: true, createdIds: ['p3', 'c2', 'a2', 's2', 'f2', 'c3'] })
+  })
+})
+
 describe('a list of edits with nothing to change, or that adds an id twice', () => {
   beforeEach(prepare)
 

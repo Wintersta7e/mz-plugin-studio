@@ -306,12 +306,40 @@ export const editedPlugin = <K extends EditName>(
 ): PluginDefinition | EditRefusal => EDIT_UPDATERS[edit.op](plugin, edit)
 
 /**
+The id of the item each edit adds to the plugin it made, or `undefined` for an edit that adds none
+*/
+const ADDED_ID: {
+  readonly [K in EditName]:
+    ((edit: PluginEditOperation<K>, edited: PluginDefinition) => string | undefined) | undefined
+} = {
+  updateMeta: undefined,
+  addParameter: ({ parameter }) => parameter.id,
+  updateParameter: undefined,
+  removeParameter: undefined,
+  removeParameters: undefined,
+  reorderParameters: undefined,
+  addCommand: ({ command }) => command.id,
+  updateCommand: undefined,
+  updateCommandAndCode: undefined,
+  removeCommand: undefined,
+  addCommandArg: ({ arg }) => arg.id,
+  updateCommandArg: undefined,
+  removeCommandArg: undefined,
+  addStruct: ({ struct }) => struct.id,
+  updateStruct: undefined,
+  removeStruct: undefined,
+  addStructParam: ({ parameter }) => parameter.id,
+  updateStructParam: undefined,
+  removeStructParam: undefined,
+  setCustomCode: undefined,
+  // Its command is left out where the plugin declares it already
+  insertTemplate: ({ command }, { commands }) => commands.find((c) => c === command)?.id
+}
+
+/**
 The id of the item an edit added to the plugin it made, if it added one
 */
-export function addedId(edit: PluginEditOperation, edited: PluginDefinition): string | undefined {
-  if (edit.op === 'addParameter' || edit.op === 'addStructParam') return edit.parameter.id
-  if (edit.op === 'addCommand') return edit.command.id
-  if (edit.op === 'insertTemplate') return edited.commands.find((c) => c === edit.command)?.id
-  if (edit.op === 'addCommandArg') return edit.arg.id
-  return edit.op === 'addStruct' ? edit.struct.id : undefined
-}
+export const addedId = <K extends EditName>(
+  edit: PluginEditOperation<K>,
+  edited: PluginDefinition
+): string | undefined => ADDED_ID[edit.op]?.(edit, edited)
