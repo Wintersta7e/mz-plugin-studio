@@ -76,7 +76,7 @@ export default {
       }
     },
     {
-      // A client on the network reaches files only as the app's own page does, through the checked
+      // A client on this computer reaches files only as the app's own page does, through the checked
       // IPC channels, so nothing the MCP endpoint imports, however far away, may touch the disk.
       name: 'mcp-through-wrapper',
       severity: 'error',

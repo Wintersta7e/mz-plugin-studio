@@ -1,5 +1,5 @@
 // The JSON-RPC layer of the MCP endpoint: one message in, the HTTP status and the message out. It
-// answers five methods and holds nothing between two messages.
+// holds nothing between two messages.
 import { isUtf8 } from 'node:buffer'
 import {
   MCP_PROTOCOL_VERSIONS,
