@@ -55,7 +55,10 @@ const chosenPaths = new Set<string>()
 // Paths the user chose to save to under another name than the plugin's, this session
 const confirmedPaths = new Set<string>()
 
-const nameOf = (plugin: PluginDefinition): string => plugin.importedFrom ?? plugin.meta.name
+/**
+What the log calls a plugin: its file, or its name when it was made here
+*/
+export const logName = (plugin: PluginDefinition): string => plugin.importedFrom ?? plugin.meta.name
 
 function findOpenPlugin(pluginId: string): PluginDefinition {
   const { plugin: active, openPlugins } = usePluginStore.getState()
@@ -135,7 +138,7 @@ async function confirmFileName(
     confirmedPaths.add(filePath)
     return 'save'
   }
-  log.warn('[save] refused', nameOf(plugin), 'file name differs')
+  log.warn('[save] refused', logName(plugin), 'file name differs')
   return 'cancel'
 }
 
@@ -180,7 +183,7 @@ async function askConflict(
     })
     return 'comparing'
   }
-  log.warn('[save] refused', nameOf(plugin), result.conflict)
+  log.warn('[save] refused', logName(plugin), result.conflict)
   return 'cancelled'
 }
 
@@ -363,7 +366,7 @@ export async function savePlugin(pluginId: string, mode: SaveMode): Promise<void
   try {
     const saved = await saveAsking(pluginId, mode)
     if (saved.status === 'refused') {
-      log.warn('[save] refused', nameOf(findOpenPlugin(pluginId)), saved.refusal)
+      log.warn('[save] refused', logName(findOpenPlugin(pluginId)), saved.refusal)
       addToast({ type: 'error', message: saved.reason, duration: NOTICE_MS })
       return
     }
@@ -396,7 +399,7 @@ function skip(
   kind: LeftUnsaved,
   label: string
 ): void {
-  log.warn('[save] refused', nameOf(plugin), kind)
+  log.warn('[save] refused', logName(plugin), kind)
   outcome.notSaved.set(kind, [...(outcome.notSaved.get(kind) ?? []), label])
 }
 

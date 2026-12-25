@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import log from 'electron-log/renderer'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { savePluginFile } from '../../src/main/ipc/plugin'
 import { compileCheck } from '../../src/main/services/syntax-check'
@@ -361,6 +362,26 @@ describe('save_plugin: a file main does not replace', () => {
     })
 
     await expectNoDiskText(result, true)
+  })
+})
+
+describe('save_plugin: what the log says of a refusal', () => {
+  beforeEach(prepare)
+
+  it("names the plugin, as the log of the app's own saves does", async () => {
+    expect.hasAssertions()
+
+    const read = await openFile(SOURCE)
+    change(read, describeAs('Changed'))
+    await writeFile(fileOf('Read_Plugin.js'), FOREIGN)
+    await writeFile(fileOf('New_Plugin.js'), FOREIGN)
+    vi.mocked(log.warn).mockClear()
+    await refusedSave(read)
+    await refusedSave(openNew('New_Plugin'))
+
+    expect(log.warn).toHaveBeenCalledTimes(2)
+    expect(log.warn).toHaveBeenCalledWith('[save] refused', 'Read_Plugin.js', 'changed-on-disk')
+    expect(log.warn).toHaveBeenLastCalledWith('[save] refused', 'New_Plugin', 'exists-unrelated')
   })
 })
 

@@ -6,7 +6,7 @@ import type { NotSavedKind } from '../../../../shared/save-refusal'
 import { usePluginStore, useProjectStore } from '../../stores'
 import { saveFileName } from '../plugin-output'
 import { findTab } from '../raw-mode'
-import { saveTabToProject } from '../save-plugin'
+import { logName, saveTabToProject } from '../save-plugin'
 import { userMessage } from '../utilities'
 import { failed, noProject, noSuchTab, type Refusal, refused, type ToolAnswer } from './refusals'
 
@@ -92,7 +92,10 @@ export async function savePluginTool({
       `${notWritten(filename, userMessage(error))} If the name of the plugin is the reason, change it with updateMeta of edit_plugin; if not, tell the user. Once that is put right, ${AGAIN}`
     )
   }
-  if (saved.status === 'refused') return notSaved(filename, saved)
+  if (saved.status === 'refused') {
+    log.warn('[save] refused', logName(tab), saved.kind)
+    return notSaved(filename, saved)
+  }
   const { record, syntaxWarning, parseError, engineResidual } = saved
   usePluginStore.getState().recordSaves([record])
   return {
