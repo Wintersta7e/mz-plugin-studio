@@ -40,10 +40,7 @@ export interface McpLog {
 
 export interface ProtocolDependencies {
   appVersion: string
-  /**
-  Runs a call; `queue-full` when it is not taken, as too many wait already
-  */
-  onCall(request: McpToolRequest): Promise<McpCallAnswer | 'queue-full'>
+  onCall(request: McpToolRequest): Promise<McpCallAnswer>
   log: McpLog
 }
 
@@ -54,7 +51,7 @@ A message's answer: its HTTP status, the JSON-RPC message to send if any, and, f
 message, the reason to log
 */
 interface MessageAnswer {
-  status: 200 | 202 | 400 | 503
+  status: 200 | 202 | 400
   body?: object
   refusal?: string
 }
@@ -64,11 +61,9 @@ const INVALID_REQUEST = -32_600
 const METHOD_NOT_FOUND = -32_601
 const INVALID_PARAMS = -32_602
 /**
-The code of a request refused before its message was read, or before its call was taken
+The code of a request refused before its message was read
 */
 const REFUSED = -32_000
-
-const QUEUE_FULL = 'Too many calls are waiting. Send this one again once another has been answered.'
 
 const NOT_JSON = 'The body is not JSON in UTF-8'
 
@@ -136,7 +131,7 @@ function isAllowed(
 async function answerCall(
   request: UncheckedRequest,
   dependencies: ProtocolDependencies
-): Promise<McpCallAnswer | 'queue-full'> {
+): Promise<McpCallAnswer> {
   let message = ''
   const isRun = isAllowed(request, (reason) => {
     message = reason
@@ -181,9 +176,6 @@ async function answerRequest(
         return failure(INVALID_PARAMS, badArguments(tool, 'arguments must be an object'))
       }
       const answer = await answerCall({ tool, args }, dependencies)
-      if (answer === 'queue-full') {
-        return { status: 503, body: errorBody(REFUSED, QUEUE_FULL, id), refusal: QUEUE_FULL }
-      }
       dependencies.log.info(`[mcp] ${tool}: ${answer.ok ? 'ok' : answer.kind}`)
       return result(callResult(answer))
     }

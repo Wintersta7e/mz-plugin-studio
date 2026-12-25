@@ -67,9 +67,9 @@ cuts an answer to it.
 export const MCP_MAX_RESPONSE_CHARS = 3 * MCP_MAX_VALUE_CHARS + 4096
 
 /**
-Most calls that wait while another one runs
+Most calls that wait while another one runs: a client may send a whole batch of them at once
 */
-export const MCP_QUEUE_CAP = 8
+export const MCP_QUEUE_CAP = 32
 
 /**
 How long a call may run, and how long one waits for its turn
@@ -100,7 +100,8 @@ export interface McpStatus {
 /**
 Why a call was answered without its tool running
 */
-export type TransportRefusalKind = 'not-ready' | 'timeout' | 'server-off' | 'invalid-arguments'
+export type TransportRefusalKind =
+  'not-ready' | 'busy' | 'timeout' | 'server-off' | 'invalid-arguments'
 
 /**
 Why the window did not do what a call asked for

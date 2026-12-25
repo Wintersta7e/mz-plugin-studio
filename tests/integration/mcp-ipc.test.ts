@@ -824,7 +824,10 @@ describe('calls of the MCP server, through the window', () => {
     const later = Array.from({ length: MCP_QUEUE_CAP + 1 }, async () => callTool(url))
 
     // One is over the limit and turned away at once, so by then all the others wait
-    await expect(Promise.race(later)).resolves.toStrictEqual({})
+    await expect(Promise.race(later)).resolves.toMatchObject({
+      isError: true,
+      structuredContent: { kind: 'busy' }
+    })
 
     await configure(change)
 

@@ -3,12 +3,18 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createCallQueue } from '../../src/main/mcp/calls'
 import {
   createMcpServer,
   type McpServer,
   type McpServerDependencies
 } from '../../src/main/mcp/server'
-import { MCP_MAX_REQUEST_BYTES, MCP_TOOLS } from '../../src/shared/mcp-tools'
+import {
+  MCP_MAX_REQUEST_BYTES,
+  MCP_QUEUE_CAP,
+  MCP_TOOLS,
+  type McpToolCall
+} from '../../src/shared/mcp-tools'
 import {
   ADMITTED,
   message,
@@ -51,6 +57,20 @@ The JSON-RPC message a request is answered with
 async function ask(method: string, params?: object): Promise<unknown> {
   const { body } = await send({ body: message(method, params) })
   return JSON.parse(body)
+}
+
+/**
+The official client, connected
+*/
+async function officialClient(): Promise<Client> {
+  const client = new Client({ name: 'test', version: '0.0.0' })
+  const url = new URL(`http://127.0.0.1:${String(current.port)}/mcp`)
+  await client.connect(
+    new StreamableHTTPClientTransport(url, {
+      requestInit: { headers: { Authorization: `Bearer ${KEY}` } }
+    })
+  )
+  return client
 }
 
 async function startServerWith(key: string): Promise<void> {
@@ -464,13 +484,7 @@ describe('protocol of the MCP server: calls', () => {
   it('talks to the official client', async () => {
     expect.assertions(3)
 
-    const client = new Client({ name: 'test', version: '0.0.0' })
-    const url = new URL(`http://127.0.0.1:${String(current.port)}/mcp`)
-    await client.connect(
-      new StreamableHTTPClientTransport(url, {
-        requestInit: { headers: { Authorization: `Bearer ${KEY}` } }
-      })
-    )
+    const client = await officialClient()
     const { tools } = await client.listTools()
     const result = await client.callTool({ name: 'get_studio_state' })
     await client.close()
@@ -490,20 +504,32 @@ describe('protocol of the MCP server: calls it cannot take', () => {
 
   afterEach(stopServer)
 
-  it('answers 503 while its queue is full, and says to send the call again', async () => {
-    expect.assertions(3)
+  it('answers a call too many as a refusal of its tool, and says to send it again', async () => {
+    expect.assertions(4)
 
-    onCall.mockResolvedValue('queue-full')
+    const queue = createCallQueue({ send: vi.fn<(call: McpToolCall) => void>(), log })
+    queue.attach()
+    onCall.mockImplementation(async (request) => queue.submit(request))
     const body = message('tools/call', { name: 'get_studio_state' })
-    const answers = [await send({ body }), await send({ body })]
+    const taken = Array.from({ length: MCP_QUEUE_CAP + 1 }, async () => send({ body }))
+    await expect.poll(() => onCall.mock.calls.length).toBe(taken.length)
+    const client = await officialClient()
+    const answer = await client.callTool({ name: 'get_studio_state' })
+    await client.close()
+    queue.stop()
+    const answers = await Promise.all(taken)
 
-    expect(answers.map(({ status }) => status)).toStrictEqual([503, 503])
-    expect(JSON.parse(answers[0]?.body ?? '')).toStrictEqual({
-      jsonrpc: '2.0',
-      id: 7,
-      error: { code: -32_000, message: expect.stringMatching(/Send this one again/) as unknown }
+    expect(answer).toMatchObject({
+      isError: true,
+      structuredContent: {
+        kind: 'busy',
+        message: expect.stringMatching(/Send this one again/) as unknown
+      }
     })
-    expect(lines.filter((line) => line.startsWith('[mcp] Refused a request:'))).toHaveLength(1)
+    expect(answers.map(({ status }) => status)).toStrictEqual(taken.map(() => 200))
+    expect(lines.filter((line) => line.endsWith(': busy'))).toStrictEqual([
+      '[mcp] get_studio_state: busy'
+    ])
   })
 
   it.each([

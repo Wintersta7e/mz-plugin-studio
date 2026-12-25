@@ -26,9 +26,9 @@ export interface CallQueue {
   */
   attach(): void
   /**
-  Runs a call once every earlier one is through; `queue-full` when too many wait already
+  Runs a call once every earlier one is through, or refuses it when too many wait already
   */
-  submit(request: McpToolRequest): Promise<McpCallAnswer | 'queue-full'>
+  submit(request: McpToolRequest): Promise<McpCallAnswer>
   /**
   Takes the page's answer to the call it was sent as `callId`
   */
@@ -58,7 +58,7 @@ const NOT_RUN = 'not run, so it changed nothing.'
 Why a call ends without its result: when it runs already, and when it still waits
 */
 const CUT_SHORT: Record<
-  Exclude<TransportRefusalKind, 'invalid-arguments'>,
+  Exclude<TransportRefusalKind, 'invalid-arguments' | 'busy'>,
   { running: string; waiting: string }
 > = {
   timeout: {
@@ -80,6 +80,12 @@ const NOT_READY: McpCallAnswer = {
   kind: 'not-ready',
   message:
     'The studio window is not ready to run tools. Try again in a few seconds; if that does not help, ask the user to look at the studio.'
+}
+
+const BUSY: McpCallAnswer = {
+  ok: false,
+  kind: 'busy',
+  message: 'Too many calls are waiting. Send this one again once another has been answered.'
 }
 
 export function createCallQueue({ send, log }: CallQueueDependencies): CallQueue {
@@ -132,7 +138,7 @@ export function createCallQueue({ send, log }: CallQueueDependencies): CallQueue
     },
     submit: async (request) => {
       if (!state.isAttached) return NOT_READY
-      if (state.waiting.length >= MCP_QUEUE_CAP) return 'queue-full'
+      if (state.waiting.length >= MCP_QUEUE_CAP) return BUSY
       state.count += 1
       const callId = String(state.count)
       const { promise, resolve } = Promise.withResolvers<McpCallAnswer>()

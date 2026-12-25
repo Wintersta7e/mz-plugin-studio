@@ -106,7 +106,9 @@ describe('calls of the MCP server', () => {
     const tabs = Array.from({ length: MCP_QUEUE_CAP + 1 }, (_, index) => String(index))
     const answers = tabs.map(async (tab) => queue.submit(callFor(tab)))
 
-    await expect(queue.submit(callFor('over'))).resolves.toBe('queue-full')
+    await expect(queue.submit(callFor('over'))).resolves.toStrictEqual(
+      refusal('busy', /Send this one again once another has been answered/)
+    )
 
     queue.result(lastId(), done('0'))
     const taken = queue.submit(callFor('fits'))
