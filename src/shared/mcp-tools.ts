@@ -636,9 +636,13 @@ interface McpToolDescriptor<Args> {
   }
 }
 
+/**
+What a tool does at most. A client may run one that is not destructive without asking its user, so
+only a tool that adds is that: an edit the user can undo still takes away what was there.
+*/
 const READS = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const
-const EDITS = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const
-const WRITES = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const
+const ADDS = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const
+const REPLACES = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const
 
 /**
 What raw mode means for a client, for each tool that gives it a plugin in raw mode or edits one
@@ -722,12 +726,12 @@ export const MCP_TOOL_DESCRIPTORS: {
       ...objectOf<McpToolArgs['create_plugin']>({ meta: { $ref: '#/$defs/metaChanges' } }, {}),
       $defs: { metaChanges: objectOf<Partial<PluginMeta>>(metaFields, {}) }
     },
-    annotations: EDITS
+    annotations: ADDS
   },
   open_project_plugin: {
     description: `Opens a file of the open project's js/plugins folder in a background tab, or finds the tab that has it. It opens in raw mode. ${RAW_MODE}`,
     inputSchema: objectOf({ filename: nonEmptyText }, { filename: true }),
-    annotations: EDITS
+    annotations: ADDS
   },
   edit_plugin: {
     description: `Applies a list of at most ${String(MAX_OPERATIONS)} operations to an open plugin, in their order, as one step the user can undo: all of them, or none. createdIds has the id of each item added, in the order of the list; createdIdsLeftOut is how many more there are than fit into the answer. Nothing is written until save_plugin. Each operation is an object with its name in op and these fields beside it: ${OPERATION_LIST}. A parameter, a command or a struct has the fields get_plugin shows of one, and changes only those to change. ${RAW_MODE}`,
@@ -741,12 +745,12 @@ export const MCP_TOOL_DESCRIPTORS: {
       ),
       $defs: SCHEMA_DEFS
     },
-    annotations: EDITS
+    annotations: REPLACES
   },
   save_plugin: {
     description:
       "Writes an open plugin into the open project's js/plugins folder, the user's unsaved changes to it included. Refused when the file there is not as the tab last read or saved it, and when the user has to agree first. syntaxWarning: why the file it wrote does not compile. parseError and engineResidual: as in generate_code. dirtyAfter: the user changed the plugin during the save, and those changes are not in the file.",
     inputSchema: objectOf({ tabId }, { tabId: true }),
-    annotations: WRITES
+    annotations: REPLACES
   }
 }

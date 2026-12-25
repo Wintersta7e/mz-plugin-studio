@@ -90,6 +90,30 @@ describe('what the MCP tools say of themselves', () => {
   })
 })
 
+describe('what the hints of the MCP tools let a client do without asking', () => {
+  it('edit_plugin takes away and replaces, so it is no tool that only adds', () => {
+    expect.assertions(2)
+
+    const { annotations, inputSchema } = MCP_TOOL_DESCRIPTORS.edit_plugin
+    const forms = inputSchema.properties.operations.items?.oneOf ?? []
+    const replacing = forms.filter(({ properties }) =>
+      /^(?:remove|set|update)/.test(properties?.['op']?.const ?? '')
+    )
+    process.stdout.write(`operations that replace ${String(replacing.length)}\n`)
+
+    expect(replacing.length).toBeGreaterThan(0)
+    expect(annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true })
+  })
+
+  it('no other tool but save_plugin takes anything away', () => {
+    const destructive = MCP_TOOLS.filter(
+      (tool) => MCP_TOOL_DESCRIPTORS[tool].annotations.destructiveHint
+    )
+
+    expect(destructive).toStrictEqual(['edit_plugin', 'save_plugin'])
+  })
+})
+
 describe('what the MCP server says when a client connects', () => {
   it('is short, and says what the server is for', () => {
     expect.assertions(2)
