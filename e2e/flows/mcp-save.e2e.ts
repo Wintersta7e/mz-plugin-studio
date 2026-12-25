@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import type { Page } from '@playwright/test'
 import type { PersistedKey } from '../../src/renderer/src/stores/persist'
 import type { FileBase, SaveResult } from '../../src/shared/ipc-types'
 import type { McpEditOperation, McpToolRequest } from '../../src/shared/mcp-tools'
@@ -387,6 +388,54 @@ test('is not undone by the answer to a question asked before it', async ({ twin 
   expect({ dirty, base }).toStrictEqual({ dirty: false, base: { path: file, sha256: repaired } })
   covered.add('the user is being asked about the same file')
 })
+
+/**
+Lets the page lose the focus with its window. Playwright has every page believe that it has the
+focus; a session that turns this on and off again ends it, for as long as it is attached.
+*/
+async function endFocusEmulation(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false })
+}
+
+/**
+Whether the page has the focus, and whether the time of each message shown runs or waits
+*/
+const messageTimes = async (page: Page): Promise<{ isFocused: boolean; times: string[] }> =>
+  page.evaluate(() => {
+    const { document, CSSAnimation } = globalThis
+    const bars = document
+      .getAnimations()
+      .filter((shown) => shown instanceof CSSAnimation && shown.animationName === 'progress-shrink')
+    return { isFocused: document.hasFocus(), times: bars.map(({ playState }) => playState) }
+  })
+
+// Only where the test has the screen to itself: Windows decides which program may take the focus
+if (process.platform === 'linux') {
+  test('has its message wait until the user is back in the window', async ({ twin }) => {
+    const { app, page } = twin
+    const session = await connect(twin, await loadFixtureProject(app, page))
+    const tabId = await createPlugin(session)
+    await endFocusEmulation(page)
+
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.blur()
+    })
+    await expect.poll(async () => messageTimes(page)).toEqual({ isFocused: false, times: [] })
+    await expectSaved(session, tabId, NAME)
+    await expect
+      .poll(async () => messageTimes(page))
+      .toEqual({ isFocused: false, times: ['paused'] })
+
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.focus()
+    })
+    await expect
+      .poll(async () => messageTimes(page))
+      .toEqual({ isFocused: true, times: ['running'] })
+  })
+}
 
 /**
 The project folder the studio has open
