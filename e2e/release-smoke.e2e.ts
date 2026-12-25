@@ -2,16 +2,32 @@
 // session through the main views with nothing that policy refuses. Each leg is its own test on
 // its own launch, built from the helpers below so a later leg replaces one without the rest.
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { Page } from '@playwright/test'
 import { ClassicLevel } from 'classic-level'
 import { bundledFiles } from '../src/main/app-protocol'
 import { PRODUCTION_CSP } from '../src/main/csp'
 import { copyStorageDirectory, readFileOriginEntries } from '../src/main/storage-reader'
 import { APP_HOST, APP_PAGE_URL, APP_SCHEME, ORIGIN_HANDOVER_KEY } from '../src/shared/app-origin'
+import { MCP_TOOLS, type McpToolName, type McpToolRequest } from '../src/shared/mcp-tools'
+import {
+  ADMITTED,
+  message,
+  PING,
+  PONG,
+  refusedRequests,
+  sendRequest,
+  startWith,
+  STARTED_WITH,
+  UNANSWERED,
+  UNKNOWN,
+  WRONG_KEY,
+  type Sent
+} from '../tests/helpers/mcp-requests'
 import { readV160Payloads } from '../tests/helpers/persist-v160'
 import { readPayloads } from '../tests/helpers/persisted-payloads'
 import {
@@ -37,12 +53,22 @@ import {
 } from './fixtures/app'
 import { appArchive, readPackedFile } from './fixtures/asar'
 import {
+  accessOf,
+  callOnce,
+  callTool,
+  connectClient,
+  settingsFile,
+  textAt,
+  type McpAccess
+} from './fixtures/mcp'
+import {
   copyV190Profile,
   describeValue,
   readExpected,
   V190_DELETED_KEY,
   type ExpectedValue
 } from './fixtures/profile-fixture'
+import { listListeningSockets } from './fixtures/sockets'
 
 const BYTE_ONE = '\u{1}'
 
@@ -432,6 +458,19 @@ async function attachNetworkRecorder(cdp: Cdp, targets: TargetTree) {
 }
 
 /**
+Checks that the page was loaded once under the recorder, with the production policy alone
+*/
+function expectProductionPolicy({
+  documents
+}: Awaited<ReturnType<typeof attachNetworkRecorder>>): void {
+  const pages = documents.filter(({ url }) => url.startsWith('app:'))
+  expect(pages).toHaveLength(1)
+  const headers = Object.entries(pages[0]?.headers ?? {})
+  const csp = headers.filter(([name]) => name.toLowerCase() === 'content-security-policy')
+  expect(csp.map(([, value]) => value)).toEqual([PRODUCTION_CSP])
+}
+
+/**
 One recorded violation, read key by key
 */
 function toViolation(value: unknown): Violation {
@@ -532,9 +571,14 @@ async function reloadWindow(page: Page): Promise<void> {
 }
 
 /**
-Step 4's path: a recent project, a new plugin, code, a template, the preview, settings, analysis
+Opens a project from the recent ones, which asks nothing, after a load of the page that finds it
+there, and with it the entries of `saved`
 */
-async function runScriptedSession(page: Page, projectPath: string): Promise<void> {
+async function openRecentProject(
+  page: Page,
+  projectPath: string,
+  saved: Record<string, string> = {}
+): Promise<void> {
   const captured = readV160Payloads()['mz-plugin-studio-project']
   if (captured === undefined) throw new Error('no captured project store')
   const parsed: unknown = JSON.parse(captured)
@@ -544,21 +588,27 @@ async function runScriptedSession(page: Page, projectPath: string): Promise<void
     ...captive,
     state: { ...(isRecord(state) && state), recentProjects: [projectPath] }
   }
-  // A category whose first template inserts with its default values
-  const ui = { state: { lastTemplateCategory: 'map-events' }, version: 0 }
   // A change the app still holds would be written over the seed
   await flushSavedState(page)
   await page.evaluate(
-    ({ project, view }) => {
-      localStorage.setItem('mz-plugin-studio-project', project)
-      localStorage.setItem('mz-plugin-studio-ui', view)
+    (entries) => {
+      for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value)
     },
-    { project: JSON.stringify(store), view: JSON.stringify(ui) }
+    { ...saved, 'mz-plugin-studio-project': JSON.stringify(store) }
   )
   await reloadWindow(page)
 
   await page.getByTestId('recent-project').click()
   await expect(page.getByTestId('status-project')).toContainText(projectTitle(projectPath))
+}
+
+/**
+Step 4's path: a recent project, a new plugin, code, a template, the preview, settings, analysis
+*/
+async function runScriptedSession(page: Page, projectPath: string): Promise<void> {
+  // A category whose first template inserts with its default values
+  const ui = { state: { lastTemplateCategory: 'map-events' }, version: 0 }
+  await openRecentProject(page, projectPath, { 'mz-plugin-studio-ui': JSON.stringify(ui) })
   await newPlugin(page)
   await page.getByTestId('editor-tab-code').click()
   await page.getByRole('tabpanel').locator('.monaco-editor').click()
@@ -633,11 +683,7 @@ test('release build serves the production policy and blocks inline code', async 
   await reloadWindow(page)
   network.print()
 
-  const documents = network.documents.filter(({ url }) => url.startsWith('app:'))
-  expect(documents).toHaveLength(1)
-  const headers = Object.entries(documents[0]?.headers ?? {})
-  const csp = headers.filter(([name]) => name.toLowerCase() === 'content-security-policy')
-  expect(csp.map(([, value]) => value)).toEqual([PRODUCTION_CSP])
+  expectProductionPolicy(network)
 
   await page.evaluate(
     (trust) => {
@@ -1064,5 +1110,239 @@ test('a second start on the same profile focuses the first', async ({ release, p
     await expect(release.page.getByTestId('settings-open')).toBeVisible()
   } finally {
     await other.close()
+  }
+})
+
+/**
+The addresses the app and every process below it listen on, but for the DevTools endpoint this test
+asked for
+*/
+async function ownListeners({ pid, devToolsPort }: Release): Promise<string[]> {
+  const { processes, unread, sockets } = await listListeningSockets(pid)
+  const own = sockets.filter(({ port }) => port !== devToolsPort)
+  const addresses = own.map(({ address, port }) => `${address}:${String(port)}`)
+  process.stdout.write(
+    `release sockets: processes scanned ${String(processes)}, not readable ${String(unread.length)}, ` +
+      `found ${String(sockets.length)}, the app's own ${String(own.length)} (${addresses.join(', ')})\n`
+  )
+  // One that cannot be read could listen without a trace of it here
+  expect(unread.map(({ name }) => name)).toEqual([])
+  // The one that is known to be there, so the scan does see what the app listens on
+  expect(sockets.length - own.length, 'DevTools sockets').toBe(1)
+  return addresses
+}
+
+test('release build listens on nothing while its MCP server is off', async ({ release }) => {
+  // Main answers this once it is through with the server's start
+  const status = await release.page.evaluate(async () => globalThis.api.mcp.status())
+  expect(status).toEqual({ state: 'off' })
+  expect(await ownListeners(release)).toEqual([])
+})
+
+/**
+Prints how many of its cases a check ran, and fails when that is none
+*/
+function countCases(what: string, count: number): void {
+  process.stdout.write(`${what} cases ${String(count)}\n`)
+  expect(count, `${what} cases`).toBeGreaterThan(0)
+}
+
+/**
+What the endpoint answers a request: the status, the two headers that say what it takes, and the
+JSON, if any
+*/
+async function ask(door: McpAccess, sent: Sent) {
+  const { status, headers, body } = await sendRequest(door, sent)
+  const json: unknown = body === '' ? 'nothing' : JSON.parse(body)
+  return { status, allow: headers.allow, asksFor: headers['www-authenticate'], json }
+}
+
+/**
+Sends every request the front door has to judge, and answers the reason it gave for each refusal.
+Neither a request nor the door goes into a check, as a kept trace would then have the key.
+*/
+async function tryFrontDoor(door: McpAccess): Promise<unknown[]> {
+  const refused = refusedRequests(door.key)
+  const answers: unknown[] = []
+  const reasons: unknown[] = []
+  for (const [name, , sent] of refused) {
+    const { json, ...answer } = await ask(door, { body: PING, ...sent })
+    answers.push({ name, ...answer })
+    reasons.push(field(field(json, 'error'), 'message'))
+  }
+  for (const [name, sent] of ADMITTED) {
+    answers.push({ name, ...(await ask(door, { body: PING, ...sent })) })
+  }
+  expect(answers).toEqual([
+    ...refused.map(([name, status]) => ({
+      name,
+      status,
+      allow: status === 405 ? 'POST' : undefined,
+      asksFor: status === 401 ? 'Bearer' : undefined
+    })),
+    ...ADMITTED.map(([name]) => ({ name, status: 200, json: JSON.parse(PONG) as unknown }))
+  ])
+  countCases('front door', answers.length)
+  return reasons
+}
+
+/**
+Sends the messages an official client never would, and those it starts with
+*/
+async function tryProtocol(door: McpAccess): Promise<void> {
+  const answers: unknown[] = []
+  for (const [name] of STARTED_WITH) answers.push({ name, ...(await ask(door, startWith(name))) })
+  for (const [name, sent] of UNANSWERED) {
+    answers.push({ name, ...(await ask(door, { body: JSON.stringify(sent) })) })
+  }
+  for (const [name, method, params] of UNKNOWN) {
+    answers.push({ name, ...(await ask(door, { body: message(method, params) })) })
+  }
+  expect(answers).toMatchObject([
+    ...STARTED_WITH.map(([name, protocolVersion]) => ({
+      name,
+      status: 200,
+      json: { id: 7, result: { protocolVersion } }
+    })),
+    ...UNANSWERED.map(([name]) => ({ name, status: 202, json: 'nothing' })),
+    ...UNKNOWN.map((unknown) => ({
+      name: unknown[0],
+      status: 200,
+      json: { id: 7, error: { code: unknown[3] } }
+    }))
+  ])
+  countCases('conformance', answers.length)
+}
+
+const CLIENT_PLUGIN = 'Written_By_A_Client'
+
+// A remark no log line may repeat, and more lines than one answer holds
+const CLIENT_REMARK = '// Só o cliente sabe disto'
+const CLIENT_CODE = Array.from({ length: 900 }, (_, line) => `${CLIENT_REMARK} ${String(line)}`)
+
+/**
+Has the official client make, edit, read and save a plugin, and checks that the file is what it
+read, window by window. Answers the tools it called, in order.
+*/
+async function runClientSession(client: Client): Promise<McpToolName[]> {
+  const called: McpToolName[] = []
+  const call = async (request: McpToolRequest): Promise<unknown> => {
+    called.push(request.tool)
+    const { isError, value } = await callTool(client, request)
+    expect(isError ? value : 'none', request.tool).toBe('none')
+    return value
+  }
+
+  const { tools } = await client.listTools()
+  expect(tools.map(({ name }) => name)).toEqual([...MCP_TOOLS])
+  const made = await call({ tool: 'create_plugin', args: { meta: { name: CLIENT_PLUGIN } } })
+  const tabId = textAt(made, 'tabId')
+  const operations = [{ op: 'setCustomCode', code: CLIENT_CODE.join('\n') }] as const
+  await call({ tool: 'edit_plugin', args: { tabId, operations: [...operations] } })
+
+  const read: string[] = []
+  const hashes = new Set<string>()
+  let fromLine: unknown = 1
+  while (typeof fromLine === 'number') {
+    const window = { fromLine, lineCount: 400 }
+    const answer = await call({ tool: 'generate_code', args: { tabId, window } })
+    read.push(textAt(answer, 'window', 'text'))
+    hashes.add(textAt(answer, 'sha256'))
+    fromLine = field(field(answer, 'window'), 'nextLine')
+  }
+  const file = textAt(await call({ tool: 'save_plugin', args: { tabId } }), 'file')
+  const bytes = readFileSync(file)
+  process.stdout.write(
+    `generated code: windows ${String(read.length)}, bytes ${String(bytes.length)}\n`
+  )
+  expect(read.length).toBeGreaterThan(1)
+  expect(read.join('')).toContain(CLIENT_CODE.at(-1))
+  const generated = Buffer.from(read.join(''))
+  expect(bytes.equals(generated)).toBe(true)
+  expect([...hashes]).toEqual([createHash('sha256').update(bytes).digest('hex')])
+  return called
+}
+
+/**
+Checks what the app's log says of its MCP server: each reason of a refusal once, each call by its
+tool, and nothing a client sent
+*/
+function expectSilentLog(
+  { userDataDir }: Release,
+  { port, key }: McpAccess,
+  { reasons, called }: { reasons: unknown[]; called: McpToolName[] }
+): void {
+  const log = readFileSync(path.join(userDataDir, 'logs', 'main.log'), 'utf8')
+  const secrets = {
+    key,
+    'wrong key': WRONG_KEY,
+    host: 'evil.example',
+    message: 'jsonrpc',
+    code: CLIENT_REMARK
+  }
+  // First, and by name: a line that has the key would be in the kept trace of a check
+  const leaked = Object.entries(secrets).filter(([, text]) => log.includes(text))
+  expect(leaked.map(([name]) => name)).toEqual([])
+
+  const lines = logLines(userDataDir, '[mcp]').map((line) => line.slice(line.indexOf('[mcp]')))
+  const refusal = '[mcp] Refused a request: '
+  const logged = lines.filter((line) => line.startsWith(refusal))
+  process.stdout.write(`refusals ${String(reasons.length)}, logged ${String(logged.length)}\n`)
+  expect(logged).toEqual([...new Set(reasons)].map((reason) => `${refusal}${String(reason)}`))
+  // The wait for the page asks for the state as often as it has to
+  const waiting = new Set(['not-ready', 'ok'].map((kind) => `[mcp] get_studio_state: ${kind}`))
+  expect(lines.filter((line) => !line.startsWith(refusal) && !waiting.has(line))).toEqual([
+    `[mcp] Listening on 127.0.0.1:${String(port)}`,
+    ...called.map((tool) => `[mcp] ${tool}: ok`)
+  ])
+}
+
+test('release build lets only a client with the key in, on one loopback socket', async ({
+  playwright
+}) => {
+  // As the app leaves it for a user who turned the server on, but for the port, which it then takes
+  const profile = mkdtempSync(path.join(runRoot(), 'mcp-profile-'))
+  const settings = { enabled: true, key: randomBytes(32).toString('hex') }
+  writeFileSync(settingsFile(profile), JSON.stringify(settings), { mode: 0o600 })
+  const release = await launchRelease(playwright.chromium, { userDataDir: profile })
+  try {
+    const { page, cdp, pageErrors } = release
+    const targets = await attachPage(cdp)
+    const network = await attachNetworkRecorder(cdp, targets)
+    const policy = await recordViolations(cdp, targets)
+    const status = await page.evaluate(async () => globalThis.api.mcp.status())
+    const access = accessOf(status, profile)
+    const only = [`127.0.0.1:${String(access.port)}`]
+    expect(await ownListeners(release)).toEqual(only)
+
+    await openRecentProject(page, await projectOpenedBefore(release))
+    const state = { tool: 'get_studio_state', args: {} } as const
+    const isRefused = async (): Promise<boolean> => {
+      const { isError } = await callOnce(access, state)
+      return isError
+    }
+    await expect.poll(isRefused).toBe(false)
+    const reasons = await tryFrontDoor(access)
+    await tryProtocol(access)
+    const client = await connectClient(access)
+    const packed = readPackedFile(appArchive(readArtifacts().release), 'package.json')
+    const version = field(JSON.parse(packed.toString('utf8')), 'version')
+    expect(client.getServerVersion()).toEqual({ name: 'mz-plugin-studio', version })
+    const called = await runClientSession(client)
+    await client.close()
+
+    expect(await ownListeners(release)).toEqual(only)
+    network.print()
+    policy.print()
+    expectProductionPolicy(network)
+    for (const scheme of REMOTE_SCHEMES) expect(network.count(scheme), scheme).toBe(0)
+    expect(network.count('app:')).toBeGreaterThan(0)
+    // A request the policy stops is not sent, and so not counted above
+    expect(await policy.violations(page)).toEqual([])
+    expect(policy.refused).toEqual([])
+    expect(pageErrors).toEqual([])
+    expectSilentLog(release, access, { reasons, called })
+  } finally {
+    await release.close()
   }
 })

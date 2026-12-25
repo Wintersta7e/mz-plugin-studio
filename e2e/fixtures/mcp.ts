@@ -3,22 +3,15 @@
 // what is handed to the page or to main ends up in a kept trace.
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { request } from 'node:http'
 import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import {
-  MCP_PROTOCOL_VERSIONS,
-  MCP_SETTINGS_FILE,
-  type McpStatus,
-  type McpToolRequest
-} from '../../src/shared/mcp-tools'
+import { MCP_SETTINGS_FILE, type McpStatus, type McpToolRequest } from '../../src/shared/mcp-tools'
+import { sendRequest, type Door, type Received } from '../../tests/helpers/mcp-requests'
 import { field, isList, isRecord, queueDialog, type LaunchedApp } from './app'
 
-export interface McpAccess {
+export interface McpAccess extends Door {
   url: string
-  port: number
-  key: string
 }
 
 interface McpSettingsFile {
@@ -114,43 +107,19 @@ export function listAt(value: unknown, ...keys: string[]): unknown[] {
 Sends one message on a connection of its own, as one that is kept may be cut off meanwhile;
 rejects when nothing listens
 */
-async function post(
+const post = async (
   { url, key }: Pick<McpAccess, 'url' | 'key'>,
-  message: object
-): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const sent = request(
-      url,
-      {
-        method: 'POST',
-        agent: false,
-        headers: {
-          Authorization: `Bearer ${key}`,
-          Accept: 'application/json, text/event-stream',
-          'Content-Type': 'application/json',
-          'MCP-Protocol-Version': MCP_PROTOCOL_VERSIONS[0]
-        }
-      },
-      (response) => {
-        const chunks: Buffer[] = []
-        response.on('data', (chunk: Buffer) => {
-          chunks.push(chunk)
-        })
-        response.on('error', reject)
-        response.on('end', () => {
-          resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString() })
-        })
-      }
-    )
-    sent.on('error', reject)
-    sent.end(JSON.stringify({ jsonrpc: '2.0', id: 1, ...message }))
-  })
-}
+  sent: object
+): Promise<Received> =>
+  sendRequest(
+    { port: Number(new URL(url).port), key },
+    { agent: false, body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...sent }) }
+  )
 
 /**
 The HTTP status a key gets
 */
-export async function statusFor(url: string, key: string): Promise<number> {
+export async function statusFor(url: string, key: string): Promise<number | undefined> {
   const { status } = await post({ url, key }, { method: 'ping' })
   return status
 }

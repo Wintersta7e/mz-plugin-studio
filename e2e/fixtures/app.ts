@@ -78,6 +78,14 @@ export interface Cdp {
 
 export interface LaunchedRelease {
   browser: Browser
+  /**
+  The main process, from which every other one of the app descends
+  */
+  pid: number
+  /**
+  Where the DevTools endpoint listens that the launch asked for; a user's start has none
+  */
+  devToolsPort: number
   page: Page
   cdp: Cdp
   userDataDir: string
@@ -1182,6 +1190,8 @@ export async function launchRelease(
     const endpoint = await (options.prepareMain === undefined
       ? printedEndpoint(child, DEVTOOLS_LINE)
       : prepareMain(child, options.prepareMain))
+    const { pid } = child
+    if (pid === undefined) throw new Error('the release build has no process')
     browser = await browsers.connectOverCDP(endpoint)
     cdp = await connectCdp(endpoint)
     // An attached browser exposes its default context first
@@ -1195,6 +1205,8 @@ export async function launchRelease(
     await waitForPage(page, options.waitForUrl)
     return {
       browser,
+      pid,
+      devToolsPort: Number(new URL(endpoint).port),
       page,
       cdp,
       userDataDir: userDataDirectory,
