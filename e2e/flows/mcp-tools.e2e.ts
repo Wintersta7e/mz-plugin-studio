@@ -377,6 +377,12 @@ test('listens only once the user agreed, and not on a port another program has',
   const own = `127.0.0.1:${String(port)}`
   expect(without).not.toContain(own)
   expect(await socketsOf(app)).toEqual(new Set([...without, own]))
+  // Only these two of the settings, as the file has the key
+  const settings: unknown = JSON.parse(readFileSync(settingsFile(userDataDir), 'utf8'))
+  const [pid, createdAt] = await app.evaluate(() => [process.pid, process.getCreationTime()])
+  expect(createdAt).toBeGreaterThan(0)
+  expect(field(settings, 'pid')).toBe(pid)
+  expect(field(settings, 'pidCreatedAt')).toBe(Math.floor(createdAt ?? 0))
 
   expect(await configure(page, { enabled: false })).toEqual({ state: 'off' })
   const other = createServer()

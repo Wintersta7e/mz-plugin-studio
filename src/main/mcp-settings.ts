@@ -20,6 +20,11 @@ export interface McpSettings {
   other. An app that crashed leaves its own behind.
   */
   pid?: number
+  /**
+  When that process was created, in whole milliseconds since 1970: the system gives the number of
+  one that ended to a later one, which this tells apart. The relay hands out no key without it.
+  */
+  pidCreatedAt?: number
 }
 
 /**
@@ -37,25 +42,27 @@ const KEY = /^[0-9a-f]{64}$/
 Readable by the user alone, as the file holds the key
 */
 const PRIVATE_MODE = 0o600
-const FIELDS: ReadonlySet<string> = new Set(['enabled', 'port', 'key', 'pid'])
+const FIELDS: ReadonlySet<string> = new Set(['enabled', 'port', 'key', 'pid', 'pidCreatedAt'])
 
 const isPort = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 65_535
 
-const isPid = (value: unknown): value is number =>
+const isPositiveInteger = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
 
 function checkSettings(value: unknown): McpSettings | undefined {
   if (!isRecord(value) || Object.keys(value).some((field) => !FIELDS.has(field))) return undefined
-  const { enabled, port, key, pid } = value
+  const { enabled, port, key, pid, pidCreatedAt } = value
   if (typeof enabled !== 'boolean' || typeof key !== 'string' || !KEY.test(key)) return undefined
   if (port !== undefined && !isPort(port)) return undefined
-  if (pid !== undefined && !isPid(pid)) return undefined
+  if (pid !== undefined && !isPositiveInteger(pid)) return undefined
+  if (pidCreatedAt !== undefined && !isPositiveInteger(pidCreatedAt)) return undefined
   return {
     enabled,
     ...(port !== undefined && { port }),
     key,
-    ...(pid !== undefined && { pid })
+    ...(pid !== undefined && { pid }),
+    ...(pidCreatedAt !== undefined && { pidCreatedAt })
   }
 }
 
@@ -65,6 +72,7 @@ The settings while nothing listens
 export function withoutPid(settings: McpSettings): McpSettings {
   const others = { ...settings }
   delete others.pid
+  delete others.pidCreatedAt
   return others
 }
 

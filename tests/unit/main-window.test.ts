@@ -92,6 +92,8 @@ describe('main window', () => {
   it('gives the window it creates the shortcut handling, once', async () => {
     expect.hasAssertions()
 
+    // A member of `process` that only Electron adds
+    Object.assign(process, { getCreationTime: () => 1 })
     await import('../../src/main/index')
 
     await expect.poll(() => created.length).toBe(1)

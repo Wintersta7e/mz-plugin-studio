@@ -136,6 +136,7 @@ function createController(): McpController {
   return createMcpController({
     userData: app.getPath('userData'),
     appVersion: app.getVersion(),
+    createdAt: process.getCreationTime() ?? undefined,
     host: {
       platform: process.platform,
       // Set by the portable exe, which unpacks the app elsewhere and starts it there

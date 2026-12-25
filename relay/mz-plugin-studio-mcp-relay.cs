@@ -192,7 +192,7 @@ namespace MzPluginStudio.McpRelay
         private static HttpWebRequest RequestTo(ServerSettings settings)
         {
             // Another program may have the port by now, and would be handed the key
-            PortOwner.Check(settings.Port, settings.Pid);
+            PortOwner.Check(settings);
             string address = "http://127.0.0.1:" + settings.Port.ToString(CultureInfo.InvariantCulture) + ServerPath;
             var request = (HttpWebRequest)WebRequest.Create(address);
             request.Method = "POST";
@@ -282,6 +282,7 @@ namespace MzPluginStudio.McpRelay
         private const string PortField = "port";
         private const string KeyField = "key";
         private const string PidField = "pid";
+        private const string PidCreatedAtField = "pidCreatedAt";
 
         private const string Missing =
             "The MCP server of MZ Plugin Studio has never been turned on, or the app's data folder is another one. Turn the server on in the app's Settings, then use its Copy Connection for the command that starts this program.";
@@ -298,6 +299,9 @@ namespace MzPluginStudio.McpRelay
 
         public uint Pid { get; private set; }
 
+        /// <summary>When that process was created, in milliseconds since 1970; 0 when the file does not say</summary>
+        public long PidCreatedAt { get; private set; }
+
         public static ServerSettings Read(string folder)
         {
             Dictionary<string, string> fields = Json.MembersOf(Utf8.TextOf(BytesOf(folder)));
@@ -306,21 +310,27 @@ namespace MzPluginStudio.McpRelay
             bool isWhole = (enabled == "true" || enabled == "false") && key != null && AccessKey.IsMatch(key);
             if (!isWhole) throw new RelayException(Unreadable);
             if (enabled == "false") throw new RelayException(Off);
-            uint port = NumberOf(fields, PortField);
-            uint pid = NumberOf(fields, PidField);
-            if (port > IPEndPoint.MaxPort) throw new RelayException(Unreadable);
+            long port = NumberOf(fields, PortField);
+            long pid = NumberOf(fields, PidField);
+            if (port > IPEndPoint.MaxPort || pid > uint.MaxValue) throw new RelayException(Unreadable);
             // The app names both while it listens, and takes the process out when it stops
             if (port == 0 || pid == 0) throw new RelayException(PortOwner.NotListening);
-            return new ServerSettings { Key = key, Port = (int)port, Pid = pid };
+            return new ServerSettings
+            {
+                Key = key,
+                Port = (int)port,
+                Pid = (uint)pid,
+                PidCreatedAt = NumberOf(fields, PidCreatedAtField)
+            };
         }
 
         /// <summary>A field's whole number, or 0 when the file does not have the field</summary>
-        private static uint NumberOf(Dictionary<string, string> fields, string name)
+        private static long NumberOf(Dictionary<string, string> fields, string name)
         {
             string text = Json.At(fields, name);
-            uint number = 0;
+            long number = 0;
             bool isRead = text == null
-                || uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out number);
+                || long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out number);
             if (!isRead) throw new RelayException(Unreadable);
             return number;
         }
@@ -366,15 +376,49 @@ namespace MzPluginStudio.McpRelay
         private const string Stranger =
             "Another program has the port of MZ Plugin Studio's MCP server, so nothing was sent to it. Start the app again; if its Settings then say that the port is not available, choose New Port there.";
         private const string Unknown =
-            "Windows did not say which program has the port of MZ Plugin Studio's MCP server, so nothing was sent to it.";
+            "It is not certain that the program on the port of MZ Plugin Studio's MCP server is the app, so nothing was sent to it.";
 
         private const int InterNetwork = 2;
         private const int ListenersWithOwner = 3;
         private const uint BufferTooSmall = 122;
         private const int RowBytes = 24;
+        private const uint QueryLimitedInformation = 0x1000;
+        // Windows counts in units of 100 nanoseconds, from 1601
+        private const long UnitsPerMillisecond = 10000;
+        private const long UnitsBefore1970 = 116444736000000000;
 
-        /// <summary>Refuses unless `pid`, and no other process, listens on `port` of 127.0.0.1</summary>
-        public static void Check(int port, uint pid)
+        /// <summary>Refuses unless the app's process, and no other, listens on its port of 127.0.0.1</summary>
+        public static void Check(ServerSettings settings)
+        {
+            // Open until the end, as Windows gives the number of an open process to no other one
+            IntPtr process = OpenProcess(QueryLimitedInformation, false, settings.Pid);
+            try
+            {
+                CheckListener(settings.Port, settings.Pid);
+                // An app that ended leaves its number in the file, and another program may have it now
+                long createdAt = CreatedAt(process);
+                if (createdAt == 0 || settings.PidCreatedAt == 0) throw new RelayException(Unknown);
+                if (createdAt != settings.PidCreatedAt) throw new RelayException(Stranger);
+            }
+            finally
+            {
+                if (process != IntPtr.Zero) CloseHandle(process);
+            }
+        }
+
+        /// <summary>When a process was created, as the app writes it, or 0 when Windows does not say</summary>
+        private static long CreatedAt(IntPtr process)
+        {
+            long created;
+            long exited;
+            long inKernel;
+            long inUser;
+            if (process == IntPtr.Zero) return 0;
+            if (!GetProcessTimes(process, out created, out exited, out inKernel, out inUser)) return 0;
+            return (created - UnitsBefore1970) / UnitsPerMillisecond;
+        }
+
+        private static void CheckListener(int port, uint pid)
         {
             byte[] table = Listeners();
             int rows = BitConverter.ToInt32(table, 0);
@@ -412,6 +456,19 @@ namespace MzPluginStudio.McpRelay
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern uint GetExtendedTcpTable(
             byte[] table, ref int size, bool isSorted, int family, int tableClass, uint reserved);
+
+        [DllImport("kernel32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr OpenProcess(uint access, bool isInherited, uint pid);
+
+        [DllImport("kernel32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern bool GetProcessTimes(
+            IntPtr process, out long created, out long exited, out long inKernel, out long inUser);
+
+        [DllImport("kernel32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern bool CloseHandle(IntPtr handle);
     }
 
     internal static class Utf8

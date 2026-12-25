@@ -48,7 +48,7 @@ The fields of a settings file that holds all of them, as the app writes it
 async function writtenFields(): Promise<string[]> {
   const directory = mkdtempSync(path.join(tmpdir(), 'mcp-relay-'))
   try {
-    const settings = { enabled: true, port: 1, key: createMcpKey(), pid: 1 }
+    const settings = { enabled: true, port: 1, key: createMcpKey(), pid: 1, pidCreatedAt: 1 }
     await writeMcpSettings(directory, settings, false)
     const text = readFileSync(path.join(directory, MCP_SETTINGS_FILE), 'utf8')
     const written: unknown = JSON.parse(text)
@@ -62,7 +62,7 @@ describe('source of the stdio relay', () => {
   it('holds the values of the app, and uses each', async () => {
     expect.hasAssertions()
 
-    const [enabled, port, key, pid] = await writtenFields()
+    const [enabled, port, key, pid, pidCreatedAt] = await writtenFields()
     const expected = new Map<string, unknown>([
       ['SettingsFile', MCP_SETTINGS_FILE],
       ['DataFolder', MCP_RELAY_DATA_FOLDER],
@@ -71,7 +71,8 @@ describe('source of the stdio relay', () => {
       ['EnabledField', enabled],
       ['PortField', port],
       ['KeyField', key],
-      ['PidField', pid]
+      ['PidField', pid],
+      ['PidCreatedAtField', pidCreatedAt]
     ])
     process.stdout.write(`relay values compared ${String(expected.size)}\n`)
 

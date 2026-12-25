@@ -68,6 +68,7 @@ interface Saved {
   port?: unknown
   key?: unknown
   pid?: unknown
+  pidCreatedAt?: unknown
 }
 
 function saved(): Saved {
@@ -76,6 +77,11 @@ function saved(): Saved {
   if (typeof settings.key === 'string') seen.keys.add(settings.key)
   return settings
 }
+
+/**
+When this process was created, as the system tells main
+*/
+const CREATED_AT = 1_798_209_263_359
 
 async function prepare(
   settings?: Saved | string,
@@ -90,6 +96,7 @@ async function prepare(
   const controller = createMcpController({
     userData: directory,
     appVersion: '1.2.3',
+    createdAt: CREATED_AT,
     host: { platform, portableDirectory: directory, appData: directory },
     log,
     dialog,
@@ -463,6 +470,7 @@ describe('changing the MCP server while it is on', () => {
       port: expect.any(Number) as unknown,
       key: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
       pid: process.pid,
+      pidCreatedAt: CREATED_AT,
       isOldPort: false
     })
 
@@ -507,9 +515,9 @@ describe('process of the MCP server in its settings file', () => {
 
     await prepare()
     await turnOn()
-    const { port, key, pid } = saved()
+    const { port, key, pid, pidCreatedAt } = saved()
 
-    expect(pid).toBe(process.pid)
+    expect([pid, pidCreatedAt]).toStrictEqual([process.pid, CREATED_AT])
 
     await configure({ enabled: false })
 
@@ -527,9 +535,9 @@ describe('process of the MCP server in its settings file', () => {
     writeFileSync(file(), JSON.stringify({ enabled: true, port, key: KEY, pid: OLD_PID }))
     await configure(change)
 
-    const { key, pid } = saved()
+    const { key, pid, pidCreatedAt } = saved()
 
-    expect(pid).toBe(process.pid)
+    expect([pid, pidCreatedAt]).toStrictEqual([process.pid, CREATED_AT])
     expect(key).not.toBe(KEY)
   })
 

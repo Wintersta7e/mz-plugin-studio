@@ -169,7 +169,13 @@ vi.mock(import('../../src/main/storage-handover'), async (importOriginal) => {
   }
 })
 
+/**
+When this process was created: a member of `process` that only Electron adds
+*/
+const CREATED_AT = 1_798_209_263_359
+
 async function startMain(): Promise<void> {
+  Object.assign(process, { getCreationTime: () => CREATED_AT })
   await import('../../src/main/index')
 }
 
@@ -513,7 +519,7 @@ describe('main start: MCP server', () => {
     const { line, url } = await startListening()
 
     expect(fake.calls.indexOf('log Main window created')).toBeLessThan(fake.calls.indexOf(line))
-    expect(mcpSettings()).toMatchObject({ pid: process.pid })
+    expect(mcpSettings()).toMatchObject({ pid: process.pid, pidCreatedAt: CREATED_AT })
     // Without the key it is turned away, which also shows it is there
     await expect(fetch(url)).resolves.toMatchObject({ status: 405 })
 

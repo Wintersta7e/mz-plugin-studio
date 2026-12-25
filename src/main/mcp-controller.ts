@@ -29,6 +29,11 @@ interface McpControllerDependencies {
   */
   userData: string
   appVersion: string
+  /**
+  When this process was created, in milliseconds since 1970, a fraction included; none when the
+  system does not say
+  */
+  createdAt: number | undefined
   host: McpHost
   log: McpLog
   dialog: Pick<Dialog, 'showMessageBox'>
@@ -118,6 +123,7 @@ interface Running {
   readonly server: McpServer
   readonly calls: CallQueue
   readonly userData: string
+  readonly process: Pick<McpSettings, 'pid' | 'pidCreatedAt'>
   readonly log: McpLog
   status: McpStatus
   key: string
@@ -140,8 +146,8 @@ async function cutOff({ calls, server }: Running, how: 'close' | 'dropConnection
 /**
 `settings` with this process while it listens, and with none while it does not
 */
-const withPid = ({ status }: Running, settings: McpSettings): McpSettings =>
-  status.state === 'listening' ? { ...settings, pid: process.pid } : withoutPid(settings)
+const withPid = ({ status, process: own }: Running, settings: McpSettings): McpSettings =>
+  status.state === 'listening' ? { ...withoutPid(settings), ...own } : withoutPid(settings)
 
 /**
 Listens as `settings` say, on a free port when they name none; answers them with the port it got
@@ -179,8 +185,10 @@ async function startSaved(mcp: Running): Promise<void> {
   if (!read.settings.enabled) return
   const settings = await listen(mcp, read.settings)
   const isPortKept = settings.port === read.settings.port
+  const isProcessKept =
+    settings.pid === read.settings.pid && settings.pidCreatedAt === read.settings.pidCreatedAt
   try {
-    if (!isPortKept || settings.pid !== read.settings.pid) {
+    if (!isPortKept || !isProcessKept) {
       await writeMcpSettings(userData, settings, true)
     }
     logListening(mcp, settings.port)
@@ -341,7 +349,8 @@ function createTurns(): Turns {
 }
 
 export function createMcpController(dependencies: McpControllerDependencies): McpController {
-  const { userData, appVersion, host, log, dialog, writeClipboard, sendCall } = dependencies
+  const { userData, appVersion, createdAt, host, log, dialog, writeClipboard, sendCall } =
+    dependencies
   const calls = createCallQueue({ send: sendCall, log })
   const server = createMcpServer({
     getKey: () => mcp.key,
@@ -352,7 +361,19 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
     },
     log
   })
-  const mcp: Running = { server, calls, userData, log, status: { state: 'off' }, key: '' }
+  const mcp: Running = {
+    server,
+    calls,
+    userData,
+    process: {
+      pid: process.pid,
+      // Rounded down, as the relay does with the system's finer count
+      ...(createdAt !== undefined && { pidCreatedAt: Math.floor(createdAt) })
+    },
+    log,
+    status: { state: 'off' },
+    key: ''
+  }
   const { inTurn, isIdle } = createTurns()
   const begun = { start: Promise.resolve() }
 

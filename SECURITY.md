@@ -38,9 +38,11 @@ Known limits, not treated as vulnerabilities:
   or sync may keep it or send it to your other devices. If someone took control of the app's window, they could
   also send a copied key out through your browser. The server still takes requests only from this computer.
 - While the server is not running, another program on this computer can take its port. A program that connects to
-  the address directly then sends the access key to that other program. The relay does not: it first checks that
-  the port belongs to the app. The app cannot see what happened to the port while it was closed, so it keeps the
-  key when it finds the port free again. If you think another program got the key, make a new one with
+  the address directly then sends the access key to that other program. The relay does not: before each
+  message it checks that the port belongs to the app's own process, by its number and the time it was created, and
+  it sends nothing when it cannot tell. Only a program that takes the port in the instant between that check and
+  the message could still get the key. The app cannot see what happened to the port while it was closed, so it
+  keeps the key when it finds the port free again. If you think another program got the key, make a new one with
   **New Key**.
 - A save through the MCP server makes no known conflicting overwrite. A change that another program makes to the
   file between the app's check and its write is not detected, and is lost. The same is true of a save you make

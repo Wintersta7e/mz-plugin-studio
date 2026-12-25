@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { MessageBoxReturnValue } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createMcpController } from '../../src/main/mcp-controller'
+import { createMcpController, type McpController } from '../../src/main/mcp-controller'
 import * as listener from '../../src/main/mcp/server'
 import * as settingsFile from '../../src/main/mcp-settings'
 
@@ -27,16 +27,26 @@ const savedPort = (): unknown => {
     : undefined
 }
 
-async function started() {
-  const controller = createMcpController({
+/**
+When this process was created, as the system tells main and as the file has it
+*/
+const CREATED_AT = 1_798_209_263_359.98
+const PROCESS = { pid: process.pid, pidCreatedAt: 1_798_209_263_359 }
+
+const createController = (createdAt: number | undefined): McpController =>
+  createMcpController({
     userData: state.directory,
     appVersion: '1.2.3',
+    createdAt,
     host: { platform: 'linux', portableDirectory: undefined, appData: state.directory },
     log,
     dialog: { showMessageBox: vi.fn<(...args: unknown[]) => Promise<MessageBoxReturnValue>>() },
     writeClipboard: vi.fn<(text: string) => Promise<void>>(),
     sendCall: vi.fn<() => void>()
   })
+
+async function started(): Promise<McpController> {
+  const controller = createController(CREATED_AT)
   await controller.start()
   return controller
 }
@@ -215,6 +225,8 @@ describe('process of the MCP server in its settings file, at a start', () => {
 
   it.each([
     ['names another process', { pid: OLD_PID }],
+    ['names an older one of the same number', { ...PROCESS, pidCreatedAt: 1_798_209_263_358 }],
+    ['does not say when it was created', { pid: process.pid }],
     ['names none', {}]
   ])('is this one, on the port it had, when the file %s', async (_name, before) => {
     expect.assertions(1)
@@ -222,6 +234,19 @@ describe('process of the MCP server in its settings file, at a start', () => {
     const port = await freePort()
     save({ enabled: true, port, ...before })
     const controller = await started()
+    const during = saved()
+    await controller.stop()
+
+    expect(during).toStrictEqual({ enabled: true, port, key: KEY, ...PROCESS })
+  })
+
+  it('has no creation time when the system does not say, not even an old one', async () => {
+    expect.assertions(1)
+
+    const port = await freePort()
+    save({ enabled: true, port, ...PROCESS })
+    const controller = createController(undefined)
+    await controller.start()
     const during = saved()
     await controller.stop()
 

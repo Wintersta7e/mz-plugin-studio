@@ -1564,8 +1564,20 @@ const PORT_TAKEN = 'Another program has the port'
 const IN_TIME = { timeout: 15_000 }
 
 /**
+The settings of an app that is gone, as they are when the system has given the number of its process
+to this one: only the time the process was created tells the two apart
+*/
+function reuseProcess(profile: string): void {
+  const left: unknown = JSON.parse(readFileSync(settingsFile(profile), 'utf8'))
+  expect(typeof field(left, 'pidCreatedAt')).toBe('number')
+  const reused = { ...(isRecord(left) && left), pid: process.pid }
+  writeFileSync(settingsFile(profile), JSON.stringify(reused))
+}
+
+/**
 Another program on the port the settings name, while they still name the process of an app that is
-gone: the relay tells the client so, and does not even connect. Answers how many requests it had.
+gone, and then also its own by the same number: the relay tells the client so, and does not even
+connect. Answers how many requests it had.
 */
 async function tryRelayOnTakenPort(
   client: Client,
@@ -1581,7 +1593,9 @@ async function tryRelayOnTakenPort(
   await once(stranger, 'listening')
   try {
     await expect(client.ping(IN_TIME)).rejects.toThrow(PORT_TAKEN)
-    const refused = await tryRelayLines(profile, access.key, PORT_TAKEN)
+    let refused = await tryRelayLines(profile, access.key, PORT_TAKEN)
+    reuseProcess(profile)
+    refused += await tryRelayLines(profile, access.key, PORT_TAKEN)
     process.stdout.write(`connections from the relay ${String(connections)}\n`)
     expect(connections, 'connections from the relay').toBe(0)
     // The count does see one

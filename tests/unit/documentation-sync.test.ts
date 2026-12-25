@@ -361,6 +361,7 @@ describe('the published docs describe the MCP server', () => {
         'code that your game then runs',
         `\`${MCP_SETTINGS_FILE}\``,
         'not encrypted',
+        'the time it was created',
         `**${MCP_COPY.copyConnection}**`,
         `**${MCP_COPY.newKey}**`,
         'clipboard',
