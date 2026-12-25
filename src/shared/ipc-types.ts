@@ -241,8 +241,9 @@ key, either way.
 export type McpConfigureChange = { enabled: boolean } | { newKey: true } | { newPort: true }
 
 /**
-The server's state after a change was asked for; `isCancelled` when main asked the user and the
-answer was no, so that nobody reports the change as made
+The server's state after a change was asked for; `isCancelled` when nothing was changed, as the user
+said no when main asked, or as a server that listens keeps its port. Nobody then reports the change
+as made.
 */
 export interface McpConfigureAnswer extends McpStatus {
   isCancelled?: true

@@ -22,6 +22,7 @@ import { createMcpController } from '../../src/main/mcp-controller'
 import * as settingsFile from '../../src/main/mcp-settings'
 import type { McpConfigureChange, McpStatus } from '../../src/shared/ipc-types'
 import { MCP_MAX_RESULT_BYTES, MCP_QUEUE_CAP, type McpToolCall } from '../../src/shared/mcp-tools'
+import { isRecord } from '../../src/shared/unknown-value'
 import {
   createAppPage,
   createFakeRegistrar,
@@ -442,10 +443,19 @@ describe('turning the MCP server on: what gets in the way', () => {
   })
 })
 
+interface Connection {
+  socket: Socket
+  closed: Promise<void>
+  /**
+  Sends one more request, and answers whether the server served it
+  */
+  isServed: () => Promise<boolean>
+}
+
 /**
 A connection to `url` that has had one request answered, and the moment it is closed
 */
-async function openConnection(url: string): Promise<{ socket: Socket; closed: Promise<void> }> {
+async function openConnection(url: string): Promise<Connection> {
   const { host, port } = new URL(url)
   const socket = connect(Number(port), '127.0.0.1')
   const closed = Promise.withResolvers<undefined>()
@@ -464,23 +474,45 @@ async function openConnection(url: string): Promise<{ socket: Socket; closed: Pr
     'MCP-Protocol-Version: 2025-11-25',
     `Content-Length: ${String(PING.length)}`
   ]
-  socket.write(`${head.join('\r\n')}\r\n\r\n${PING}`)
+  const request = `${head.join('\r\n')}\r\n\r\n${PING}`
+  socket.write(request)
   await answered.promise
-  return { socket, closed: closed.promise }
+  const isServed = async (): Promise<boolean> => {
+    const served = Promise.withResolvers<boolean>()
+    socket.on('data', (chunk) => {
+      if (chunk.includes('HTTP/1.1 200')) served.resolve(true)
+    })
+    // One that was cut off resets the request, and closes after that
+    socket.on('error', () => {
+      served.resolve(false)
+    })
+    socket.write(request)
+    const isCutOff = async (): Promise<boolean> => {
+      await closed.promise
+      return false
+    }
+    return Promise.race([served.promise, isCutOff()])
+  }
+  return { socket, closed: closed.promise, isServed }
 }
 
-const UNTOUCHED = { isOpen: true, isSameFile: true }
+const UNTOUCHED = { isServed: true, isSameFile: true, isCancelled: true }
 
 /**
-Asks for a change, and answers whether a program's connection and the settings file outlive it
+Asks for a change, and answers whether a program's connection and the settings file outlive it, and
+what main says of it
 */
 async function leavesAlone(change: McpConfigureChange): Promise<typeof UNTOUCHED> {
   const before = saved()
-  const { socket } = await openConnection(await address())
-  await configure(change)
-  const isOpen = !socket.destroyed
-  socket.destroy()
-  return { isOpen, isSameFile: isDeepStrictEqual(saved(), before) }
+  const connection = await openConnection(await address())
+  const answer = await configure(change)
+  const isServed = await connection.isServed()
+  connection.socket.destroy()
+  return {
+    isServed,
+    isSameFile: isDeepStrictEqual(saved(), before),
+    isCancelled: isRecord(answer) && answer['isCancelled'] === true
+  }
 }
 
 describe('changing the MCP server while it is on', () => {

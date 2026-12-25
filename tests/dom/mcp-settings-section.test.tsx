@@ -8,7 +8,7 @@ import { StatusBar } from '../../src/renderer/src/components/layout/StatusBar'
 import { SettingsDialog } from '../../src/renderer/src/components/settings/SettingsDialog'
 import { MCP_COPY, mcpStatusText } from '../../src/renderer/src/lib/mcp-copy'
 import { useMcpStatusStore, useToastStore } from '../../src/renderer/src/stores'
-import type { McpStatus } from '../../src/shared/ipc-types'
+import type { McpConfigureAnswer, McpStatus } from '../../src/shared/ipc-types'
 import { createFakeApi } from '../helpers/fake-api'
 import { unstubGlobals } from './support/load-persisted'
 import { resetStores } from './support/reset-stores'
@@ -224,9 +224,10 @@ describe('settings of the MCP server: its buttons', () => {
     expect(toasts()).toStrictEqual([expect.stringMatching(/new port and a new access key/)])
   })
 
-  it.each<McpStatus>([
+  it.each<McpConfigureAnswer>([
     { ...PORT_IN_USE, error: 'disk full' },
-    { state: 'error', error: 'no port' }
+    { state: 'error', error: 'no port' },
+    { ...LISTENING, isCancelled: true }
   ])('does not claim a new port when main answers %j', async (status) => {
     expect.hasAssertions()
 
@@ -235,7 +236,7 @@ describe('settings of the MCP server: its buttons', () => {
     await user.click(button(MCP_COPY.newPort))
 
     expect(toasts()).toStrictEqual([])
-    expect(region()).toHaveTextContent(status.error ?? '')
+    expect(region()).toHaveTextContent(status.error ?? mcpStatusText(LISTENING))
   })
 
   it('says so when main refuses a request', async () => {

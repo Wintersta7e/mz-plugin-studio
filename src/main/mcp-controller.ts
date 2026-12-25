@@ -324,7 +324,8 @@ async function renew(mcp: Running, part: 'key' | 'port'): Promise<McpConfigureAn
   const { state } = mcp.status
   // Neither asks whether the server may be on, so neither may be a way to turn it on. A new port
   // comes without a question, so only while there is no program it could cut off
-  if (state === 'off' || (part === 'port' && state === 'listening')) return mcp.status
+  if (state === 'off') return mcp.status
+  if (part === 'port' && state === 'listening') return { ...mcp.status, isCancelled: true }
   if (part === 'key' && !(await isConfirmed(mcp, NEW_KEY))) {
     return { ...mcp.status, isCancelled: true }
   }
