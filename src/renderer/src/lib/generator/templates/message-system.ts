@@ -277,6 +277,15 @@ function windowPositionLines(values: MessageWindowModuleValues): string[] {
       '    _Window_Message_updatePlacement.call(this);',
       `    this.x = ${String(customX)};`,
       `    this.y = ${String(customY)};`,
+      '    // Move the gold window to an edge of the screen the message window leaves free',
+      '    const goldWindow = this._goldWindow;',
+      '    if (goldWindow) {',
+      '        const bottomY = Graphics.boxHeight - goldWindow.height;',
+      '        const isTopFree = this.y >= goldWindow.height;',
+      '        const isBottomFree = this.y + this.height <= bottomY;',
+      '        const useTop = isTopFree || (!isBottomFree && this.y > 0);',
+      '        goldWindow.y = useTop ? 0 : bottomY;',
+      '    }',
       '};'
     ]
   }

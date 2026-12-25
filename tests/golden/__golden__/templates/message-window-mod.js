@@ -152,6 +152,15 @@ Window_Message.prototype.updatePlacement = function() {
     _Window_Message_updatePlacement.call(this);
     this.x = 0;
     this.y = 0;
+    // Move the gold window to an edge of the screen the message window leaves free
+    const goldWindow = this._goldWindow;
+    if (goldWindow) {
+        const bottomY = Graphics.boxHeight - goldWindow.height;
+        const isTopFree = this.y >= goldWindow.height;
+        const isBottomFree = this.y + this.height <= bottomY;
+        const useTop = isTopFree || (!isBottomFree && this.y > 0);
+        goldWindow.y = useTop ? 0 : bottomY;
+    }
 };
 
 // ==== case: bgType=window {"modType":"position","positionType":"top","customX":0,"customY":0,"windowWidth":816,"numLines":4,"bgType":"window","bgColor":"rgba(0, 0, 0, 0.6)","opacityValue":255,"nameBoxPosition":"center"}

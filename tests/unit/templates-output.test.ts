@@ -626,6 +626,39 @@ describe('message window forced position', () => {
   })
 })
 
+describe('message window custom position', () => {
+  // The screen is 624 high and the gold window 100: its places are y 0 and y 524
+  it.each([
+    ['at the top edge', 0, 180, 0, 524],
+    ['too near the top for the gold window', 99, 180, 0, 524],
+    ['just below the gold window', 100, 180, 524, 0],
+    ['at the bottom edge', 444, 180, 524, 0],
+    ['with room at neither edge', 60, 500, 524, 0],
+    ['as high as the screen', 0, 624, 0, 524]
+  ])(
+    '%s, places the gold window by the room that is left',
+    (_place, customY, height, eventGoldY, goldY) => {
+      const shown = windowAfter(
+        'message-window-mod',
+        { modType: 'position', positionType: 'custom', customX: 30, customY },
+        `var shown = new Window_Message(); shown.height = ${String(height)}; shown._goldWindow = { height: 100, y: ${String(eventGoldY)} }; shown.updatePlacement();`
+      )
+
+      expect(shown).toMatchObject({ x: 30, y: customY, _goldWindow: { y: goldY } })
+    }
+  )
+
+  it('places a message window that has no gold window', () => {
+    const shown = windowAfter(
+      'message-window-mod',
+      { modType: 'position', positionType: 'custom', customX: 30, customY: 40 },
+      'var shown = new Window_Message(); shown.height = 180; shown.updatePlacement();'
+    )
+
+    expect(shown).toMatchObject({ x: 30, y: 40 })
+  })
+})
+
 describe('choice selection without wrap-around', () => {
   it('leaves the moves to the game and tells it not to wrap', () => {
     const shown = windowAfter(
