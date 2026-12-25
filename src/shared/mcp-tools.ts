@@ -101,7 +101,7 @@ export interface McpStatus {
 Why a call was answered without its tool running
 */
 export type TransportRefusalKind =
-  'not-ready' | 'busy' | 'timeout' | 'server-off' | 'invalid-arguments'
+  'not-ready' | 'busy' | 'cancelled' | 'timeout' | 'server-off' | 'invalid-arguments'
 
 /**
 Why the window did not do what a call asked for

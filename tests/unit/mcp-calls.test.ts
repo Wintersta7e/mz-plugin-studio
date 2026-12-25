@@ -20,6 +20,11 @@ A call that can be told from the others by its tab
 */
 const callFor = (tabId: string): McpToolRequest => ({ tool: 'validate_plugin', args: { tabId } })
 
+/**
+The id a client gave its call. Clients count for themselves, so calls of two of them may share one.
+*/
+const SAME_ID = 1
+
 const sentTabs = (): string[] =>
   sent.map((call) => (call.tool === 'validate_plugin' ? call.args.tabId : call.tool))
 
@@ -68,13 +73,13 @@ describe('calls of the MCP server', () => {
 
     const queue = createCallQueue({ send, log })
 
-    await expect(queue.submit(callFor('a'))).resolves.toStrictEqual(
+    await expect(queue.submit(callFor('a'), SAME_ID)).resolves.toStrictEqual(
       refusal('not-ready', /not ready.*again in a few seconds/)
     )
     expect(sent).toStrictEqual([])
 
     queue.attach()
-    const answer = queue.submit(callFor('b'))
+    const answer = queue.submit(callFor('b'), SAME_ID)
     queue.result(lastId(), done('b'))
 
     await expect(answer).resolves.toStrictEqual(done('b'))
@@ -84,7 +89,9 @@ describe('calls of the MCP server', () => {
     expect.assertions(4)
 
     const queue = attachedQueue()
-    const answers = Promise.all(['a', 'b', 'c'].map(async (tab) => queue.submit(callFor(tab))))
+    const answers = Promise.all(
+      ['a', 'b', 'c'].map(async (tab) => queue.submit(callFor(tab), SAME_ID))
+    )
 
     expect(sentTabs()).toStrictEqual(['a'])
 
@@ -104,14 +111,14 @@ describe('calls of the MCP server', () => {
 
     const queue = attachedQueue()
     const tabs = Array.from({ length: MCP_QUEUE_CAP + 1 }, (_, index) => String(index))
-    const answers = tabs.map(async (tab) => queue.submit(callFor(tab)))
+    const answers = tabs.map(async (tab) => queue.submit(callFor(tab), SAME_ID))
 
-    await expect(queue.submit(callFor('over'))).resolves.toStrictEqual(
+    await expect(queue.submit(callFor('over'), SAME_ID)).resolves.toStrictEqual(
       refusal('busy', /Send this one again once another has been answered/)
     )
 
     queue.result(lastId(), done('0'))
-    const taken = queue.submit(callFor('fits'))
+    const taken = queue.submit(callFor('fits'), SAME_ID)
     for (const tab of [...tabs.slice(1), 'fits']) queue.result(lastId(), done(tab))
 
     await expect(Promise.all(answers)).resolves.toStrictEqual(tabs.map((tab) => done(tab)))
@@ -123,7 +130,7 @@ describe('calls of the MCP server', () => {
     expect.assertions(3)
 
     const queue = attachedQueue()
-    const answer = queue.submit(callFor('a'))
+    const answer = queue.submit(callFor('a'), SAME_ID)
     queue.result('made-up', done('x'))
     queue.result('made-up-too', done('x'))
     queue.result(lastId(), done('a'))
@@ -144,12 +151,12 @@ describe('calls of the MCP server that take too long', () => {
     expect.assertions(5)
 
     const queue = attachedQueue()
-    const slow = queue.submit(callFor('slow'))
+    const slow = queue.submit(callFor('slow'), SAME_ID)
     vi.advanceTimersByTime(MCP_CALL_TIMEOUT_MS)
 
     await expect(slow).resolves.toStrictEqual(refusal('timeout', UNKNOWN))
 
-    const next = queue.submit(callFor('next'))
+    const next = queue.submit(callFor('next'), SAME_ID)
 
     expect(sentTabs()).toStrictEqual(['slow'])
 
@@ -169,7 +176,10 @@ describe('calls of the MCP server that take too long', () => {
     expect.assertions(3)
 
     const queue = attachedQueue()
-    const answers = [queue.submit(callFor('slow')), queue.submit(callFor('waits'))]
+    const answers = [
+      queue.submit(callFor('slow'), SAME_ID),
+      queue.submit(callFor('waits'), SAME_ID)
+    ]
     vi.advanceTimersByTime(MCP_CALL_TIMEOUT_MS)
 
     await expect(answers[1]).resolves.toStrictEqual(refusal('timeout', NOT_RUN))
@@ -184,8 +194,8 @@ describe('calls of the MCP server that take too long', () => {
     expect.assertions(1)
 
     const queue = attachedQueue()
-    const first = queue.submit(callFor('first'))
-    const second = queue.submit(callFor('second'))
+    const first = queue.submit(callFor('first'), SAME_ID)
+    const second = queue.submit(callFor('second'), SAME_ID)
     vi.advanceTimersByTime(MCP_CALL_TIMEOUT_MS - 1)
     queue.result(lastId(), done('first'))
     vi.advanceTimersByTime(MCP_CALL_TIMEOUT_MS - 1)
@@ -207,16 +217,21 @@ describe('calls of the MCP server that are cut short', () => {
     expect.assertions(5)
 
     const queue = attachedQueue()
-    const answers = [queue.submit(callFor('runs')), queue.submit(callFor('waits'))]
+    const answers = [
+      queue.submit(callFor('runs'), SAME_ID),
+      queue.submit(callFor('waits'), SAME_ID)
+    ]
     queue.pageReset()
 
     await expect(answers[0]).resolves.toStrictEqual(refusal('not-ready', UNKNOWN))
     await expect(answers[1]).resolves.toStrictEqual(refusal('not-ready', NOT_RUN))
-    await expect(queue.submit(callFor('early'))).resolves.toMatchObject({ kind: 'not-ready' })
+    await expect(queue.submit(callFor('early'), SAME_ID)).resolves.toMatchObject({
+      kind: 'not-ready'
+    })
 
     // The page that had the call is gone, so its result never comes
     queue.attach()
-    const next = queue.submit(callFor('next'))
+    const next = queue.submit(callFor('next'), SAME_ID)
 
     expect(sentTabs()).toStrictEqual(['runs', 'next'])
 
@@ -229,7 +244,10 @@ describe('calls of the MCP server that are cut short', () => {
     expect.assertions(5)
 
     const queue = attachedQueue()
-    const answers = [queue.submit(callFor('runs')), queue.submit(callFor('waits'))]
+    const answers = [
+      queue.submit(callFor('runs'), SAME_ID),
+      queue.submit(callFor('waits'), SAME_ID)
+    ]
     queue.stop()
 
     await expect(Promise.all(answers)).resolves.toStrictEqual([
@@ -238,12 +256,12 @@ describe('calls of the MCP server that are cut short', () => {
     ])
 
     // The server is on again, and the page may have lost the call from before
-    const next = queue.submit(callFor('next'))
+    const next = queue.submit(callFor('next'), SAME_ID)
 
     expect(sentTabs()).toStrictEqual(['runs', 'next'])
 
     queue.result(sent[0]?.callId ?? 'none', done('late'))
-    const last = queue.submit(callFor('last'))
+    const last = queue.submit(callFor('last'), SAME_ID)
 
     expect(sentTabs()).toStrictEqual(['runs', 'next'])
 
@@ -252,5 +270,47 @@ describe('calls of the MCP server that are cut short', () => {
 
     await expect(last).resolves.toStrictEqual(done('last'))
     await expect(next).resolves.toStrictEqual(done('next'))
+  })
+})
+
+describe('calls of the MCP server that their client cancels', () => {
+  beforeEach(prepare)
+
+  afterEach(finish)
+
+  it('are answered and never run while they wait', async () => {
+    expect.assertions(3)
+
+    const queue = attachedQueue()
+    const first = queue.submit(callFor('first'), 1)
+    const dropped = queue.submit(callFor('dropped'), 2)
+    const last = queue.submit(callFor('last'), 3)
+    queue.cancel(2)
+
+    await expect(dropped).resolves.toStrictEqual(refusal('cancelled', NOT_RUN))
+
+    queue.result(lastId(), done('first'))
+    queue.result(lastId(), done('last'))
+
+    await expect(Promise.all([first, last])).resolves.toStrictEqual([done('first'), done('last')])
+    expect(sentTabs()).toStrictEqual(['first', 'last'])
+  })
+
+  it.each([
+    ['the one that runs has the id', [2, 1, 3]],
+    ['two that wait have the id', [1, 2, 2]],
+    ['the one that runs and one that waits have the id', [2, 2, 3]],
+    ['none has the id', [1, 3, 4]],
+    ['one has the id as text', [1, '2', 3]]
+  ])('all run when %s', async (_name, ids) => {
+    expect.assertions(2)
+
+    const queue = attachedQueue()
+    const answers = ids.map(async (id, index) => queue.submit(callFor(String(index)), id))
+    queue.cancel(2)
+    for (const index of ids.keys()) queue.result(lastId(), done(String(index)))
+
+    await expect(Promise.all(answers)).resolves.toStrictEqual([done('0'), done('1'), done('2')])
+    expect(sentTabs()).toStrictEqual(['0', '1', '2'])
   })
 })

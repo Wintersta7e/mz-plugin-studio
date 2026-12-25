@@ -717,18 +717,25 @@ interface CallAnswer {
 }
 
 /**
-Calls a tool as a client does, and answers what the server says of it
+Sends one message as a client does
 */
-async function callTool(url: string, name = 'get_studio_state'): Promise<CallAnswer> {
-  const response = await fetch(url, {
+async function post(url: string, message: object): Promise<Response> {
+  return fetch(url, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${KEY}`,
       'Content-Type': 'application/json',
       'MCP-Protocol-Version': '2025-11-25'
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name } })
+    body: JSON.stringify({ jsonrpc: '2.0', ...message })
   })
+}
+
+/**
+Calls a tool as a client does, and answers what the server says of it
+*/
+async function callTool(url: string, name = 'get_studio_state', id = 1): Promise<CallAnswer> {
+  const response = await post(url, { id, method: 'tools/call', params: { name } })
   const answer: unknown = await response.json()
   const result: unknown =
     typeof answer === 'object' && answer !== null && 'result' in answer ? answer.result : undefined
@@ -843,6 +850,41 @@ describe('calls of the MCP server, through the window', () => {
     const reasons = answers.map(({ structuredContent }) => structuredContent?.message ?? '')
 
     expect(reasons.filter((reason) => reason.includes('not run'))).toHaveLength(MCP_QUEUE_CAP)
+  })
+})
+
+describe('calls of the MCP server that their client cancels', () => {
+  beforeEach(clear)
+
+  afterEach(finish)
+
+  it('never reach the page while they still wait', async () => {
+    expect.assertions(4)
+
+    const url = await attached()
+    const first = callTool(url)
+    const id = await sentCall()
+    const answers: CallAnswer[] = []
+    const keepAnswer = async (): Promise<void> => {
+      answers.push(await callTool(url, 'list_project_plugins', 2))
+    }
+    const cancelled = keepAnswer()
+    const cancel = { method: 'notifications/cancelled', params: { requestId: 2 } }
+    // A call that has not arrived yet cannot be cancelled, so this is sent until the call is answered
+    const cancelOnce = async (): Promise<CallAnswer[]> => {
+      await post(url, cancel)
+      return answers
+    }
+
+    await expect
+      .poll(cancelOnce)
+      .toMatchObject([{ isError: true, structuredContent: { kind: 'cancelled' } }])
+
+    await cancelled
+    await invoke('mcp:tool-result', id, { ok: true, value: {} })
+
+    await expect(first).resolves.toMatchObject({ structuredContent: {} })
+    expect(sendCall).toHaveBeenCalledTimes(1)
   })
 })
 

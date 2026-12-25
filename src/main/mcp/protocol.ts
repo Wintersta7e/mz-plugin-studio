@@ -17,6 +17,11 @@ import { assertSubset, checkSchema, isRecord } from './schema-check'
 for (const tool of MCP_TOOLS) assertSubset(MCP_TOOL_DESCRIPTORS[tool].inputSchema)
 
 /**
+What a client calls a request by. Two clients may use the same ones.
+*/
+export type RequestId = string | number
+
+/**
 A call as the client sent it: a known tool, and arguments nobody has checked yet
 */
 interface UncheckedRequest {
@@ -40,11 +45,16 @@ export interface McpLog {
 
 export interface ProtocolDependencies {
   appVersion: string
-  onCall(request: McpToolRequest): Promise<McpCallAnswer>
+  /**
+  Runs a call; `id` is the one its client gave it
+  */
+  onCall(request: McpToolRequest, id: RequestId): Promise<McpCallAnswer>
+  /**
+  A client no longer wants the call it gave this id
+  */
+  onCancel(id: RequestId): void
   log: McpLog
 }
-
-type RequestId = string | number
 
 /**
 A message's answer: its HTTP status, the JSON-RPC message to send if any, and, for a refused
@@ -129,6 +139,7 @@ function isAllowed(
 }
 
 async function answerCall(
+  id: RequestId,
   request: UncheckedRequest,
   dependencies: ProtocolDependencies
 ): Promise<McpCallAnswer> {
@@ -136,7 +147,9 @@ async function answerCall(
   const isRun = isAllowed(request, (reason) => {
     message = reason
   })
-  return isRun ? dependencies.onCall(request) : { ok: false, kind: 'invalid-arguments', message }
+  return isRun
+    ? dependencies.onCall(request, id)
+    : { ok: false, kind: 'invalid-arguments', message }
 }
 
 async function answerRequest(
@@ -175,7 +188,7 @@ async function answerRequest(
       if (!isRecord(args)) {
         return failure(INVALID_PARAMS, badArguments(tool, 'arguments must be an object'))
       }
-      const answer = await answerCall({ tool, args }, dependencies)
+      const answer = await answerCall(id, { tool, args }, dependencies)
       dependencies.log.info(`[mcp] ${tool}: ${answer.ok ? 'ok' : answer.kind}`)
       return result(callResult(answer))
     }
@@ -230,8 +243,13 @@ export async function answerMessage(
     const supported = MCP_PROTOCOL_VERSIONS.join(', ')
     return refused(INVALID_REQUEST, `MCP-Protocol-Version must be one of ${supported}`, id)
   }
+  if (id !== undefined && method !== undefined) {
+    return answerRequest(id, method, params, dependencies)
+  }
+  const { requestId } = params
+  if (method === 'notifications/cancelled' && isRequestId(requestId)) {
+    dependencies.onCancel(requestId)
+  }
   // A notification or a response is taken, and gets no answer
-  return id === undefined || method === undefined
-    ? { status: 202 }
-    : answerRequest(id, method, params, dependencies)
+  return { status: 202 }
 }

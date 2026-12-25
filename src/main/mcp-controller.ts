@@ -346,7 +346,10 @@ export function createMcpController(dependencies: McpControllerDependencies): Mc
   const server = createMcpServer({
     getKey: () => mcp.key,
     appVersion,
-    onCall: async (request) => calls.submit(request),
+    onCall: async (request, id) => calls.submit(request, id),
+    onCancel: (id) => {
+      calls.cancel(id)
+    },
     log
   })
   const mcp: Running = { server, calls, userData, log, status: { state: 'off' }, key: '' }

@@ -44,6 +44,7 @@ const log = {
   }
 }
 const onCall = vi.fn<McpServerDependencies['onCall']>()
+const onCancel = vi.fn<McpServerDependencies['onCancel']>()
 
 const current: { server?: McpServer; port: number } = { port: 0 }
 const covered = { door: 0, protocol: 0 }
@@ -74,12 +75,19 @@ async function officialClient(): Promise<Client> {
 }
 
 async function startServerWith(key: string): Promise<void> {
-  current.server = createMcpServer({ getKey: () => key, appVersion: '1.2.3', onCall, log })
+  current.server = createMcpServer({
+    getKey: () => key,
+    appVersion: '1.2.3',
+    onCall,
+    onCancel,
+    log
+  })
   current.port = await current.server.listen(0)
 }
 
 async function startServer(): Promise<void> {
   lines.length = 0
+  onCancel.mockReset()
   onCall.mockReset().mockResolvedValue({ ok: false, ...NOT_READY })
   await startServerWith(KEY)
 }
@@ -207,7 +215,13 @@ describe('front door of the MCP server: what it says', () => {
   it('refuses a port that is taken, and frees its own when it closes', async () => {
     expect.assertions(2)
 
-    const second = createMcpServer({ getKey: () => KEY, appVersion: '1.2.3', onCall, log })
+    const second = createMcpServer({
+      getKey: () => KEY,
+      appVersion: '1.2.3',
+      onCall,
+      onCancel,
+      log
+    })
 
     await expect(second.listen(current.port)).rejects.toMatchObject({ code: 'EADDRINUSE' })
 
@@ -398,6 +412,22 @@ describe('protocol of the MCP server', () => {
     expect({ status: answer.status, body: answer.body }).toStrictEqual({ status: 202, body: '' })
   })
 
+  it.each([
+    ['a number', { requestId: 5, reason: 'my-reason' }, [[5]]],
+    ['a text', { requestId: 'five' }, [['five']]],
+    ['nothing', {}, []],
+    ['an object', { requestId: {} }, []]
+  ])('hears which call is cancelled by %s', async (_name, params, cancelled) => {
+    expect.assertions(3)
+
+    const sent = { jsonrpc: '2.0', method: 'notifications/cancelled', params }
+    const answer = await send({ body: JSON.stringify(sent) })
+
+    expect({ status: answer.status, body: answer.body }).toStrictEqual({ status: 202, body: '' })
+    expect(onCancel.mock.calls).toStrictEqual(cancelled)
+    expect(lines).toStrictEqual([])
+  })
+
   it('lists every tool in one line and one page', async () => {
     expect.assertions(3)
 
@@ -443,7 +473,7 @@ describe('protocol of the MCP server: calls', () => {
         structuredContent: { files: ['A.js'] }
       }
     })
-    expect(onCall.mock.calls).toStrictEqual([[{ tool: 'list_project_plugins', args: {} }]])
+    expect(onCall.mock.calls).toStrictEqual([[{ tool: 'list_project_plugins', args: {} }, 7]])
   })
 
   it('refuses arguments the published schema does not allow, and tells no tool', async () => {
@@ -509,7 +539,7 @@ describe('protocol of the MCP server: calls it cannot take', () => {
 
     const queue = createCallQueue({ send: vi.fn<(call: McpToolCall) => void>(), log })
     queue.attach()
-    onCall.mockImplementation(async (request) => queue.submit(request))
+    onCall.mockImplementation(async (request, id) => queue.submit(request, id))
     const body = message('tools/call', { name: 'get_studio_state' })
     const taken = Array.from({ length: MCP_QUEUE_CAP + 1 }, async () => send({ body }))
     await expect.poll(() => onCall.mock.calls.length).toBe(taken.length)

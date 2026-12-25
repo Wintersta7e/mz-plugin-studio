@@ -10,7 +10,7 @@ import {
   type McpToolResult,
   type TransportRefusalKind
 } from '../../shared/mcp-tools'
-import type { McpCallAnswer, McpLog } from './protocol'
+import type { McpCallAnswer, McpLog, RequestId } from './protocol'
 
 interface CallQueueDependencies {
   /**
@@ -26,9 +26,15 @@ export interface CallQueue {
   */
   attach(): void
   /**
-  Runs a call once every earlier one is through, or refuses it when too many wait already
+  Runs a call once every earlier one is through, or refuses it when too many wait already; `id` is
+  the one its client gave it
   */
-  submit(request: McpToolRequest): Promise<McpCallAnswer>
+  submit(request: McpToolRequest, id: RequestId): Promise<McpCallAnswer>
+  /**
+  Drops the call its client named `id`, if it still waits. Clients count for themselves and nothing
+  tells them apart, so it stays when another call has the same id.
+  */
+  cancel(id: RequestId): void
   /**
   Takes the page's answer to the call it was sent as `callId`
   */
@@ -44,10 +50,18 @@ export interface CallQueue {
 }
 
 interface Call {
+  readonly id: RequestId
   readonly sent: McpToolCall
   readonly answer: (answer: McpCallAnswer) => void
   readonly timer: NodeJS.Timeout
   isAnswered: boolean
+}
+
+interface QueueState {
+  isAttached: boolean
+  running?: Call
+  waiting: Call[]
+  count: number
 }
 
 const UNKNOWN =
@@ -58,7 +72,7 @@ const NOT_RUN = 'not run, so it changed nothing.'
 Why a call ends without its result: when it runs already, and when it still waits
 */
 const CUT_SHORT: Record<
-  Exclude<TransportRefusalKind, 'invalid-arguments' | 'busy'>,
+  Exclude<TransportRefusalKind, 'invalid-arguments' | 'busy' | 'cancelled'>,
   { running: string; waiting: string }
 > = {
   timeout: {
@@ -88,19 +102,29 @@ const BUSY: McpCallAnswer = {
   message: 'Too many calls are waiting. Send this one again once another has been answered.'
 }
 
-export function createCallQueue({ send, log }: CallQueueDependencies): CallQueue {
-  const state: { isAttached: boolean; running?: Call; waiting: Call[]; count: number } = {
-    isAttached: false,
-    waiting: [],
-    count: 0
-  }
-  const unknownResult = { isLogged: false }
+const CANCELLED: McpCallAnswer = {
+  ok: false,
+  kind: 'cancelled',
+  message: `The call was cancelled before it ran: ${NOT_RUN} Send it again only if it is wanted after all.`
+}
 
-  const settle = (call: Call, answer: McpCallAnswer): void => {
-    clearTimeout(call.timer)
-    call.isAnswered = true
-    call.answer(answer)
-  }
+function settle(call: Call, answer: McpCallAnswer): void {
+  clearTimeout(call.timer)
+  call.isAnswered = true
+  call.answer(answer)
+}
+
+/**
+The waiting call its client named `id`, or undefined when that may be another client's call
+*/
+function onlyWaiting(id: RequestId, { running, waiting }: QueueState): Call | undefined {
+  const named = [running, ...waiting].filter((call) => call?.id === id)
+  return named.length === 1 && named[0] !== running ? named[0] : undefined
+}
+
+export function createCallQueue({ send, log }: CallQueueDependencies): CallQueue {
+  const state: QueueState = { isAttached: false, waiting: [], count: 0 }
+  const unknownResult = { isLogged: false }
 
   const cutShort = (call: Call, kind: keyof typeof CUT_SHORT): void => {
     const { running, waiting } = CUT_SHORT[kind]
@@ -136,13 +160,14 @@ export function createCallQueue({ send, log }: CallQueueDependencies): CallQueue
     attach: () => {
       state.isAttached = true
     },
-    submit: async (request) => {
+    submit: async (request, id) => {
       if (!state.isAttached) return NOT_READY
       if (state.waiting.length >= MCP_QUEUE_CAP) return BUSY
       state.count += 1
       const callId = String(state.count)
       const { promise, resolve } = Promise.withResolvers<McpCallAnswer>()
       state.waiting.push({
+        id,
         sent: { callId, ...request },
         answer: resolve,
         timer: setTimeout(expire, MCP_CALL_TIMEOUT_MS, callId),
@@ -150,6 +175,12 @@ export function createCallQueue({ send, log }: CallQueueDependencies): CallQueue
       })
       runNext()
       return promise
+    },
+    cancel: (id) => {
+      const call = onlyWaiting(id, state)
+      if (call === undefined) return
+      state.waiting = state.waiting.filter((other) => other !== call)
+      settle(call, CANCELLED)
     },
     result: (callId, result) => {
       const { running } = state

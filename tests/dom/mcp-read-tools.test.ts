@@ -224,6 +224,7 @@ async function bodyFor(message: object, value: Record<string, unknown> = {}): Pr
     {
       appVersion: '0.0.0-test',
       onCall: vi.fn<() => Promise<McpToolResult>>().mockResolvedValue({ ok: true, value }),
+      onCancel: vi.fn<() => void>(),
       log: { info: vi.fn<(line: string) => void>(), warn: vi.fn<(line: string) => void>() }
     }
   )
