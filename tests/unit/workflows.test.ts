@@ -52,6 +52,15 @@ const isSetupNode = (step: Step): boolean =>
 const PINNED_ACTION = /^([^\s@]+)@[0-9a-f]{40} # v\d+\.\d+\.\d+$/
 const pinnedAction = (uses = ''): string | undefined => PINNED_ACTION.exec(uses)?.at(1)
 const pinOf = (uses: string): string | undefined => uses.split('@', 2).at(1)
+// What CodeQL calls the language of each file type the app and its relay are made of
+const LANGUAGE_OF = new Map([
+  ['.ts', 'javascript-typescript'],
+  ['.tsx', 'javascript-typescript'],
+  ['.html', 'javascript-typescript'],
+  ['.cs', 'csharp'],
+  ['.css', 'not code'],
+  ['.json', 'not code']
+])
 const codeqlUses = (job: Job | undefined): string[] =>
   (job?.steps ?? [])
     .map((step) => step.keys.get('uses') ?? '')
@@ -395,12 +404,36 @@ describe('ci workflow: CodeQL', () => {
       actions: ['github/codeql-action/init', 'github/codeql-action/analyze'],
       oneSha: 1,
       init: [
-        'languages: javascript-typescript, actions',
+        'languages: javascript-typescript, actions, csharp',
         'build-mode: none',
         'queries: security-extended'
       ],
       analyze: ['output: ${{ runner.temp }}/codeql']
     })
+  })
+
+  it('the codeql job reads every language the app and its relay are written in', () => {
+    const init = jobOf('codeql').steps.flatMap((step) => step.nested)
+    const listed = init.find((line) => line.startsWith('languages: '))?.slice('languages: '.length)
+    const analysed = new Set(listed?.split(', '))
+    const types = new Set(
+      ['src', 'relay']
+        .flatMap((folder) =>
+          readdirSync(join(ROOT, folder), { recursive: true, withFileTypes: true })
+        )
+        .filter((entry) => entry.isFile())
+        .map(({ name }) => path.extname(name))
+    )
+    process.stdout.write(`shipped file types: ${[...types].join(' ')}\n`)
+
+    expect(types.size).toBeGreaterThan(0)
+    // A type this list does not know fails too: someone has to say which analysis reads it
+    expect(
+      [...types].filter((type) => {
+        const language = LANGUAGE_OF.get(type)
+        return language !== 'not code' && !analysed.has(language ?? '')
+      })
+    ).toStrictEqual([])
   })
 
   it('the codeql job fails on any result in the SARIF files it wrote', () => {
