@@ -1147,7 +1147,7 @@ Give the key only to a program you trust: a saved plugin is code that your game 
 
 Shows the version of the app, its license and the RPG Maker trademark note. The app collects no data and sends nothing on its own.
 
-**Read Licenses** opens the license of the app and those of all other software in it. Type in the search box to see only the entries that have your words in them. It works without the internet.
+**Read Licenses** opens the license of the app and those of the other software in it. For Electron, Chromium and Node.js it says where their notices are. Type in the search box to see only the entries that have your words in them. It works without the internet.
 
 ---
 
