@@ -11,6 +11,10 @@ plugins, settings and layout to a new place. This happens once.
 If you open an old version again later, it shows everything as it was before the upgrade. Changes you make
 in the new version are not copied back.
 
+A plugin made elsewhere that is still open from the old version may show only a part of its code. Close its
+tab and open the file again before you save it with raw mode off, or the save leaves out the rest. If you
+changed something in that tab, copy your changes first: closing the tab drops them.
+
 In the generated code, the constant of a parameter now keeps letters other than A to Z. Older versions
 left them out:
 
@@ -20,8 +24,9 @@ left them out:
 | `Größe`   | `grE`           | `größe`      |
 | `速度`    | `unnamed`       | `速度`       |
 
-An open plugin that the new version takes over from the old one still has the old name in its code. If you
-save it with raw mode off, the game then stops at that code with an error such as `hP is not defined`.
+An open plugin that the new version takes over from the old one still has the old name in its code. When you
+save a plugin you made in the app, or an opened one with raw mode off, the game then stops at that code with
+an error such as `hP is not defined`.
 Before you save such a plugin, change the old name to the new one in the **Code** tab. The code preview
 shows the new name in the line that reads the parameter.
 
