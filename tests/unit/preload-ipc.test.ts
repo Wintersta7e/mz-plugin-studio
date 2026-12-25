@@ -225,6 +225,25 @@ describe('preload saved state', () => {
   })
 })
 
+describe('preload license texts', () => {
+  it('asks main for them and names no file, whatever the page passes', async () => {
+    expect.assertions(2)
+
+    const exposed = await loadPreload()
+    const texts = { app: 'a', thirdParty: 'b' }
+    electron.ipcRenderer.invoke.mockResolvedValue(texts)
+    const api = exposed.get('api')
+    const about: unknown =
+      typeof api === 'object' && api !== null ? Reflect.get(api, 'about') : undefined
+
+    await expect(callMember(about, 'licenseTexts', '../../secret.txt')).resolves.toStrictEqual(
+      texts
+    )
+
+    expect(electron.ipcRenderer.invoke.mock.calls).toStrictEqual([['about:license-texts']])
+  })
+})
+
 describe('preload MCP server', () => {
   it("passes each request to Electron's invoke, a change as it is and the others with nothing", async () => {
     expect.assertions(2)

@@ -55,6 +55,9 @@ const api: API = {
       send(IPC_CHANNELS.STORAGE_FLUSH)
     }
   },
+  about: {
+    licenseTexts: async () => invoke(IPC_CHANNELS.ABOUT_LICENSE_TEXTS)
+  },
   mcp: {
     status: async () => invoke(IPC_CHANNELS.MCP_STATUS),
     configure: async (change) => invoke(IPC_CHANNELS.MCP_CONFIGURE, change),

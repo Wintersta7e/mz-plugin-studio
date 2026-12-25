@@ -949,6 +949,35 @@ test('release build serves every file it packs', () => {
   expect(served, `${stdout}${stderr}`).toHaveLength(Number(packed))
 })
 
+test('release build shows its version and the license files out of its archive', async ({
+  release
+}) => {
+  const { page, pageErrors } = release
+  const archive = appArchive(readArtifacts().release)
+  const packed = (file: string): string => readPackedFile(archive, file).toString('utf8')
+  await page.getByTestId('settings-open').click()
+  await page.getByTestId('settings-tab-about').click()
+  const manifest: unknown = JSON.parse(packed('package.json'))
+  const version = String(field(manifest, 'version'))
+  await expect(page.getByRole('tabpanel')).toContainText(`Version ${version}`)
+
+  await page.getByTestId('about-licenses').click()
+  const texts = page.getByTestId('license-entries').locator('pre')
+  await expect(texts.first()).toHaveText(packed('LICENSE').trim())
+  // Every license text the file has between its fences, word for word
+  const fenced = packed('THIRD_PARTY_LICENSES.md')
+    .matchAll(/^`{4}text\n(.*?)\n`{4}$/gms)
+    .map(([, text = '']) => text.trim())
+    .toArray()
+  const shown = await texts.allTextContents()
+  process.stdout.write(
+    `licenses: entries shown ${String(shown.length)}, texts packed ${String(fenced.length)}\n`
+  )
+  expect(fenced.length).toBeGreaterThan(50)
+  expect(fenced.filter((text) => shown.every((entry) => !entry.includes(text)))).toEqual([])
+  expect(pageErrors).toEqual([])
+})
+
 test('release build ships one native module, the one it was built with', () => {
   const archive = appArchive(readArtifacts().release)
   const outside = `${archive}.unpacked`

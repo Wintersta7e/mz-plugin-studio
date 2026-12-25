@@ -6,14 +6,16 @@ import { GroupLabel, Label } from '../ui/label'
 import { Input } from '../ui/input'
 import { Switch } from '../ui/switch'
 import { Button } from '../ui/button'
+import { AboutSection } from './AboutSection'
 import { McpSection } from './McpSection'
 import { useSettingsStore, useProjectStore, useTemplateStore, useToastStore } from '../../stores'
 import { exportText } from '../../lib/export-text'
+import { ABOUT_COPY } from '../../lib/about-copy'
 import { MCP_COPY } from '../../lib/mcp-copy'
 import { deleteBackup, listBackups, type SavedBackup } from '../../stores/persist'
 import { EDITOR_FONT_SIZE_RANGE } from '../../stores/settings-store'
 
-export type SettingsTab = 'editor' | 'defaults' | 'data' | 'mcp'
+export type SettingsTab = 'editor' | 'defaults' | 'data' | 'mcp' | 'about'
 
 interface SettingsDialogProps {
   open: boolean
@@ -543,6 +545,9 @@ export function SettingsDialog({
             <TabsTrigger value="mcp" className="flex-1" data-testid="settings-tab-mcp">
               {MCP_COPY.tab}
             </TabsTrigger>
+            <TabsTrigger value="about" className="flex-1" data-testid="settings-tab-about">
+              {ABOUT_COPY.tab}
+            </TabsTrigger>
           </TabsList>
 
           <EditorTab
@@ -559,6 +564,9 @@ export function SettingsDialog({
           />
           <TabsContent value="mcp">
             <McpSection />
+          </TabsContent>
+          <TabsContent value="about">
+            <AboutSection />
           </TabsContent>
         </Tabs>
       </DialogContent>

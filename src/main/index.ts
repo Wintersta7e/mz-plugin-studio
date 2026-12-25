@@ -30,6 +30,7 @@ import { createWindowOpenHandler } from './window-open'
 import { DEV_SERVER_CSP, PRODUCTION_CSP, installFileRequestFilter } from './csp'
 import { bundledFiles, createAppHandler, registerAppScheme } from './app-protocol'
 import { carryStorage, isHandoverPending, startHandoverRead } from './storage-handover'
+import { readLicenseTexts } from './license-texts'
 import { createMcpController, type McpController } from './mcp-controller'
 import { DEFAULT_WINDOW_SIZE } from './window-size'
 import { APP_PAGE_URL, APP_SCHEME, HANDOVER_APP_URL } from '../shared/app-origin'
@@ -208,6 +209,8 @@ async function start(): Promise<void> {
       log.transports.file.level = level
       log.transports.console.level = level
     },
+    // The app's own folder: the packed archive, or the repository in development
+    readLicenseTexts: async () => readLicenseTexts(path.join(__dirname, '../..')),
     // The sender check admits only this window's page, so this is the session the request came from
     flushStorage: () => {
       windows.main?.webContents.session.flushStorageData()

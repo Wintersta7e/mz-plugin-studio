@@ -53,6 +53,12 @@ const fakeMcpApi = (): McpApi => ({
   attach: vi.fn<McpApi['attach']>().mockResolvedValue()
 })
 
+type AboutApi = Window['api']['about']
+
+const fakeAboutApi = (): AboutApi => ({
+  licenseTexts: vi.fn<AboutApi['licenseTexts']>().mockResolvedValue({ app: '', thirdParty: '' })
+})
+
 export function createFakeApi(overrides: FakeApiOverrides = {}): Window['api'] {
   type Api = Window['api']
   const api: Window['api'] = {
@@ -116,6 +122,7 @@ export function createFakeApi(overrides: FakeApiOverrides = {}): Window['api'] {
     storage: {
       flush: vi.fn<Api['storage']['flush']>()
     },
+    about: fakeAboutApi(),
     mcp: fakeMcpApi()
   }
   return {
@@ -125,6 +132,7 @@ export function createFakeApi(overrides: FakeApiOverrides = {}): Window['api'] {
     window: { ...api.window, ...overrides.window },
     log: { ...api.log, ...overrides.log },
     storage: { ...api.storage, ...overrides.storage },
+    about: { ...api.about, ...overrides.about },
     mcp: { ...api.mcp, ...overrides.mcp }
   }
 }

@@ -54,6 +54,9 @@ export const IPC_CHANNELS = {
   // Saved state
   STORAGE_FLUSH: 'storage:flush',
 
+  // About the app
+  ABOUT_LICENSE_TEXTS: 'about:license-texts',
+
   // MCP server
   MCP_STATUS: 'mcp:status',
   MCP_CONFIGURE: 'mcp:configure',
@@ -224,6 +227,14 @@ export type OpenFolderResult =
   { kind: 'project'; root: string } | { kind: 'not-project'; picked: string; reason: string }
 
 /**
+The license files the app ships with, word for word
+*/
+export interface LicenseTexts {
+  app: string
+  thirdParty: string
+}
+
+/**
 A change to the MCP server; a new port comes with a new key. No message about it carries the access
 key, either way.
 */
@@ -258,6 +269,7 @@ interface InvokeContract {
   [IPC_CHANNELS.DIALOG_MESSAGE]: (options: MessageDialogOptions) => number
   [IPC_CHANNELS.WINDOW_IS_MAXIMIZED]: () => boolean
   [IPC_CHANNELS.LOG_OPEN_FOLDER]: () => void
+  [IPC_CHANNELS.ABOUT_LICENSE_TEXTS]: () => LicenseTexts
   [IPC_CHANNELS.MCP_STATUS]: () => McpStatus
   [IPC_CHANNELS.MCP_CONFIGURE]: (change: McpConfigureChange) => McpStatus
   [IPC_CHANNELS.MCP_COPY_CONNECTION]: () => void
@@ -310,6 +322,7 @@ export const INVOKE_CHANNELS = [
   IPC_CHANNELS.DIALOG_MESSAGE,
   IPC_CHANNELS.WINDOW_IS_MAXIMIZED,
   IPC_CHANNELS.LOG_OPEN_FOLDER,
+  IPC_CHANNELS.ABOUT_LICENSE_TEXTS,
   IPC_CHANNELS.MCP_STATUS,
   IPC_CHANNELS.MCP_CONFIGURE,
   IPC_CHANNELS.MCP_COPY_CONNECTION,
@@ -389,6 +402,10 @@ interface StorageAPI {
   flush: Sender<typeof IPC_CHANNELS.STORAGE_FLUSH>
 }
 
+interface AboutAPI {
+  licenseTexts: Invoker<typeof IPC_CHANNELS.ABOUT_LICENSE_TEXTS>
+}
+
 interface McpAPI {
   status: Invoker<typeof IPC_CHANNELS.MCP_STATUS>
   /**
@@ -424,5 +441,6 @@ export interface API {
   window: WindowAPI
   log: LogAPI
   storage: StorageAPI
+  about: AboutAPI
   mcp: McpAPI
 }

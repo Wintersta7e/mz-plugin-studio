@@ -103,6 +103,7 @@ export interface FakeMainDependencies extends MainDependencies {
   getWindow: Mock<MainDependencies['getWindow']>
   openLogFolder: Mock<MainDependencies['openLogFolder']>
   setLogLevel: Mock<MainDependencies['setLogLevel']>
+  readLicenseTexts: Mock<MainDependencies['readLicenseTexts']>
   flushStorage: Mock<MainDependencies['flushStorage']>
   mcp: { [K in keyof MainDependencies['mcp']]: Mock<MainDependencies['mcp'][K]> }
 }
@@ -119,6 +120,9 @@ export function fakeMainDependencies(
     getWindow: vi.fn<MainDependencies['getWindow']>(() => window),
     openLogFolder: vi.fn<MainDependencies['openLogFolder']>().mockResolvedValue(),
     setLogLevel: vi.fn<MainDependencies['setLogLevel']>(),
+    readLicenseTexts: vi
+      .fn<MainDependencies['readLicenseTexts']>()
+      .mockResolvedValue({ app: '', thirdParty: '' }),
     flushStorage: vi.fn<MainDependencies['flushStorage']>(),
     mcp: {
       status: vi.fn<MainDependencies['mcp']['status']>().mockResolvedValue({ state: 'off' }),

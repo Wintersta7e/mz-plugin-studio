@@ -46,6 +46,7 @@ const EXPECTED_ACCESS: Record<InvokeChannel, AccessClass> = {
   'dialog:message': 'none',
   'window-is-maximized': 'none',
   'log:open-folder': 'none',
+  'about:license-texts': 'none',
   'mcp:status': 'none',
   'mcp:configure': 'none',
   'mcp:copy-connection': 'none',
@@ -77,6 +78,9 @@ const win: WindowPort = {
   isMaximized: vi.fn<WindowPort['isMaximized']>().mockReturnValue(false),
   close
 }
+// What the stand-ins for main's dependencies answer
+const LICENSE_TEXTS = { app: '', thirdParty: '' }
+const NOTHING_THRICE = [undefined, undefined, undefined]
 const dependencies = fakeMainDependencies({ showOpenDialog, showSaveDialog, showMessageBox }, win)
 const { openLogFolder, setLogLevel, flushStorage } = dependencies
 const handlers = createInvokeHandlers(dependencies)
@@ -197,12 +201,13 @@ function sendAll(send: (channel: string, ...args: unknown[]) => void): void {
 }
 
 /**
-What the channels of the MCP server answer
+What the channels of the About tab and of the MCP server answer
 */
-async function mcpAnswers(
+async function aboutAndMcpAnswers(
   invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
 ): Promise<unknown[]> {
   return [
+    await invoke('about:license-texts'),
     await invoke('mcp:status'),
     await invoke('mcp:configure', { enabled: false }),
     await invoke('mcp:copy-connection'),
@@ -265,11 +270,11 @@ describe('ipc channels: valid calls', () => {
       logFolderCalls: openLogFolder.mock.calls.length
     }
     sendAll(send)
-    const mcp = await mcpAnswers(invoke)
+    const aboutAndMcp = await aboutAndMcpAnswers(invoke)
 
     expect({
       ...answers,
-      mcp,
+      aboutAndMcp,
       sent: [minimize, maximize, close, flushStorage].map((spy) => spy.mock.calls.length),
       levels: setLogLevel.mock.calls
     }).toStrictEqual({
@@ -281,7 +286,7 @@ describe('ipc channels: valid calls', () => {
       isMaximized: false,
       logFolder: undefined,
       logFolderCalls: 1,
-      mcp: [{ state: 'off' }, { state: 'off' }, undefined, undefined, undefined],
+      aboutAndMcp: [LICENSE_TEXTS, { state: 'off' }, { state: 'off' }, ...NOTHING_THRICE],
       sent: [1, 1, 1, 1],
       levels: [['debug']]
     })

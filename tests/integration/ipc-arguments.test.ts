@@ -39,6 +39,7 @@ const dependencies: MainDependencies = {
   getWindow: (): WindowPort | undefined => undefined,
   openLogFolder: vi.fn<MainDependencies['openLogFolder']>().mockResolvedValue(),
   setLogLevel,
+  readLicenseTexts: vi.fn<MainDependencies['readLicenseTexts']>(),
   flushStorage: vi.fn<MainDependencies['flushStorage']>(),
   mcp: fakeMainDependencies({ showOpenDialog, showSaveDialog, showMessageBox }).mcp
 }
@@ -329,10 +330,11 @@ describe('ipc arguments: start folders, window and log channels', () => {
   })
 
   it('ignores extra arguments on the channels that take none', () => {
-    expect.assertions(5)
+    expect.assertions(6)
 
     passes('window-is-maximized', [1], [])
     passes('log:open-folder', [1], [])
+    passes('about:license-texts', ['../../secret.txt'], [])
     listens('window-minimize', ['x'], [])
     listens('window-maximize', ['x'], [])
     listens('window-close', ['x'], [])

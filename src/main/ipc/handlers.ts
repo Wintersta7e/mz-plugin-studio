@@ -7,6 +7,7 @@ import { createMcpHandlers, type McpPort } from './mcp'
 import { pluginHandlers } from './plugin'
 import { createProjectHandlers } from './project'
 import type { InvokeHandlers, SendListeners } from './registration'
+import type { LicenseTexts } from '../../shared/ipc-types'
 
 /**
 @internal exported for tests
@@ -22,6 +23,7 @@ export interface MainDependencies {
   getWindow: () => WindowPort | undefined
   openLogFolder: () => Promise<void>
   setLogLevel: (level: 'debug' | 'info') => void
+  readLicenseTexts: () => Promise<LicenseTexts>
   /**
   Writes the app page's saved state to disk now
   */
@@ -45,6 +47,12 @@ export function createInvokeHandlers(dependencies: MainDependencies): InvokeHand
       access: 'none',
       check: () => [],
       run: async () => dependencies.openLogFolder()
+    },
+    // Takes nothing from the page: main alone knows which two files it reads
+    'about:license-texts': {
+      access: 'none',
+      check: () => [],
+      run: async () => dependencies.readLicenseTexts()
     }
   } satisfies InvokeHandlers
 }

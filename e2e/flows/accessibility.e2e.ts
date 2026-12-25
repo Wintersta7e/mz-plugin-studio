@@ -1,7 +1,7 @@
 // The app's main views scanned for WCAG 2.1 A and AA violations, in the dark and in the light theme:
 // the start view, the dialog that makes a plugin from a template, a plugin's parameters, the command
 // builder, each menu of the menu row, the editor with its code preview hidden, the settings dialog
-// with the MCP server off and on, the message about saved data the app could not read, and what the app says of a project with faults in
+// with the MCP server off and on, its About tab and the licenses, the message about saved data the app could not read, and what the app says of a project with faults in
 // it. Every violation is printed with the elements it names, so one run lists them all.
 // The buttons that show on hover are also walked to with the Tab key: only a real page leaves an
 // element that is not shown out of the tab order. So is the fade between two plugins, as only a real
@@ -156,6 +156,8 @@ async function scanAll(
   return violations
 }
 
+const LICENSES_PANE = '[data-testid="license-entries"]'
+
 const MAIN_STATES: readonly ViewState[] = [
   {
     view: 'start',
@@ -196,8 +198,37 @@ const MAIN_STATES: readonly ViewState[] = [
     }
   },
   {
+    view: 'settings, about',
+    show: async ({ page }) => {
+      await page.getByTestId('settings-tab-about').click()
+      await expect(page.getByTestId('about-licenses')).toBeVisible()
+    }
+  },
+  {
+    view: 'licenses',
+    show: async ({ page }) => {
+      await page.getByTestId('about-licenses').click()
+      const pane = page.locator(LICENSES_PANE)
+      await expect(pane.locator('section').nth(1)).toBeVisible()
+      // The pane is the next Tab stop after the search box
+      await page.keyboard.press('Tab')
+      await expect(pane).toBeFocused()
+    },
+    tabStop: LICENSES_PANE
+  },
+  {
+    view: 'licenses, none found',
+    show: async ({ page }) => {
+      const search = page.getByRole('searchbox')
+      await search.fill('no such words')
+      await expect(page.locator(LICENSES_PANE).locator('section')).toHaveCount(0)
+    }
+  },
+  {
     view: 'settings, MCP server off',
     show: async ({ page }) => {
+      // Closes the licenses, not the settings they were opened from
+      await page.keyboard.press('Escape')
       await page.getByTestId('settings-tab-mcp').click()
       await expect(page.getByTestId('mcp-switch')).not.toBeChecked()
     }
