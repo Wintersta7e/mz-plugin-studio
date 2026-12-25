@@ -1115,17 +1115,17 @@ For a program that can only start another program, here with the relay in `C:\To
 
 The command starts the relay, `mz-plugin-studio-mcp-relay.exe`, a small helper you download from the [latest release](https://github.com/Wintersta7e/mz-plugin-studio/releases/latest). If it is in the same folder as the app when you click **Copy Connection**, the command is complete. If not, replace `<folder>` in it with the folder the relay is in. In the JSON, write each backslash of that folder twice.
 
-| Button              | Description                                                                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Copy Connection** | Copies the address and the access key, also as JSON. Treat the key like a password                                                  |
-| **New Key**         | Asks first, then makes a new access key. The old one stops working, so every program needs the new connection                       |
-| **New Port**        | Shown when the server's port is not available. Gives the server a new port and a new key, so every program needs the new connection |
+| Button              | Description                                                                                                                                                      |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Copy Connection** | Copies the address and the access key, also as JSON. Treat the key like a password                                                                               |
+| **New Key**         | Asks first, then makes a new access key. The old one stops working, so every program that connects to the address needs the new connection                       |
+| **New Port**        | Shown when the server's port is not available. Gives the server a new port and a new key, so every program that connects to the address needs the new connection |
 
 If a program does not connect:
 
 - Start the app before the other program, and check that the status bar shows **MCP server on**. A program that was started first often does not try again by itself: reconnect the server in that program, or start the program again.
 - If the status bar shows **MCP server not running**, the server is turned on but could not start. Click it to see why in this tab. If the server is off although you turned it on, this tab says why too.
-- After **New Key** or **New Port**, click **Copy Connection** again and enter the new connection in the program.
+- After **New Key** or **New Port**, click **Copy Connection** again and enter the new connection in each program that connects to the address. A program that starts the relay goes on as it is.
 - If the program starts the relay, check that the path in the command leads to `mz-plugin-studio-mcp-relay.exe`. The relay's answer to the program says what is wrong and what to do. You never start the relay yourself: if you double-click it, it only says so.
 
 What to expect from a connected program:

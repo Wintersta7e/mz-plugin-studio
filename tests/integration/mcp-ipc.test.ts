@@ -595,7 +595,9 @@ describe('asking before a new key for the MCP server', () => {
     const { detail, ...keys } = lastQuestion()
 
     expect(keys).toStrictEqual({ count: 2, enter: 'Cancel', escape: 'Cancel' })
-    expect(detail).toMatch(/old key stops working.*every program.*cannot be undone/s)
+    expect(detail).toMatch(
+      /old key stops working.*every program that connects to the address.*cannot be undone/s
+    )
   })
 
   it('changes nothing on Cancel: the key, its connections and the file stay', async () => {

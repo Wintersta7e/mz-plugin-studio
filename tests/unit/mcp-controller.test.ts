@@ -111,7 +111,7 @@ describe('start of the MCP server', () => {
     await expect(controller.status()).resolves.toStrictEqual({
       state: 'off',
       error:
-        'The server did not start, because its settings file mcp-server.json is damaged. When you turn it on, it gets a new port and a new access key, so every program needs the new connection.'
+        'The server did not start, because its settings file mcp-server.json is damaged. When you turn it on, it gets a new port and a new access key, so every program that connects to the address needs the new connection.'
     })
     expect(log.warn.mock.calls).toStrictEqual([
       ['[mcp] Off, as its settings cannot be used: it is not a settings file']

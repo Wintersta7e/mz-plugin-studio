@@ -16,11 +16,12 @@ export const MCP_COPY = {
   newKey: 'New Key',
   newPort: 'New Port',
   buttonsHelp:
-    'Copy Connection puts the address and the access key on the clipboard, to paste into the program. Treat the key like a password. New Key makes the old key useless, so every program needs the new connection.',
+    'Copy Connection puts the address and the access key on the clipboard, to paste into the program. Treat the key like a password. New Key makes the old key useless, so every program that connects to the address needs the new connection.',
   copied: 'Connection copied. It holds the access key, so paste it only where you need it.',
-  keyMade: 'New access key made. Copy the connection again for each program that uses it.',
+  keyMade:
+    'New access key made. Copy the connection again for each program that connects to the address.',
   portMade:
-    'The server has a new port and a new access key. Copy the connection again for each program that uses it.',
+    'The server has a new port and a new access key. Copy the connection again for each program that connects to the address.',
   failed: 'The MCP server did not do that:'
 } as const
 
@@ -34,7 +35,7 @@ export function mcpStatusText({ state, url = '', error = '' }: McpStatus): strin
     off: 'Off.',
     listening: `On, at ${url}`,
     'port-in-use':
-      'Not running: its port is not available. Another program uses it, or the system keeps it for itself. Choose New Port to get a new port and a new access key, then copy the connection again for each program that uses it.'
+      'Not running: its port is not available. Another program uses it, or the system keeps it for itself. Choose New Port to get a new port and a new access key, then copy the connection again for each program that connects to the address.'
   }
   if (error === '') return texts[state]
   // A server that is off may be so by that very change, or never have started; main then says which

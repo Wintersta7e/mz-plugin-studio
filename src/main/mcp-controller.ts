@@ -93,7 +93,7 @@ Why a server the user may have turned on did not start. A file that cannot be re
 the key in use; a damaged one is written anew.
 */
 const NOT_STARTED = `The server did not start, because its settings file ${MCP_SETTINGS_FILE}`
-const DAMAGED = `${NOT_STARTED} is damaged. When you turn it on, it gets a new port and a new access key, so every program needs the new connection.`
+const DAMAGED = `${NOT_STARTED} is damaged. When you turn it on, it gets a new port and a new access key, so every program that connects to the address needs the new connection.`
 const unreadable = (reason: string): string =>
   `${NOT_STARTED} cannot be read. Once it can be, turn the server on. The reason: ${reason}`
 
@@ -121,7 +121,7 @@ const TURN_ON: Question = {
 const NEW_KEY: Question = {
   message: 'Make a new access key?',
   detail:
-    'The old key stops working at once, and every program that uses it is cut off. Each of them needs the new connection: choose Copy Connection afterwards and enter it there.\n\nThis cannot be undone.',
+    'The old key stops working at once, and every program that connects to the address is cut off. Each of them needs the new connection: choose Copy Connection afterwards and enter it there.\n\nThis cannot be undone.',
   yes: 'Make New Key'
 }
 
