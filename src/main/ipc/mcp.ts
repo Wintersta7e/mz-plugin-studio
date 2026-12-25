@@ -1,14 +1,15 @@
 // The channels of the MCP server: those Settings drives it through, and those the page takes tool
 // calls and answers them through. No answer of theirs carries the access key.
 import type { IPC_CHANNELS, McpConfigureChange } from '../../shared/ipc-types'
+import { jsonBytes } from '../../shared/json-size'
 import {
-  MCP_MAX_RESULT_CHARS,
+  MCP_MAX_RESULT_BYTES,
   RENDERER_REFUSAL_KINDS,
   type McpToolResult
 } from '../../shared/mcp-tools'
 import { isRecord } from '../../shared/unknown-value'
 import type { McpController } from '../mcp-controller'
-import { invalidArguments, jsonLength, stringArg } from './arguments'
+import { invalidArguments, stringArg } from './arguments'
 import type { InvokeHandlers } from './registration'
 
 type StatusChannel = typeof IPC_CHANNELS.MCP_STATUS
@@ -42,7 +43,7 @@ function checkChange(value: unknown): McpConfigureChange {
 What the page answered a call: a value or a refusal, small enough for a client to take
 */
 function checkResult(value: unknown): McpToolResult {
-  if (isRecord(value) && jsonLength(value) <= MCP_MAX_RESULT_CHARS) {
+  if (isRecord(value) && jsonBytes(value) <= MCP_MAX_RESULT_BYTES) {
     const { ok, value: answered, message } = value
     if (ok === true && isRecord(answered)) return { ok, value: answered }
     const kind = RENDERER_REFUSAL_KINDS.find((known) => known === value['kind'])

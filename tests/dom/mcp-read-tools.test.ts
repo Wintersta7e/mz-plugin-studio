@@ -17,7 +17,7 @@ import { lineWindow, pageWithin } from '../../src/renderer/src/lib/mcp/value-cap
 import { usePluginStore, useProjectStore, useUIStore } from '../../src/renderer/src/stores'
 import {
   MCP_INSTRUCTIONS,
-  MCP_MAX_VALUE_CHARS,
+  MCP_MAX_VALUE_BYTES,
   MCP_PROTOCOL_VERSIONS,
   MCP_TOOL_DESCRIPTORS,
   type McpLineWindow,
@@ -146,6 +146,7 @@ async function walk<T>(read: (offset: number) => Promise<McpPage<T>> | McpPage<T
   const items: T[] = []
   for (let offset: number | undefined = 0; offset !== undefined;) {
     const page: McpPage<T> = await read(offset)
+    if (page.nextOffset === offset) throw new Error(`no entry at ${String(offset)}`)
     items.push(...page.items)
     offset = page.nextOffset
   }
@@ -162,13 +163,17 @@ async function walkLines(
   for (let fromLine: number | undefined = 1; fromLine !== undefined;) {
     const lines: McpLineWindow | undefined = await read(fromLine)
     if (lines === undefined) throw new Error('no lines in the answer')
+    if (lines.nextLine === fromLine) throw new Error(`no line at ${String(fromLine)}`)
     text += lines.text
     fromLine = lines.nextLine
   }
   return text
 }
 
-const lengthOf = (value: unknown): number => JSON.stringify(value).length
+/**
+The bytes a client gets of a value
+*/
+const sizeOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
 /**
 Every answer a test got, to measure what a client gets of it
@@ -241,11 +246,11 @@ describe(pageWithin, () => {
     const page = pageWithin(items, 10, 500)
     const { nextOffset = 0 } = page
 
-    expect(lengthOf(page)).toBeLessThanOrEqual(500)
+    expect(sizeOf(page)).toBeLessThanOrEqual(500)
     expect(page.items).toStrictEqual(items.slice(10, nextOffset))
     expect(page).toMatchObject({ total: 100, offset: 10 })
     // One more would not have fitted
-    expect(lengthOf({ ...page, items: items.slice(10, nextOffset + 1) })).toBeGreaterThan(500)
+    expect(sizeOf({ ...page, items: items.slice(10, nextOffset + 1) })).toBeGreaterThan(500)
   })
 
   it('ends without a next offset, at the last entry and after it', () => {
@@ -262,6 +267,23 @@ describe(pageWithin, () => {
       nextOffset: 0,
       items: []
     })
+  })
+
+  it.each([
+    ['three bytes', '街'],
+    ['four bytes', '𠮷'],
+    ['half a pair, which JSON escapes', '𠮷'.charAt(0)]
+  ])('counts a character by the bytes it takes: %s', (_, character) => {
+    expect.assertions(3)
+
+    const items = times(100, (index) => character.repeat(index % 7))
+    const page = pageWithin(items, 0, 500)
+    const { nextOffset = 0 } = page
+
+    expect(sizeOf(page)).toBeLessThanOrEqual(500)
+    // It keeps two bytes spare: for a comma, and for a digit of `nextOffset`
+    expect(sizeOf({ ...page, items: items.slice(0, nextOffset + 1) })).toBeGreaterThan(498)
+    expect(page.items).toStrictEqual(items.slice(0, nextOffset))
   })
 })
 
@@ -294,8 +316,23 @@ describe(lineWindow, () => {
 
     const lines = lineWindow('""""""""""\n'.repeat(100), { fromLine: 1, lineCount: 100 }, 500)
 
-    expect(lengthOf(lines)).toBeLessThanOrEqual(500)
+    expect(sizeOf(lines)).toBeLessThanOrEqual(500)
     expect(lines.lineCount).toBeGreaterThan(10)
+  })
+
+  it.each([
+    ['three bytes', '街の人\n'],
+    ['four bytes', '𠮷𠮷\r\n']
+  ])('counts a character by the bytes it takes: %s', (_, line) => {
+    expect.assertions(3)
+
+    const text = line.repeat(100)
+    const lines = lineWindow(text, { fromLine: 1, lineCount: 100 }, 500)
+    const { lineCount } = lines
+
+    expect(sizeOf(lines)).toBeLessThanOrEqual(500)
+    expect(sizeOf({ ...lines, text: line.repeat(lineCount + 1) })).toBeGreaterThan(500)
+    expect(lines.text).toBe(line.repeat(lineCount))
   })
 })
 
@@ -407,7 +444,7 @@ describe('get_plugin: the lines of a text', () => {
       text: { field: 'customCode', fromLine: 1, lineCount: MOST_LINES }
     })
 
-    expect(lengthOf(value)).toBeLessThanOrEqual(MCP_MAX_VALUE_CHARS)
+    expect(sizeOf(value)).toBeLessThanOrEqual(MCP_MAX_VALUE_BYTES)
     expect(value.plugin.parameters.items.length).toBeGreaterThan(50)
     expect(value.text?.lineCount).toBeGreaterThan(50)
   })
@@ -442,7 +479,7 @@ describe('get_plugin: the lines of a text', () => {
   })
 })
 
-const HUGE = 'x'.repeat(MCP_MAX_VALUE_CHARS)
+const HUGE = 'x'.repeat(MCP_MAX_VALUE_BYTES)
 
 const tooLarge = (message: RegExp): object => ({
   ok: false,
@@ -482,10 +519,27 @@ describe('get_plugin: what no answer can hold', () => {
     expect(valueOf(text(3)).text).toMatchObject({ text: 'b' })
   })
 
+  it('counts a long line by its bytes, and gives the longest one that fits', () => {
+    expect.assertions(3)
+
+    const third = Math.floor(MCP_MAX_VALUE_BYTES / 3)
+    const long = '街'.repeat(third)
+    const fitting = '街'.repeat(third - 500)
+    const { id: tabId } = opened({ customCode: `${long}\n${fitting}` })
+    const text = (fromLine: number): ReturnType<typeof getPlugin> =>
+      getPlugin({ tabId, text: { field: 'customCode', fromLine, lineCount: 1 } })
+
+    const second = valueOf(text(2))
+
+    expect(text(1)).toStrictEqual(tooLarge(/Line 1 .*fromLine 2.*Ask the user/))
+    expect(second.text).toStrictEqual({ fromLine: 2, lineCount: 1, text: fitting })
+    expect(sizeOf(second)).toBeLessThanOrEqual(MCP_MAX_VALUE_BYTES)
+  })
+
   it('asks for two calls when a page and lines do not fit together', () => {
     expect.assertions(2)
 
-    const half = 'x'.repeat(MCP_MAX_VALUE_CHARS * 0.6)
+    const half = 'x'.repeat(MCP_MAX_VALUE_BYTES * 0.6)
     const { id: tabId } = opened({ parameters: [parameter(0, { desc: half })], customCode: half })
     const page = { list: 'parameters', offset: 0 } as const
     const text = { field: 'customCode', fromLine: 1, lineCount: 1 } as const
@@ -573,7 +627,7 @@ describe('generate_code', () => {
 
     const { id: tabId, rawSource = '' } = imported(150_000)
 
-    expect(rawSource.length).toBeGreaterThan(MCP_MAX_VALUE_CHARS * 2)
+    expect(rawSource.length).toBeGreaterThan(MCP_MAX_VALUE_BYTES * 2)
     await expect(readCode(tabId)).resolves.toBe(rawSource)
     await expect(askCode({ tabId })).resolves.toMatchObject({
       sha256: sha256(rawSource),
@@ -694,7 +748,7 @@ describe('validate_plugin', () => {
       warningsLeftOut = 0
     } = valueOf(validateOpenPlugin({ tabId }))
 
-    expect(errors.length).toBeGreaterThan(500)
+    expect(errors.length).toBeGreaterThan(MCP_MAX_VALUE_BYTES / 100)
     expect(errorsLeftOut).toBeGreaterThan(0)
     expect(errors.length + errorsLeftOut).toBe(1000)
     expect(warnings.length + warningsLeftOut).toBe(2000)
@@ -718,7 +772,7 @@ describe('get_studio_state', () => {
 
     expect(value.tabs.length).toBeGreaterThan(100)
     expect(value.tabs.length + (value.tabsLeftOut ?? 0)).toBe(1000)
-    expect(lengthOf(value)).toBeLessThanOrEqual(MCP_MAX_VALUE_CHARS)
+    expect(sizeOf(value)).toBeLessThanOrEqual(MCP_MAX_VALUE_BYTES)
   })
 })
 
@@ -850,10 +904,64 @@ describe('a tab that is not open', () => {
 })
 
 /**
-Most characters the answer to a client may have. It holds a value twice, once as an object and once
+Most bytes the answer to a client may have. It holds a value twice, once as an object and once
 as text, where escaping it a second time at most doubles it.
 */
-const MOST_RESPONSE_CHARS = 3 * MCP_MAX_VALUE_CHARS + 4096
+const MOST_RESPONSE_BYTES = 3 * MCP_MAX_VALUE_BYTES + 4096
+
+const JAPANESE = textOf(
+  60_000,
+  (index) => `$gameMessage.add('街の人${String(index)}は𠮷野家の前に立っている') // 夏\n`
+)
+
+describe('an answer in Japanese', () => {
+  beforeEach(prepare)
+
+  it('stays under the limit in bytes, and its pages are the whole of it', async () => {
+    expect.assertions(3)
+
+    answers.length = 0
+    const { meta } = createEmptyPlugin()
+    const parameters = times(1000, (index) => parameter(index, { desc: '移動の速さ𠮷'.repeat(5) }))
+    const plugin = opened({
+      meta: { ...meta, help: JAPANESE },
+      parameters,
+      customCode: JAPANESE
+    })
+    const { id: tabId } = plugin
+    const switches = times(5000, (index) => ({ id: index + 1, name: `扉${String(index)}が開いた` }))
+    useProjectStore.setState({ project: { ...sampleProject(), switches } })
+
+    const read = {
+      parameters: await readList(tabId, 'parameters'),
+      help: await readText(tabId, { field: 'help' }),
+      code: await readCode(tabId),
+      switches: await walk((offset) => {
+        const { entries } = answered(
+          'get_project_data',
+          getProjectData({ kind: 'switches', offset })
+        )
+        return entries
+      })
+    }
+
+    expect(read).toStrictEqual({
+      parameters,
+      help: JAPANESE,
+      code: generatePlugin(plugin),
+      switches
+    })
+
+    const sizes = answers.map(({ value }) => sizeOf(value))
+    const largest = Math.max(...sizes)
+    process.stdout.write(
+      `calls ${String(sizes.length)}, largest value ${String(largest)} bytes of UTF-8\n`
+    )
+
+    expect(largest).toBeGreaterThan(MCP_MAX_VALUE_BYTES * 0.9)
+    expect(largest).toBeLessThanOrEqual(MCP_MAX_VALUE_BYTES)
+  })
+})
 
 describe('the size of an answer', () => {
   beforeEach(prepare)
@@ -883,19 +991,19 @@ describe('the size of an answer', () => {
     for (const { tool, value } of answers) {
       const params = { name: tool, arguments: SAMPLE_ARGUMENTS[tool] }
       const body = await bodyFor({ method: 'tools/call', params }, value)
-      largest.value = Math.max(largest.value, lengthOf(value))
-      largest.response = Math.max(largest.response, lengthOf(body))
+      largest.value = Math.max(largest.value, sizeOf(value))
+      largest.response = Math.max(largest.response, sizeOf(body))
     }
-    const published = lengthOf(await bodyFor({ method: 'tools/list' }))
+    const published = sizeOf(await bodyFor({ method: 'tools/list' }))
     process.stdout.write(
-      `calls ${String(answers.length)}\nlargest value ${String(largest.value)} chars\nlargest response ${String(largest.response)} chars\ntools/list ${String(published)} chars\n`
+      `calls ${String(answers.length)}\nlargest value ${String(largest.value)} bytes\nlargest response ${String(largest.response)} bytes\ntools/list ${String(published)} bytes\n`
     )
 
     expect(new Set(answers.map(({ tool }) => tool)).size).toBe(6)
     // The parts are as large as they may be, not merely small
-    expect(largest.value).toBeGreaterThan(MCP_MAX_VALUE_CHARS * 0.9)
-    expect(largest.value).toBeLessThanOrEqual(MCP_MAX_VALUE_CHARS)
-    expect(largest.response).toBeLessThanOrEqual(MOST_RESPONSE_CHARS)
-    expect(published).toBeLessThanOrEqual(MCP_MAX_VALUE_CHARS)
+    expect(largest.value).toBeGreaterThan(MCP_MAX_VALUE_BYTES * 0.9)
+    expect(largest.value).toBeLessThanOrEqual(MCP_MAX_VALUE_BYTES)
+    expect(largest.response).toBeLessThanOrEqual(MOST_RESPONSE_BYTES)
+    expect(published).toBeLessThanOrEqual(MCP_MAX_VALUE_BYTES)
   })
 })

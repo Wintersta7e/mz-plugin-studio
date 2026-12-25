@@ -10,7 +10,7 @@ import {
 } from '../../src/renderer/src/stores/history-store'
 import { usePluginStore, useUIStore } from '../../src/renderer/src/stores'
 import {
-  MCP_MAX_VALUE_CHARS,
+  MCP_MAX_VALUE_BYTES,
   MCP_TOOL_DESCRIPTORS,
   type McpEditName,
   type McpEditOperation,
@@ -448,7 +448,7 @@ describe('the answer of edit_plugin', () => {
     expect(given).toBeGreaterThan(1000)
     expect(given).toBeLessThan(count)
     expect(createdIds).toHaveLength(given)
-    expect(JSON.stringify(result).length).toBeLessThan(MCP_MAX_VALUE_CHARS + 100)
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(MCP_MAX_VALUE_BYTES + 100)
   })
 })
 

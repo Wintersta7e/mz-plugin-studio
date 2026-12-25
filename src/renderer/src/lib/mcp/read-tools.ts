@@ -1,8 +1,9 @@
-// The tools of the MCP server that only read what the studio holds. An answer never has more than
-// `MCP_MAX_VALUE_CHARS`, and one that leaves something out says so.
+// The tools of the MCP server that only read what the studio holds. An answer never takes more than
+// `MCP_MAX_VALUE_BYTES`, and one that leaves something out says so.
 import log from 'electron-log/renderer'
+import { jsonBytes } from '../../../../shared/json-size'
 import {
-  MCP_MAX_VALUE_CHARS,
+  MCP_MAX_VALUE_BYTES,
   type McpLineWindow,
   type McpPage,
   type McpPlugin,
@@ -17,12 +18,12 @@ import { loadTemplateRegistry } from '../generator/template-registry-loader'
 import { findTab, isRegenerationUnconfirmed, isTabRawMode, outputOfTab } from '../raw-mode'
 import { userMessage } from '../utilities'
 import { failed, noProject, noSuchTab, refused, type Refusal, type ToolAnswer } from './refusals'
-import { jsonLength, lineWindow, pageWithin, textInfo } from './value-cap'
+import { lineWindow, pageWithin, textInfo } from './value-cap'
 
 /**
 What an answer still has room for beside `value`; a part that is not known yet counts as 0 in it
 */
-const roomBeside = (value: object): number => MCP_MAX_VALUE_CHARS - jsonLength(value)
+const roomBeside = (value: object): number => MCP_MAX_VALUE_BYTES - jsonBytes(value)
 
 /**
 The least room for the parts of an answer: what their counts take, without any entry
@@ -177,9 +178,9 @@ what the others leave
 */
 function withStarts(outline: McpPlugin, plugin: PluginDefinition, room: number): McpPlugin {
   const structs = pageWithin(plugin.structs, 0, Math.floor(room / 3))
-  const afterStructs = room - jsonLength(structs)
+  const afterStructs = room - jsonBytes(structs)
   const commands = pageWithin(plugin.commands, 0, Math.floor(afterStructs / 2))
-  const parameters = pageWithin(plugin.parameters, 0, afterStructs - jsonLength(commands))
+  const parameters = pageWithin(plugin.parameters, 0, afterStructs - jsonBytes(commands))
   return { ...outline, parameters, commands, structs }
 }
 
@@ -232,7 +233,7 @@ export function getPlugin({
     return { ok: true, value: { plugin: withStarts(outline, plugin, room) } }
   }
   const lines = text && lineWindow(source, text, page === undefined ? room : Math.floor(room / 2))
-  const left = lines === undefined ? room : room - jsonLength(lines)
+  const left = lines === undefined ? room : room - jsonBytes(lines)
   const entries = page && pageWithin<{ id: string }>(plugin[page.list], page.offset, left)
   const refusal = noRoomFor(lines, entries, page && plugin[page.list][page.offset])
   return (
@@ -298,7 +299,7 @@ export function validateOpenPlugin({
   })
   // Errors first: warnings get what they leave
   const errors = pageWithin(found.errors, 0, room - LEAST_ROOM)
-  const warnings = pageWithin(found.warnings, 0, room - jsonLength(errors))
+  const warnings = pageWithin(found.warnings, 0, room - jsonBytes(errors))
   const errorsLeftOut = errors.total - errors.items.length
   const warningsLeftOut = warnings.total - warnings.items.length
   return {

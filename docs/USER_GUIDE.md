@@ -1134,7 +1134,7 @@ What to expect from a connected program:
 - It can change open plugins, their custom code as a whole or piece by piece. Each set of changes is one step in that plugin's undo history. Plugins it creates or opens appear in tabs in the background.
 - It can save a plugin into the open project's `js/plugins` folder. The save includes your own unsaved changes to that plugin. The app shows a message that names the saved file.
 - A save you would have to decide about does not happen, for example when the file changed on disk. The program is told to ask you: press **Ctrl+S** on that plugin and answer the app's question.
-- It cannot read a line longer than about 64,000 characters, as in a minified file.
+- It cannot read a line longer than about 45,000 characters, or 15,000 of Japanese text, as in a minified file.
 
 An AI assistant may send what it reads from your plugins to the company that runs it.
 

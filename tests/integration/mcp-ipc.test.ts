@@ -21,7 +21,7 @@ import { handleAll } from '../../src/main/ipc/registration'
 import { createMcpController } from '../../src/main/mcp-controller'
 import * as settingsFile from '../../src/main/mcp-settings'
 import type { McpConfigureChange, McpStatus } from '../../src/shared/ipc-types'
-import { MCP_MAX_RESULT_CHARS, MCP_QUEUE_CAP, type McpToolCall } from '../../src/shared/mcp-tools'
+import { MCP_MAX_RESULT_BYTES, MCP_QUEUE_CAP, type McpToolCall } from '../../src/shared/mcp-tools'
 import {
   createAppPage,
   createFakeRegistrar,
@@ -1046,7 +1046,11 @@ describe('what the window may tell the MCP server', () => {
     ['a refusal without a word', ['1', { ok: false, kind: 'failed' }]],
     [
       'more than its size limit',
-      ['1', { ok: true, value: { text: 'x'.repeat(MCP_MAX_RESULT_CHARS) } }]
+      ['1', { ok: true, value: { text: 'x'.repeat(MCP_MAX_RESULT_BYTES) } }]
+    ],
+    [
+      'more bytes than its size limit, in fewer characters',
+      ['1', { ok: true, value: { text: '街'.repeat(MCP_MAX_RESULT_BYTES / 2) } }]
     ]
   ])('is no result with %s', async (_name, args) => {
     expect.assertions(1)

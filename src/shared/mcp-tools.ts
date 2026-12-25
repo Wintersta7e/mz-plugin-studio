@@ -50,14 +50,15 @@ Largest request body the server reads: room for the custom code of a very large 
 export const MCP_MAX_REQUEST_BYTES = 1_048_576
 
 /**
-Most characters of JSON a tool's value may have: about what a client reads of one answer
+Most bytes a tool's value may take as JSON in UTF-8. Clients cut an answer or put it aside for their
+model from about 48,000 bytes or 50,000 characters on; a Japanese character takes three bytes.
 */
-export const MCP_MAX_VALUE_CHARS = 64_000
+export const MCP_MAX_VALUE_BYTES = 45_000
 
 /**
-Most characters of JSON the window's answer to a call may have: one value and what is around it
+Most bytes the window's answer to a call may take as JSON: one value and what is around it
 */
-export const MCP_MAX_RESULT_CHARS = MCP_MAX_VALUE_CHARS + 2048
+export const MCP_MAX_RESULT_BYTES = MCP_MAX_VALUE_BYTES + 2048
 
 /**
 Most calls that wait while another one runs: a client may send a whole batch of them at once

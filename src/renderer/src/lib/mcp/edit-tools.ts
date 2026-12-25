@@ -1,6 +1,7 @@
 // The tools of the MCP server that open a plugin or change one. None shows the user another tab.
 import log from 'electron-log/renderer'
-import { MCP_MAX_VALUE_CHARS, type McpToolArgs } from '../../../../shared/mcp-tools'
+import { jsonBytes } from '../../../../shared/json-size'
+import { MCP_MAX_VALUE_BYTES, type McpToolArgs } from '../../../../shared/mcp-tools'
 import { createEmptyPlugin } from '../../../../shared/types/plugin'
 import { usePluginStore, useProjectStore, useSettingsStore } from '../../stores'
 import { applyTabOperations } from '../../stores/plugin-store'
@@ -10,7 +11,7 @@ import { findTab, isSameFile, tabOfFile } from '../raw-mode'
 import { userMessage } from '../utilities'
 import { editsOf, notMade } from './edit-operations'
 import { failed, noProject, noSuchTab, refused, type ToolAnswer } from './refusals'
-import { jsonLength, pageWithin } from './value-cap'
+import { pageWithin } from './value-cap'
 
 /**
 A new plugin, as the user's New Plugin makes it, with the header fields given
@@ -76,7 +77,7 @@ export async function editPlugin({
   const { createdIds } = result
   const applied = operations.length
   const room =
-    MCP_MAX_VALUE_CHARS - jsonLength({ applied, createdIds: 0, createdIdsLeftOut: applied })
+    MCP_MAX_VALUE_BYTES - jsonBytes({ applied, createdIds: 0, createdIdsLeftOut: applied })
   const { items } = pageWithin(createdIds, 0, room)
   const createdIdsLeftOut = createdIds.length - items.length
   return {

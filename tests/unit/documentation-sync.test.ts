@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import * as ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import {
-  MCP_MAX_VALUE_CHARS,
+  MCP_MAX_VALUE_BYTES,
   MCP_PROTOCOL_VERSIONS,
   MCP_RELAY_FILE,
   MCP_SETTINGS_FILE
@@ -346,11 +346,15 @@ describe('the published docs describe the MCP server', () => {
     const section = sectionOf('docs/USER_GUIDE.md', guideHeading)
     const { switchLabel, statusBar, statusBarFailed, copyConnection, newKey, newPort } = MCP_COPY
     const names = [switchLabel, statusBar, statusBarFailed, copyConnection, newKey, newPort]
-    const stated = /longer than about ([\d,]+) characters/.exec(section)?.at(1)
+    const stated =
+      /longer than about ([\d,]+) characters, or ([\d,]+) of Japanese text,/.exec(section) ?? []
+    const [longest, longestJapanese] = stated.slice(1).map((n) => Number(n.replaceAll(',', '')))
 
     expect(names.filter((name) => !section.includes(`**${name}**`))).toStrictEqual([])
     expect(section).toContain(`\`${MCP_RELAY_FILE}\``)
-    expect(Number(stated?.replaceAll(',', ''))).toBe(MCP_MAX_VALUE_CHARS)
+    expect(longest).toBe(MCP_MAX_VALUE_BYTES)
+    // A Japanese character takes three bytes
+    expect(longestJapanese).toBe(MCP_MAX_VALUE_BYTES / 3)
   })
 
   it('the README and the guide say to start the app before the program that connects to it', () => {

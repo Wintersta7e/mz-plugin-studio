@@ -7,7 +7,7 @@ import { listTemplates } from '../../src/renderer/src/lib/mcp/read-tools'
 import { startHistoryRecording, useHistoryStore } from '../../src/renderer/src/stores/history-store'
 import { usePluginStore } from '../../src/renderer/src/stores'
 import {
-  MCP_MAX_VALUE_CHARS,
+  MCP_MAX_VALUE_BYTES,
   type McpEditOperation,
   type McpPage,
   type McpToolResult
@@ -79,7 +79,7 @@ async function pageAt(offset?: number): Promise<McpPage<{ id: string }>> {
   if (!result.ok) throw new Error(result.message)
   const { value } = result
 
-  expect(JSON.stringify(value).length).toBeLessThanOrEqual(MCP_MAX_VALUE_CHARS)
+  expect(Buffer.byteLength(JSON.stringify(value))).toBeLessThanOrEqual(MCP_MAX_VALUE_BYTES)
 
   return value.templates
 }
