@@ -564,25 +564,6 @@ function dedent(inner: string): string {
     : inner.trim()
 }
 
-const QUOTES = new Set(['"', "'", '`'])
-
-/**
-Whether the character at `index` follows an odd number of backslashes.
-*/
-function isEscapedAt(code: string, index: number): boolean {
-  let backslashes = 0
-  for (let before = index - 1; before >= 0 && code[before] === '\\'; before--) backslashes++
-  return backslashes % 2 !== 0
-}
-
-/**
-The quote the code is inside after reading `quote` ('' outside a string).
-*/
-function openQuoteAfter(open: string, quote: string): string {
-  if (open === '') return quote
-  return quote === open ? '' : open
-}
-
 /**
 The index after the `}` at `index` and the closing `)` that may follow it, with one `;`, `,` or
 `}` after that, or a `;` and the `}` of the block the call stands in: none of these can begin the
@@ -598,31 +579,8 @@ Find the index after a code block (matching closing brace and parenthesis for re
 -1 for a block with no end
 */
 function findBlockEnd(code: string): number {
-  let braceCount = 0
-  let openQuote = ''
-
-  for (let index = 0; index < code.length; index++) {
-    const char = code.charAt(index)
-
-    // Handle string literals
-    if (QUOTES.has(char) && !isEscapedAt(code, index)) {
-      openQuote = openQuoteAfter(openQuote, char)
-      continue
-    }
-
-    if (openQuote !== '') continue
-
-    if (char === '{') braceCount++
-    if (char !== '}') {
-      continue
-    }
-
-    braceCount--
-    // Found the closing of registerCommand's function block
-    if (braceCount === 0) return callEnd(code, index)
-  }
-
-  return -1
+  const close = closeOf(stripCommentsAndStrings(code), 0, '{', '}')
+  return close === -1 ? -1 : callEnd(code, close)
 }
 
 function parseMeta(content: string, header: string, languages: [string, string][]): ParsedMeta {

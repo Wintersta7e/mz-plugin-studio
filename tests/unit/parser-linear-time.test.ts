@@ -41,6 +41,18 @@ const RAMP = [1, 2, 4, 8, 16, 32, 64, 100].map((k) => k * 1024)
 // Tags whose value runs to the line break; the legs leave none after the spaces
 const TAG_VALUE_TAGS = ['author', 'target', 'url', 'base', 'orderAfter', 'orderBefore', 'noteParam']
 
+// Runs inside a last command that never ends
+const COMMAND_START = "/*:\n * @plugindesc x\n */\nPluginManager.registerCommand('T', 'x', () => {"
+const COMMAND_RUNS = [
+  ['open braces', '{'],
+  ['closed blocks', '{}'],
+  ['quotes', "'"],
+  ['backslashes', '\\'],
+  ['line comments', "// don't\n".padEnd(16)],
+  ['template literals', '`${{}}` '],
+  ['regular expressions', "(/'}/)  "]
+] as const
+
 const LEGS: [string, (size: number) => string][] = [
   ['help', (size) => '/*:\n * @help' + '\n '.repeat(size / 2) + '\n */\n'],
   [
@@ -62,6 +74,11 @@ const LEGS: [string, (size: number) => string][] = [
     'wrapper close',
     (size) => '/*:\n * @plugindesc x\n */\n(() => {\n})()' + ' '.repeat(size) + 'x'
   ],
+  ...COMMAND_RUNS.map(([run, piece]): [string, (size: number) => string] => [
+    `last command, ${run}`,
+    (size) => COMMAND_START + piece.repeat(size / piece.length)
+  ]),
+  ['last command, spaces after its end', (size) => `${COMMAND_START}}` + ' '.repeat(size) + 'x'],
   ...TAG_VALUE_TAGS.map((tag): [string, (size: number) => string] => [
     tag,
     (size) => `/*:\n * @${tag}` + ' '.repeat(size) + 'x*/'

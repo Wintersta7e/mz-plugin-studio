@@ -552,6 +552,38 @@ describe('saving an imported plugin with raw mode off', () => {
   })
 })
 
+describe('saving an imported plugin with raw mode off after its last command held a comment', () => {
+  it('reads the parameters once for a file with an apostrophe in a comment of its last command', () => {
+    const file = 'Commented.js'
+    const source = [
+      '/*:\n * @target MZ\n * @plugindesc Commented\n * @param speed\n * @command heal\n */',
+      '(() => {',
+      "  const params = PluginManager.parameters('Commented');",
+      "  PluginManager.registerCommand('Commented', 'heal', () => {",
+      "    // don't heal twice",
+      '    gain();',
+      '  });',
+      '  after();',
+      '  last();',
+      '})();',
+      ''
+    ].join('\n')
+    const saved = [source, source.replaceAll('\n', '\r\n')].map((text) => {
+      const out = generatePlugin({ ...open(text, file), importedFrom: file })
+      return {
+        problem: compileCheck(out, file),
+        reads: count(out, 'const params = '),
+        commands: count(out, 'PluginManager.registerCommand('),
+        after: count(out, 'after();'),
+        last: count(out, 'last();')
+      }
+    })
+    const once = { problem: null, reads: 1, commands: 1, after: 1, last: 1 }
+
+    expect(saved).toStrictEqual([once, once])
+  })
+})
+
 // ---- The plugin version ----
 
 const PLUGIN_CODE = ['(() => {', "  PluginManager.parameters('Versioned');", '})();', '']

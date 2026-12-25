@@ -892,6 +892,24 @@ function customCodeOf(code: string): string | undefined {
   return fromCrlf === custom ? custom : `LF: ${custom ?? ''}\nCRLF: ${fromCrlf ?? ''}`
 }
 
+describe('pluginParser: literals and comments inside the last command', () => {
+  it.each([
+    ['an apostrophe in a line comment', "// don't"],
+    ['an apostrophe in a block comment', "/* don't */"],
+    ['a closing brace in a comment', '// }'],
+    ['an opening brace in a comment', '// {'],
+    ['a quote in a regular expression', "run(/'/)"],
+    ['a brace in a regular expression', 'run(/[}]/)'],
+    ['a brace in a string', "run('}')"],
+    ['a brace in a template literal', "run(`}${'{'}`)"]
+  ])('finds the end of a command with %s', (_what, line) => {
+    const command = `PluginManager.registerCommand('Test', 'DoThing', () => {\n    ${line}\n  });`
+
+    expect(customCodeOf(`(() => {\n  ${command}\n  after()\n})();`)).toBe('after()')
+    expect(customCodeOf(`${command}\nafter()`)).toBe('after()')
+  })
+})
+
 describe('pluginParser: the function around the code', () => {
   const HOLDING_ONLY: [string, string, string][] = [
     ['(function () {…})()', '(function () {', '})();'],
