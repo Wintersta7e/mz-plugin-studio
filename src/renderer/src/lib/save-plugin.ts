@@ -282,7 +282,7 @@ function savedFile(
 What is wrong with a saved file's code, one warning per fault: that it does not compile, or else
 that it is not valid at the level of the game's engine, and the syntax that engine lacks.
 */
-function saveWarnings({ syntaxWarning, parseError, engineResidual }: SavedFile): string[] {
+export function saveWarnings({ syntaxWarning, parseError, engineResidual }: SavedFile): string[] {
   const warnings: string[] = []
   if (syntaxWarning !== undefined) {
     const { line, message } = syntaxWarning

@@ -201,6 +201,17 @@ const savedNotice = (file: string, more: string): object => ({
   message: `A connected program saved ${file}${more}.`
 })
 
+const NEW_SYNTAX =
+  'Saved, but RPG Maker MZ cannot run this code. Its engine does not know: the regular expression flag d.'
+
+/**
+What the user is told of a client's save of `file`, a new plugin whose code the game cannot run
+*/
+const faultNotice = (file: string, faults: string): object => ({
+  type: 'warning',
+  message: `A connected program saved ${file}${YOURS_TOO}. ${faults}`
+})
+
 function tabOf(id: string): PluginDefinition {
   const tab = usePluginStore.getState().openPlugins.find((open) => open.id === id)
   if (tab === undefined) throw new Error(`no open tab ${id}`)
@@ -541,18 +552,25 @@ describe('save_plugin: what the client hears of a file it wrote', () => {
         dirtyAfter: false
       }
     })
-    await expect(save(openNew('Broken', 'let broken = ;'))).resolves.toStrictEqual({
+    const broken = openNew('Broken', 'let broken = ;')
+    const lines = generatePlugin(tabOf(broken)).split('\n')
+    const line = lines.findIndex((text) => text.includes('let broken = ;')) + 1
+
+    await expect(save(broken)).resolves.toStrictEqual({
       ok: true,
       value: {
         file: fileOf('Broken.js'),
-        syntaxWarning: { line: expect.any(Number) as unknown, message: "Unexpected token ';'" },
+        syntaxWarning: { line, message: "Unexpected token ';'" },
         parseError: expect.stringMatching(/^Unexpected token/) as unknown,
         dirtyAfter: false
       }
     })
     expect(told()).toStrictEqual([
-      savedNotice('New_Engine.js', YOURS_TOO),
-      savedNotice('Broken.js', YOURS_TOO)
+      faultNotice('New_Engine.js', NEW_SYNTAX),
+      faultNotice(
+        'Broken.js',
+        `Saved, but the file does not compile (line ${String(line)}): Unexpected token ';'`
+      )
     ])
   })
 
@@ -597,6 +615,66 @@ describe('save_plugin: what the user is told', () => {
       savedNotice('Read_Plugin.js', YOURS_TOO),
       savedNotice('New_Plugin.js', YOURS_TOO)
     ])
+  })
+})
+
+/**
+Has main write the next save, into `file`, and say `found` of its code
+*/
+function mainFinds(file: string, found: object): void {
+  vi.mocked(globalThis.api.plugin.save).mockResolvedValueOnce({
+    success: true,
+    path: fileOf(file),
+    sha256: 'a1',
+    ...found
+  })
+}
+
+describe('save_plugin: what the user is told of code the game cannot run', () => {
+  beforeEach(prepare)
+
+  it('is warned of what only the check for the game finds', async () => {
+    expect.hasAssertions()
+
+    mainFinds('Broken.js', {})
+    const result = await save(openNew('Broken', 'let broken = ;'))
+    const parseError = result.ok ? result.value['parseError'] : ''
+
+    expect(parseError).toMatch(/^Unexpected token/)
+    expect(told()).toStrictEqual([
+      faultNotice(
+        'Broken.js',
+        `Saved, but the code is not valid JavaScript for RPG Maker MZ (${String(parseError)}), so the game cannot run it.`
+      )
+    ])
+  })
+
+  it("reads two faults as two sentences, the compiler's words without a full stop last", async () => {
+    expect.hasAssertions()
+
+    mainFinds('New_Engine.js', { syntaxWarning: NO_LINE })
+    await save(openNew('New_Engine', 'const word = /a/d;'))
+
+    expect(told()).toStrictEqual([
+      faultNotice(
+        'New_Engine.js',
+        `${NEW_SYNTAX} Saved, but the file does not compile: ${String(NO_LINE?.message)}`
+      )
+    ])
+  })
+
+  it('has one message for the file, which a later save without a fault takes back', async () => {
+    expect.hasAssertions()
+
+    const id = openNew('New_Plugin', 'const word = /a/d;')
+    await save(id)
+
+    expect(told()).toStrictEqual([faultNotice('New_Plugin.js', NEW_SYNTAX)])
+
+    change(id, () => ({ customCode: 'const word = /a/;' }))
+    await save(id)
+
+    expect(told()).toStrictEqual([savedNotice('New_Plugin.js', YOURS_TOO)])
   })
 })
 

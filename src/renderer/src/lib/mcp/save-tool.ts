@@ -7,7 +7,7 @@ import { usePluginStore, useProjectStore } from '../../stores'
 import { NOTICE_MS, useToastStore } from '../../stores/toast-store'
 import { fileNameOf, saveFileName } from '../plugin-output'
 import { findTab } from '../raw-mode'
-import { logName, saveTabToProject } from '../save-plugin'
+import { logName, saveTabToProject, saveWarnings } from '../save-plugin'
 import { userMessage } from '../utilities'
 import { failed, noProject, noSuchTab, type Refusal, refused, type ToolAnswer } from './refusals'
 
@@ -71,19 +71,23 @@ const isDirty = (tabId: string): boolean =>
   usePluginStore.getState().dirtyByPluginId[tabId] === true
 
 /**
-Tells the user that a client saved `file`. Nothing records who made the changes in it, so the text
-holds whether the user made some or none.
+Tells the user that a client saved a file, and warns them when the game cannot run its code. Nothing
+records who made the changes in it, so the text holds whether the user made some or none.
 */
 function tellUser(
-  file: string,
+  saved: Parameters<typeof saveWarnings>[0],
   { wasDirty, isDirtyAfter }: { wasDirty: boolean; isDirtyAfter: boolean }
 ): void {
+  const { path } = saved.record
   const yours = wasDirty ? ', including any unsaved changes you had made' : ''
-  const later = isDirtyAfter ? ' Changes made during the save are not in the file yet.' : ''
+  const notes = [`A connected program saved ${fileNameOf(path)}${yours}.`]
+  if (isDirtyAfter) notes.push('Changes made during the save are not in the file yet.')
+  // The compiler's own words, in the first warning, end without a full stop: nothing follows them
+  const warnings = saveWarnings(saved).toReversed()
   useToastStore.getState().addToast({
-    type: 'info',
-    message: `A connected program saved ${fileNameOf(file)}${yours}.${later}`,
-    subject: file,
+    type: warnings.length > 0 ? 'warning' : 'info',
+    message: [...notes, ...warnings].join(' '),
+    subject: path,
     duration: NOTICE_MS
   })
 }
@@ -123,7 +127,7 @@ export async function savePluginTool({
   const { record, syntaxWarning, parseError, engineResidual } = saved
   usePluginStore.getState().recordSaves([record])
   const isDirtyAfter = isDirty(tabId)
-  tellUser(record.path, { wasDirty, isDirtyAfter })
+  tellUser(saved, { wasDirty, isDirtyAfter })
   return {
     ok: true,
     value: {
