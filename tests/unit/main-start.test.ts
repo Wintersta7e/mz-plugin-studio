@@ -130,6 +130,9 @@ const fake = vi.hoisted(() => {
       defaultSession: {
         webRequest,
         getStoragePath: () => state.userData,
+        setSpellCheckerLanguages: (languages: string[]) => {
+          calls.push(`session.setSpellCheckerLanguages ${JSON.stringify(languages)}`)
+        },
         flushStorageData: called('session.flush', undefined)
       }
     },
@@ -385,6 +388,15 @@ describe('main start: page load', () => {
     expect(calls).toContain('protocol.handle app')
     expect(fake.calls.filter((call) => call.startsWith('log origin handover'))).toStrictEqual([])
     expect(readdirSync(fake.state.userData)).toStrictEqual([STATUS_FILE])
+  })
+
+  it('leaves the spell checker no language before it opens the window', async () => {
+    expect.assertions(1)
+
+    const calls = await becomeReady()
+    const steps = ['session.setSpellCheckerLanguages []', 'window.create']
+
+    expect(calls.filter((call) => steps.includes(call))).toStrictEqual(steps)
   })
 
   it('answers only the app page', async () => {

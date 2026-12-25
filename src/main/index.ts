@@ -152,6 +152,10 @@ function createController(): McpController {
 
 async function start(): Promise<void> {
   await app.whenReady()
+  // No spell checker: it asks a Google server for a dictionary at each start that finds none. An
+  // empty list of languages ends that; `setSpellCheckerEnabled(false)` still lets the request out.
+  // First thing, as the session's first use is what starts the checker.
+  session.defaultSession.setSpellCheckerLanguages([])
   // Electron's own menu, though the window shows none, has keys that close, minimize and fill it
   Menu.setApplicationMenu(null)
   electronApp.setAppUserModelId('com.mzpluginstudio')

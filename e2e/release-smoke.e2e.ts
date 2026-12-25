@@ -143,6 +143,9 @@ const REMOTE_SCHEMES = ['http:', 'https:', 'ws:', 'wss:']
 // What the editor logs when it cannot start its workers and runs their code on the page instead
 const WORKER_FALLBACK = 'Could not create web worker'
 
+// A computer that cannot exist
+const OUTSIDE_HOST = 'outside.invalid'
+
 const OUTSIDE_SENTINEL = 'e2eOutsideScript'
 
 // Addresses of the app's origin that name no shipped file: a missing one, then a parent folder, a
@@ -789,6 +792,67 @@ test('release build checks code offline in the bundled editor', async ({ release
   expect.soft(policy.errors).toEqual([])
   expect.soft(pageErrors).toEqual([])
   expect.soft(await policy.violations(page)).toEqual([])
+})
+
+/**
+A proxy on this computer that every request to another one goes through: it notes the address and
+passes nothing on, so what the app asks for shows with a network and without
+*/
+async function startRecordingProxy(): Promise<{
+  asked: string[]
+  args: string[]
+  close: () => void
+}> {
+  const asked: string[] = []
+  const proxy = createServer((request, response) => {
+    asked.push(String(request.url))
+    response.writeHead(502).end()
+  })
+  // A request over https names only the computer it is for
+  proxy.on('connect', (request, socket) => {
+    asked.push(String(request.url))
+    socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n')
+  })
+  proxy.listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  const address = proxy.address()
+  if (address === null || typeof address === 'string') throw new Error('the proxy has no port')
+  return {
+    asked,
+    args: [
+      `--proxy-server=http://127.0.0.1:${String(address.port)}`,
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'
+    ],
+    close() {
+      proxy.close()
+      proxy.closeAllConnections()
+    }
+  }
+}
+
+test('release build asks no other computer for anything, a spelling dictionary included', async ({
+  playwright
+}) => {
+  const proxy = await startRecordingProxy()
+  try {
+    // A new profile holds no dictionary from an earlier start
+    const release = await launchRelease(playwright.chromium, { args: proxy.args })
+    try {
+      const { page } = release
+      await page.getByTestId('welcome-new-from-template').click()
+      const search = page.getByRole('dialog').getByRole('textbox').first()
+      await search.pressSequentially('mispeled wurds ')
+      await expect(search).toHaveValue('mispeled wurds ')
+      // The test's own request comes last, over the same way: what the app asked for is before it
+      await expect(page.goto(`https://${OUTSIDE_HOST}/`)).rejects.toThrow('ERR_TUNNEL')
+      process.stdout.write(`requests to other computers: ${proxy.asked.join(', ')}\n`)
+      expect(new Set(proxy.asked)).toEqual(new Set([`${OUTSIDE_HOST}:443`]))
+    } finally {
+      await release.close()
+    }
+  } finally {
+    proxy.close()
+  }
 })
 
 test('release build blocks every probe of its content policy', async ({ release }) => {

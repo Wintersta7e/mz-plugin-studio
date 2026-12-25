@@ -1145,6 +1145,7 @@ Spawns the release executable itself, with the DevTools port production keeps al
 attaches over it with `browsers`: no inspector fuse, no launch helper, the bytes that ship.
 A test that has to change the main process before it runs starts the twin, or a copy of it, at
 `executablePath` with `prepareMain`. Waits for the app's page, or for the one at `waitForUrl`.
+Of `args`, one that the launch also passes itself replaces the launch's own.
 */
 export async function launchRelease(
   browsers: BrowserType,
@@ -1153,6 +1154,7 @@ export async function launchRelease(
     executablePath?: string
     prepareMain?: (main: Cdp) => Promise<void>
     waitForUrl?: string
+    args?: string[]
   } = {}
 ): Promise<LaunchedRelease> {
   const directories: string[] = []
@@ -1166,7 +1168,8 @@ export async function launchRelease(
       ...(options.prepareMain === undefined ? [] : ['--inspect-brk=0']),
       '--remote-debugging-port=0',
       `--user-data-dir=${userDataDirectory}`,
-      ...OFFLINE_ARGS
+      ...OFFLINE_ARGS,
+      ...(options.args ?? [])
     ],
     options.executablePath
   )

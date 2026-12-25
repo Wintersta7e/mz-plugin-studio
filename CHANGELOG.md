@@ -90,6 +90,7 @@
 - In both themes, the red and blue marks of the Analysis view, its message about a failed scan, the error under a struct default, the note that a parameter has a description, and the text of a coloured button under the mouse have enough contrast to read.
 - A screen reader reads the status bar's dependency entry as the words it shows, "Dependencies OK". Before, it had a name of its own that voice control could not match to them.
 - The app checks a plugin's code at the language level RPG Maker MZ's engine reaches, the 2022 edition of JavaScript. Code with newer syntax, such as a `using` declaration or the `v` flag of a regular expression, counts as an error in the code preview, with its line and column, and a save or an export of it warns you that the game cannot run it. Before, any edition passed, so nothing told you that the game cannot run such code. The file is still written, except that raw mode cannot add parameters, commands or structs to an opened file with such code, as with any file it cannot read.
+- The app no longer asks a Google server for a spelling dictionary when it starts. Before, it did so at each start until it had one, and did not tell you; the request held no text you typed. The spell checker is off, so misspelled words in text fields no longer get a red underline.
 
 ### Security
 

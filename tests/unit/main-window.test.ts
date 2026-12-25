@@ -62,7 +62,8 @@ vi.mock<Record<ElectronPart, unknown>>(import('electron'), () => ({
         onHeadersReceived: vi.fn<() => void>(),
         onBeforeRequest: vi.fn<() => void>()
       },
-      getStoragePath: () => profile.userData
+      getStoragePath: () => profile.userData,
+      setSpellCheckerLanguages: vi.fn<() => void>()
     }
   },
   shell: {}
