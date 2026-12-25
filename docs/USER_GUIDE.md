@@ -1074,6 +1074,34 @@ When saved settings, layout, recent projects, template favorites or open plugins
 
 The app saves open plugins, settings and layout for the next start shortly after you stop editing, not on every change, so a crash of the app can lose up to the last 2 seconds of edits to open plugins. Files on disk are never affected. A normal close, quit or reload keeps everything once saving the app's state succeeds; when it fails, the app says so and does not close the first time.
 
+### MCP Tab
+
+The MCP server lets a program on this computer, such as an AI assistant, work on the plugins you have open. It is off until you turn it on. After that it runs whenever the app is open, until you turn it off here.
+
+To connect a program:
+
+1. Switch on **MCP server** and choose **Turn On** when the app asks. The tab then shows the server's address, and the status bar shows **MCP server on**, which opens this tab when you click it.
+2. Click **Copy Connection**. The copied text has the address, a line that starts with `Authorization:` and holds the access key, and on Windows also a command.
+3. In the other program's MCP settings, enter the address, and the `Authorization:` line as a header. If the program can only start another program, enter the command instead.
+
+The command starts the relay, `mz-plugin-studio-mcp-relay.exe`, a small helper you download from the [latest release](https://github.com/Wintersta7e/mz-plugin-studio/releases/latest). If it is in the same folder as the app when you click **Copy Connection**, the command is complete. If not, replace `<folder>` in it with the folder the relay is in.
+
+| Button              | Description                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **Copy Connection** | Copies the address and the access key. Treat the key like a password                                                                |
+| **New Key**         | Makes a new access key. The old one stops working, so every program needs the new connection                                        |
+| **New Port**        | Shown when the server's port is not available. Gives the server a new port and a new key, so every program needs the new connection |
+
+What to expect from a connected program:
+
+- It can read your open plugins, the plugins of the open project and the names in its game data, such as switches and actors.
+- It can change open plugins. Each set of changes is one step in that plugin's undo history. Plugins it creates or opens appear in tabs in the background.
+- It can save a plugin into the open project's `js/plugins` folder. The save includes your own unsaved changes to that plugin.
+- A save you would have to decide about does not happen, for example when the file changed on disk. The program is told to ask you: press **Ctrl+S** on that plugin and answer the app's question.
+- It cannot read a line longer than about 64,000 characters, as in a minified file.
+
+Give the key only to a program you trust: a saved plugin is code that your game runs. [SECURITY.md](../SECURITY.md) lists the known limits.
+
 ---
 
 ## Best Practices

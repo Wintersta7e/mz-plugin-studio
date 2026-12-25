@@ -4,11 +4,19 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import {
+  MCP_MAX_VALUE_CHARS,
+  MCP_PROTOCOL_VERSIONS,
+  MCP_RELAY_FILE,
+  MCP_SETTINGS_FILE
+} from '../../src/shared/mcp-tools'
 import { ALL_PARAM_TYPES } from '../../src/shared/types/plugin'
 import { closePromptOptions } from '../../src/main/close-prompt'
 import { CATEGORIES } from '../../src/renderer/src/lib/generator/templates/types'
+import { MCP_COPY } from '../../src/renderer/src/lib/mcp-copy'
 import { keyedCommands, keyLabel } from '../../src/renderer/src/lib/shortcuts'
 import { TEST_DIRS } from '../helpers/test-directories'
+import { readJobs, runs } from '../helpers/workflow-reader'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const read = (file: string): string => readFileSync(path.join(ROOT, file), 'utf8')
@@ -59,6 +67,55 @@ function tableAfter(heading: string, text = readme): string[][] {
     else if (rows.length > 0) break
   }
   return rows.slice(2)
+}
+
+/**
+The text under `heading` of a published file, up to the next heading of its level or above, on one
+line, so that words a line end divides are found
+*/
+function sectionOf(file: string, heading: string): string {
+  const lines = read(file).split(/\r?\n/)
+  const start = lines.indexOf(heading)
+  if (start === -1) throw new Error(`${file}: no "${heading}" heading`)
+  const level = heading.indexOf(' ')
+  const following = lines.slice(start + 1)
+  const end = following.findIndex((line) => {
+    const hashes = /^#+(?= )/.exec(line)?.[0].length
+    return hashes !== undefined && hashes <= level
+  })
+  const section = end === -1 ? following : following.slice(0, end)
+  return section.join(' ').replaceAll(/\s+/g, ' ')
+}
+
+/**
+The README's part about checking a download
+*/
+function downloadCheck(): string {
+  const [, part = ''] = readme.split('<summary>Check your download', 2)
+  const [text = ''] = part.split('</details>', 1)
+  return text
+}
+
+/**
+The names of the files a release carries, from the command that makes it, with `<version>` for the
+version
+*/
+function releaseFiles(): string[] {
+  const lines = readJobs(path.join(ROOT, '.github/workflows/release.yml')).flatMap((job) =>
+    runs(job)
+  )
+  const variables = new Map(
+    lines.flatMap((line) => {
+      const [, name, value] = /^([A-Z]+)="(dist\/.+)"$/.exec(line) ?? []
+      return name === undefined || value === undefined ? [] : [[name, value]]
+    })
+  )
+  const files = lines[lines.findIndex((line) => line.startsWith('--notes-file ')) + 1] ?? ''
+  return files.split(' ').map((argument) => {
+    const variable = /^"\$([A-Z]+)"$/.exec(argument)?.at(1)
+    const file = variable === undefined ? argument : (variables.get(variable) ?? argument)
+    return path.posix.basename(file).replace('${VERSION}', '<version>')
+  })
 }
 
 /**
@@ -232,6 +289,99 @@ describe('the user guide describes the question a closing window asks', () => {
 
     expect(named.length).toBeGreaterThan(0)
     expect(named).toStrictEqual(closePromptOptions().buttons)
+  })
+})
+
+describe('the README tells how to check a download', () => {
+  it('the checksum command passes over the files of a release that were not downloaded', () => {
+    const command = downloadCheck()
+      .split('\n')
+      .find((line) => line.startsWith('sha256sum '))
+
+    expect(command?.split('#', 1).at(0)?.trim()).toBe('sha256sum -c --ignore-missing SHA256SUMS')
+  })
+
+  it('the README names exactly the files a release carries', () => {
+    const named = new Set(downloadCheck().match(/SHA256SUMS|[\w<>.-]+\.(?:exe|json)\b/g))
+    const released = releaseFiles()
+    process.stdout.write(
+      `README download check: files named ${String(named.size)}, in a release ${String(released.length)}\n`
+    )
+
+    expect(released).toContain(MCP_RELAY_FILE)
+    expect([...named].toSorted(byCodeUnit)).toStrictEqual(released.toSorted(byCodeUnit))
+  })
+})
+
+describe('the published docs describe the MCP server', () => {
+  const guideHeading = `### ${MCP_COPY.tab} Tab`
+
+  it('the README says how to turn the server on, and which protocol versions it speaks', () => {
+    const section = sectionOf('README.md', '## MCP server')
+    const { tab, switchLabel, copyConnection } = MCP_COPY
+    const wanted = [
+      ...[tab, switchLabel, copyConnection].map((name) => `**${name}**`),
+      ...[MCP_RELAY_FILE, ...MCP_PROTOCOL_VERSIONS].map((name) => `\`${name}\``),
+      'off until you turn it on',
+      './docs/USER_GUIDE.md#mcp-tab',
+      './SECURITY.md'
+    ]
+    const unsupported = /speaks only `([\d-]+)` cannot connect/.exec(section)?.at(1)
+
+    expect(wanted.filter((text) => !section.includes(text))).toStrictEqual([])
+    expect(unsupported).toBeDefined()
+    expect(MCP_PROTOCOL_VERSIONS).not.toContain(unsupported)
+    // Where the link to the guide leads
+    expect(guideHeading).toBe('### MCP Tab')
+    expect(sectionOf('docs/USER_GUIDE.md', guideHeading)).not.toBe('')
+  })
+
+  it("the guide's MCP section names the texts of its tab and the longest line a program can read", () => {
+    const section = sectionOf('docs/USER_GUIDE.md', guideHeading)
+    const { switchLabel, statusBar, copyConnection, newKey, newPort } = MCP_COPY
+    const names = [switchLabel, statusBar, copyConnection, newKey, newPort]
+    const stated = /longer than about ([\d,]+) characters/.exec(section)?.at(1)
+
+    expect(names.filter((name) => !section.includes(`**${name}**`))).toStrictEqual([])
+    expect(section).toContain(`\`${MCP_RELAY_FILE}\``)
+    expect(Number(stated?.replaceAll(',', ''))).toBe(MCP_MAX_VALUE_CHARS)
+  })
+
+  it('the security policy holds the MCP server in its scope and states its known limits', () => {
+    const [scope = '', limits = ''] = sectionOf('SECURITY.md', '## Scope').split(
+      'Known limits, not treated as vulnerabilities:',
+      2
+    )
+    const wanted = {
+      scope: ['MCP server', 'off until', '`127.0.0.1`', 'access key', '`js/plugins`'],
+      limits: [
+        'code that your game then runs',
+        `\`${MCP_SETTINGS_FILE}\``,
+        'not encrypted',
+        `**${MCP_COPY.copyConnection}**`,
+        `**${MCP_COPY.newKey}**`,
+        'clipboard',
+        'no known conflicting overwrite',
+        'not signed'
+      ]
+    }
+
+    expect({
+      scope: wanted.scope.filter((text) => !scope.includes(text)),
+      limits: wanted.limits.filter((text) => !limits.includes(text))
+    }).toStrictEqual({ scope: [], limits: [] })
+  })
+
+  it('no published text promises more of a save than the app can keep', () => {
+    const files = [...DOCS, 'CHANGELOG.md']
+    // In the whole text, as a line can end inside the words
+    const promises = files.filter((file) => /collision-proof|never\s+overwrites/i.test(read(file)))
+    process.stdout.write(
+      `docs save promises: files scanned ${String(files.length)}, matches ${String(promises.length)}\n`
+    )
+
+    expect(files.length).toBeGreaterThan(0)
+    expect(promises).toStrictEqual([])
   })
 })
 

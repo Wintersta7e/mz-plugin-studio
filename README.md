@@ -99,13 +99,21 @@ the [upgrade notes](./docs/UPGRADING.md) first.
 <details>
 <summary>Check your download (optional)</summary>
 
-Each release also has a `SHA256SUMS` file and `sbom.cdx.json`, the list of third-party packages in the
-app. Put all three files in one folder, then:
+Beside the app, a release has these files:
+
+- `SHA256SUMS`, the checksums of the other files
+- `sbom.cdx.json`, the list of third-party packages in the app
+- `mz-plugin-studio-mcp-relay.exe`, which you need only for some programs that use the
+  [MCP server](#mcp-server)
+
+Put `SHA256SUMS` in one folder with the files you downloaded, then:
 
 ```bash
-sha256sum -c SHA256SUMS    # the files arrived unchanged
+sha256sum -c --ignore-missing SHA256SUMS    # the files you have arrived unchanged
 gh attestation verify mz-plugin-studio-<version>-portable.exe --repo Wintersta7e/mz-plugin-studio    # this repository built the exe
 ```
+
+If you downloaded the relay, run the second command with its file name too.
 
 </details>
 
@@ -184,6 +192,33 @@ plugin, and plugins that load in the wrong order.
 
 You can [add your own templates](./docs/CONTRIBUTING_TEMPLATES.md) to the source code.
 
+## MCP server
+
+A program on your computer, such as an AI assistant, can work on the plugins you have open in the app. It
+connects through MCP, the Model Context Protocol. The server for it is off until you turn it on:
+
+1. Open **Settings**, go to the **MCP** tab and switch on **MCP server**. The app asks first; choose
+   **Turn On**.
+2. Click **Copy Connection** and enter what it copied in the other program's MCP settings: the address and
+   an access key. Treat the key like a password.
+
+Some programs cannot connect to an address and can only start another program. For those, download
+`mz-plugin-studio-mcp-relay.exe` from the
+[latest release](https://github.com/Wintersta7e/mz-plugin-studio/releases/latest) and put it in the same
+folder as the app before you click **Copy Connection**. The copied text then has the command to enter. The
+relay is not signed, so Windows may warn you about it.
+
+A program that has the key can read and change your open plugins and save them into the open project. A
+saved plugin is code that your game runs, so give the key only to a program you trust. A save makes no known
+conflicting overwrite: if the file in the project is not as the app last read or saved it, nothing is
+written.
+
+The server speaks the MCP versions `2025-11-25` and `2025-06-18`. A program that speaks only `2026-07-28`
+cannot connect.
+
+The [User Guide](./docs/USER_GUIDE.md#mcp-tab) explains the details, and [SECURITY.md](./SECURITY.md) lists
+the limits.
+
 ## Good to know
 
 - The app runs on Windows (64-bit).
@@ -259,6 +294,7 @@ flowchart LR
 | `src/shared/`   | Types and checks both sides use                            |
 | `tests/`        | Unit, integration, interface and golden-file tests         |
 | `e2e/`          | End-to-end tests of the packaged app                       |
+| `relay/`        | The small program some MCP clients start to connect        |
 | `scripts/`      | Checks used by CI and the npm scripts                      |
 | `tools/`        | Scripts that update the MZ class list for code completion  |
 | `docs/`         | Guides                                                     |
