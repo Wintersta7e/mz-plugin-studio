@@ -28,6 +28,7 @@
 - The keyboard shortcuts dialog (F1) lists its own key under Help instead of View, and the user guide lists the same shortcuts.
 - When the compare view shows the copy the app last read or wrote because it cannot open the saved file, it says why, and a **Choose file** button lets you compare with a file you pick instead. The view then names that file. Before, the button was there only when the app had no copy.
 - Saving or exporting a plugin whose code uses one of three pieces of JavaScript that RPG Maker MZ's engine does not know now warns you and names them: a `static { }` block in a class, `#name in object`, and the regular expression flag `d`. The file is still written, but the game cannot run it. Save All names each such plugin in its report, and each saved plugin whose code does not compile, with what is wrong. Before, nothing told you.
+- The app has a new icon: a puzzle piece with a slider between braces. The small sizes have simpler drawings of their own, so it stays clear in the taskbar and in Explorer's lists.
 
 ### Fixed
 

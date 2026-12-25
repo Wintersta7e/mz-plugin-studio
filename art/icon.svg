@@ -1,0 +1,15 @@
+<!-- The app icon at 40 pixels and up: resources/icon.png and the larger sizes in resources/icon.ico -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>
+<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2b4f"/><stop offset="1" stop-color="#0c1326"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a63a3"/><stop offset="1" stop-color="#1a2542"/></linearGradient>
+<linearGradient id="piece" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#6cb0ff"/><stop offset="1" stop-color="#2563eb"/></linearGradient>
+</defs>
+<rect x="40" y="40" width="944" height="944" rx="212" fill="url(#tile)"/>
+<rect x="46" y="46" width="932" height="932" rx="206" fill="none" stroke="url(#rim)" stroke-width="12"/>
+<path d="M248 348H379.4A86 86 0 1 1 498.6 348H630Q674 348 674 392V523.4A86 86 0 1 1 674 642.6V774Q674 818 630 818H498.6A86 86 0 1 0 379.4 818H248Q204 818 204 774V392Q204 348 248 348Z" transform="translate(0 22)" fill="#060a16" stroke="#060a16" stroke-width="28" stroke-linejoin="round" opacity=".55"/>
+<path d="M248 348H379.4A86 86 0 1 1 498.6 348H630Q674 348 674 392V523.4A86 86 0 1 1 674 642.6V774Q674 818 630 818H498.6A86 86 0 1 0 379.4 818H248Q204 818 204 774V392Q204 348 248 348Z" fill="url(#piece)" stroke="url(#piece)" stroke-width="28" stroke-linejoin="round"/>
+<g fill="none" stroke="#fff" stroke-width="38" stroke-linecap="round" stroke-linejoin="round">
+<path d="M339.0 426.0Q303.0 426.0 303.0 472.8V500.8Q303.0 544 267.0 544Q303.0 544 303.0 587.2V615.2Q303.0 662.0 339.0 662.0"/><path d="M539.0 426.0Q575.0 426.0 575.0 472.8V500.8Q575.0 544 611.0 544Q575.0 544 575.0 587.2V615.2Q575.0 662.0 539.0 662.0"/></g>
+<path d="M373.0 544H505.0" stroke="#fff" stroke-opacity=".55" stroke-width="22" stroke-linecap="round"/>
+<circle cx="457.0" cy="544" r="36" fill="#ffc24a"/>
+</svg>
