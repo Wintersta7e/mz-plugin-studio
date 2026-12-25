@@ -77,7 +77,7 @@ const CUT_SHORT: Record<
 > = {
   timeout: {
     running: `The call took too long: ${UNKNOWN}`,
-    waiting: `The studio was busy with an earlier call for too long: ${NOT_RUN} Send it again later.`
+    waiting: `The studio was busy with an earlier call for too long: ${NOT_RUN} Send it again later. If that does not help, ask the user to turn the MCP server off and on in the studio's Settings.`
   },
   'not-ready': {
     running: `The studio window was reloaded or stopped while the call ran: ${UNKNOWN}`,

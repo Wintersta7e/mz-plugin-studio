@@ -182,7 +182,12 @@ describe('calls of the MCP server that take too long', () => {
     ]
     vi.advanceTimersByTime(MCP_CALL_TIMEOUT_MS)
 
-    await expect(answers[1]).resolves.toStrictEqual(refusal('timeout', NOT_RUN))
+    await expect(answers[1]).resolves.toStrictEqual(
+      refusal(
+        'timeout',
+        /not run, so it changed nothing.*later.*ask the user to turn .* off and on/
+      )
+    )
     await expect(answers[0]).resolves.toStrictEqual(refusal('timeout', UNKNOWN))
 
     queue.result(lastId(), done('late'))
