@@ -550,24 +550,27 @@ export function SettingsDialog({
             </TabsTrigger>
           </TabsList>
 
-          <EditorTab
-            fontSizeDraft={fontSizeDraft}
-            setFontSizeDraft={setFontSizeDraft}
-            reset={clearedSettings}
-          />
-          <DefaultsTab />
-          <DataTab
-            clearedRecent={clearedRecent}
-            clearedFavorites={clearedFavorites}
-            clearedRecentTemplates={clearedRecentTemplates}
-            clearedPresets={clearedPresets}
-          />
-          <TabsContent value="mcp">
-            <McpSection />
-          </TabsContent>
-          <TabsContent value="about">
-            <AboutSection />
-          </TabsContent>
+          {/* Scrolls where the window is too low for a tab; the padding keeps room for focus rings */}
+          <div className="-mx-2 -mb-2 max-h-[calc(100vh-11rem)] overflow-y-auto px-2 pb-2">
+            <EditorTab
+              fontSizeDraft={fontSizeDraft}
+              setFontSizeDraft={setFontSizeDraft}
+              reset={clearedSettings}
+            />
+            <DefaultsTab />
+            <DataTab
+              clearedRecent={clearedRecent}
+              clearedFavorites={clearedFavorites}
+              clearedRecentTemplates={clearedRecentTemplates}
+              clearedPresets={clearedPresets}
+            />
+            <TabsContent value="mcp">
+              <McpSection />
+            </TabsContent>
+            <TabsContent value="about">
+              <AboutSection />
+            </TabsContent>
+          </div>
         </Tabs>
       </DialogContent>
     </Dialog>
