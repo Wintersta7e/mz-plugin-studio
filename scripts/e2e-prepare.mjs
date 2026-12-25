@@ -6,7 +6,8 @@
 //   2. copies it to dist/e2e-twin/ and enables EnableNodeCliInspectArguments there, the fuse
 //      Playwright's Electron launch needs and the release keeps off;
 //   3. fails unless the two fuse wires differ in that fuse only and every other file is identical;
-//   4. writes dist/e2e-artifacts.json: { release, twin, releaseWire, twinWire }.
+//   4. on Windows, compiles the stdio relay to dist/ (scripts/compile-relay.mjs);
+//   5. writes dist/e2e-artifacts.json: { release, twin, releaseWire, twinWire }.
 import { flipFuses, FuseV1Options, FuseVersion, getCurrentFuseWire } from '@electron/fuses'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -21,6 +22,7 @@ import {
 } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { compileRelay } from './compile-relay.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const INSPECT = FuseV1Options.EnableNodeCliInspectArguments
@@ -334,6 +336,8 @@ export async function prepare(argv) {
   const { compared, differing } = await diffTrees(releaseDirectory, twinDirectory, exeName)
   print(`twin files compared ${compared}, differing ${differing.length}`)
   if (differing.length > 0) throw new Error(`twin files differ:\n  ${differing.join('\n  ')}`)
+
+  if (platform === 'win') compileRelay()
 
   /**
   @type {Artifacts}

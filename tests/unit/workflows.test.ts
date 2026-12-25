@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { COMPILER_ARGUMENTS } from '../../scripts/compile-relay.mjs'
 import { valueImports } from '../../scripts/import-reader.mjs'
 import {
   indexOfRun,
@@ -237,6 +238,16 @@ describe('ci workflow: Windows unit job', () => {
       stepAfterSuite: clean,
       extras: []
     })
+  })
+
+  it('the Windows unit job compiles the stdio relay with warnings as errors, before the suite', () => {
+    const job = jobOf('unit-win')
+    const compile = indexOfRun(job, /^node scripts\/compile-relay\.mjs$/)
+
+    expect(runs(job).filter((line) => line.includes('compile-relay'))).toHaveLength(1)
+    expect(compile).toBeGreaterThanOrEqual(0)
+    expect(indexOfRun(job, /^npm test$/)).toBeGreaterThan(compile)
+    expect(COMPILER_ARGUMENTS).toContain('/warnaserror')
   })
 })
 

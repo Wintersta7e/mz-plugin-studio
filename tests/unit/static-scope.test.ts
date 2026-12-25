@@ -86,7 +86,7 @@ const PROGRAM_OVERLAPS: { glob: string; programs: string[] }[] = [
     programs: ['test', 'e2e']
   },
   { glob: 'tools/analyze-plugins.ts', programs: ['tools', 'test'] },
-  { glob: 'scripts/e2e-prepare.mjs', programs: ['scripts', 'test', 'e2e'] },
+  { glob: 'scripts/{compile-relay,e2e-prepare}.mjs', programs: ['scripts', 'test', 'e2e'] },
   { glob: 'scripts/**', programs: ['scripts', 'test'] },
   { glob: 'e2e/{reporter,playwright.config}.ts', programs: ['test', 'e2e'] },
   { glob: 'e2e/fixtures/{sockets,teardown}.ts', programs: ['test', 'e2e'] },
