@@ -56,6 +56,20 @@ npm run e2e
   already there.
 - On Linux, `npm run e2e` needs a display: `xvfb-run -a -s "-screen 0 1920x1080x24" npm run e2e`.
 
+### The MCP relay
+
+`relay/mz-plugin-studio-mcp-relay.cs` is the small program that connects clients to the app's MCP server when
+they can only start a program. Only Windows can compile it, with the C# compiler Windows already has:
+
+```bash
+node scripts/compile-relay.mjs
+```
+
+On Windows, `npm run e2e:prepare` does this too, and `npm run e2e` then runs the relay against the app.
+`npm run build:win` does not build the relay. On Linux, the tests read its source but never compile or run
+it, so they can pass while the file does not compile. After a change to it, run the end-to-end tests on
+Windows or wait for CI.
+
 ### Reference screenshots
 
 The visual tests compare the app with reference screenshots, pixel by pixel. That only works in one fixed

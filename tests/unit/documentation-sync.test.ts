@@ -10,6 +10,7 @@ import {
   MCP_RELAY_FILE,
   MCP_SETTINGS_FILE
 } from '../../src/shared/mcp-tools'
+import { RELAY_SOURCE } from '../../scripts/compile-relay.mjs'
 import { ALL_PARAM_TYPES } from '../../src/shared/types/plugin'
 import { closePromptOptions } from '../../src/main/close-prompt'
 import { CATEGORIES } from '../../src/renderer/src/lib/generator/templates/types'
@@ -348,6 +349,14 @@ describe('the published docs describe the MCP server', () => {
     expect(names.filter((name) => !section.includes(`**${name}**`))).toStrictEqual([])
     expect(section).toContain(`\`${MCP_RELAY_FILE}\``)
     expect(Number(stated?.replaceAll(',', ''))).toBe(MCP_MAX_VALUE_CHARS)
+  })
+
+  it('the development guide says how the relay is compiled, and that Linux never does it', () => {
+    const section = sectionOf('docs/DEVELOPMENT.md', '### The MCP relay')
+
+    expect(section).toContain(`\`${RELAY_SOURCE}\``)
+    expect(section).toContain('node scripts/compile-relay.mjs')
+    expect(section).toContain('On Linux, the tests read its source but never compile or run')
   })
 
   it('the security policy holds the MCP server in its scope and states its known limits', () => {
