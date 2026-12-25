@@ -130,15 +130,18 @@ namespace MzPluginStudio.McpRelay
             this.output = output;
         }
 
-        /// <summary>Takes one line; a request always gets one line back, so no client waits for ever</summary>
+        /// <summary>
+        /// Takes one line. A request gets one line back, so that no client waits for ever on it; when
+        /// the reader could not read the request, that line has no id.
+        /// </summary>
         public void Take(byte[] line)
         {
             if (Array.TrueForAll(line, IsSpace)) return;
             Dictionary<string, object> message = Json.MembersOf(Utf8.TextOf(line));
+            if (IsCancel(message)) return;
             string reason;
             try
             {
-            if (IsCancel(message)) return;
                 byte[] answer = AnswerTo(line, message);
                 if (answer != null) WriteLine(answer);
                 return;
@@ -150,17 +153,14 @@ namespace MzPluginStudio.McpRelay
             catch (Exception error)
             {
                 // The type alone: a message of the system's may quote what was sent
-                reason = "The relay failed: " + error.GetType().Name;
+                reason = "The relay failed (" + error.GetType().Name
+                    + "). What was asked may have been done, so look before you ask again.";
             }
             Console.Error.WriteLine(reason);
             if (message != null && !message.ContainsKey("id")) return;
             WriteLine(Utf8.BytesOf(ErrorLine(IdOf(message), reason)));
         }
 
-        private static bool IsSpace(byte value)
-        {
-            return value == ' ' || value == '\t' || value == '\r';
-        }
         /// <summary>
         /// Whether a message only cancels a call. One message is sent at a time, so the call it names
         /// was answered before, and in the app it could only drop another program's call by that id.
@@ -171,6 +171,10 @@ namespace MzPluginStudio.McpRelay
                 && Json.At(message, "method") as string == CancelMethod;
         }
 
+        private static bool IsSpace(byte value)
+        {
+            return value == ' ' || value == '\t' || value == '\r';
+        }
 
         /// <summary>The body of the server's answer, or null when it took the message without one</summary>
         private byte[] AnswerTo(byte[] line, Dictionary<string, object> message)
@@ -396,7 +400,7 @@ namespace MzPluginStudio.McpRelay
         public const string NotListening =
             "MZ Plugin Studio is not running, or its MCP server is not listening. Start the app; if it runs, turn its MCP server off and on again in Settings.";
         private const string Stranger =
-            "Another program has the port of MZ Plugin Studio's MCP server, so nothing was sent to it. Start the app again; if its Settings then say that the port is not available, choose New Port there.";
+            "The port of MZ Plugin Studio's MCP server is not held by the process that the app's settings name, so nothing was sent. Turn the server off and on again in Settings, or start the app again; if its Settings then say that the port is not available, choose New Port there.";
         private const string Unknown =
             "It is not certain that the program on the port of MZ Plugin Studio's MCP server is the app, so nothing was sent to it. Turn the app's MCP server off and on again in Settings; if that changes nothing, start the app again.";
 

@@ -24,10 +24,17 @@ const code = source.replaceAll(/(["'])(?:\\.|(?!\1).)*\1|\/\/.*/g, (found) =>
   found.startsWith('//') ? '' : found
 )
 
-const CONSTANT = /\bconst (?:int|string) (\w+) = ("(?:[^"\\\n]|\\.)*"|\d+);/g
+const CONSTANT = /\bconst (?:int|string) (\w+) =\s*("(?:[^"\\\n]|\\.)*"|\d+);/g
 const constants = new Map<string, unknown>()
 for (const [, name = '', value = ''] of code.matchAll(CONSTANT)) {
   constants.set(name, JSON.parse(value))
+}
+/**
+The text of a constant, or `name` itself when it is the name of none
+*/
+const textOf = (name: string): string => {
+  const text = constants.get(name)
+  return typeof text === 'string' ? text : name
 }
 const timesNamed = (name: string): number =>
   code.match(new RegExp(String.raw`\b${name}\b`, 'g'))?.length ?? 0
@@ -153,13 +160,6 @@ describe('source of the stdio relay', () => {
   })
 })
 
-describe('texts of the stdio relay', () => {
-  it('tells someone who starts it by hand what it is, before it waits for a message', () => {
-    const check = code.indexOf('if (!Console.IsInputRedirected)')
-
-    expect(check).toBeGreaterThan(0)
-    expect(code.indexOf('An MCP client starts this program')).toBeGreaterThan(check)
-    expect(code.indexOf('Console.OpenStandardInput()')).toBeGreaterThan(check)
 describe('messages the stdio relay takes', () => {
   it('keeps a cancel to itself, as the call it names was answered before the relay read on', () => {
     const check = code.indexOf('if (IsCancel(message)) return;')
@@ -170,25 +170,39 @@ describe('messages the stdio relay takes', () => {
   })
 })
 
+describe('texts of the stdio relay', () => {
+  it('tells someone who starts it by hand what it is, before it waits for a message', () => {
+    const check = code.indexOf('if (!Console.IsInputRedirected)')
+
+    expect(check).toBeGreaterThan(0)
+    expect(code.indexOf('An MCP client starts this program')).toBeGreaterThan(check)
+    expect(code.indexOf('Console.OpenStandardInput()')).toBeGreaterThan(check)
   })
 
   it('says in every refusal of its own what to do next', () => {
-    const refusals = code
-      .matchAll(/\bconst string (\w+) =\n\s*"([^"\n]+)";/g)
-      .map(([, name = '', text = '']) => ({ name, text }))
-      .toArray()
     const nextStep =
       /\bStart the app\b|\bTurn (?:it|its|the)\b|\bSend less\b|\blook before you ask\b/
+    // What each refusal is made with, and the reason that is put together where it is needed
+    const made = code
+      .matchAll(/\bnew RelayException\(((?:"[^"\n]*"|[^";])*)\);|\breason = ("[^;]*);/g)
+      .map(([, thrown, reason = '']) => thrown ?? reason)
+      .toArray()
+    const inPlace = made.filter((text) => text.includes('"'))
+    // A constant by its name, or one of two after a condition
+    const named = made
+      .filter((text) => !text.includes('"'))
+      .flatMap((text) => text.replace(/^.*\?/, '').split(':'))
+      .map((name) => name.trim().replace(/^\w+\./, ''))
+    const refusals = [...new Set([...named, ...inPlace])]
+    const silent = refusals.filter((name) => !nextStep.test(textOf(name)))
     process.stdout.write(`relay refusals read ${String(refusals.length)}\n`)
 
-    // Each text the code can throw, as one the pattern cannot read would else go unseen
-    const read = new Set(refusals.map(({ name }) => name))
-    const thrown = code
-      .matchAll(/new RelayException\((?:\w+\.)?([A-Z]\w+)\)/g)
-      .map(([, name = '']) => name)
-
-    expect(thrown.filter((name) => !read.has(name)).toArray()).toStrictEqual([])
-    expect(refusals.length).toBeGreaterThan(0)
-    expect(refusals.filter(({ text }) => !nextStep.test(text))).toStrictEqual([])
+    // Each place that makes one, as one the pattern cannot read would else go unseen
+    expect(made).toHaveLength(timesNamed('new RelayException') + 1)
+    expect(named.length).toBeGreaterThan(0)
+    // The app's own reason ends this one, and says what to do
+    expect(silent).toStrictEqual([
+      expect.stringContaining('"MZ Plugin Studio refused the message (HTTP "')
+    ])
   })
 })

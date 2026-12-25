@@ -185,7 +185,7 @@ describe('calls of the MCP server that take too long', () => {
     await expect(answers[1]).resolves.toStrictEqual(
       refusal(
         'timeout',
-        /not run, so it changed nothing.*later.*ask the user to turn .* off and on/
+        /not run, so it changed nothing.*later.*ask the user to turn .* off and on.*restart the studio/
       )
     )
     await expect(answers[0]).resolves.toStrictEqual(refusal('timeout', UNKNOWN))

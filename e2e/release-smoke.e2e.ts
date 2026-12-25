@@ -1599,7 +1599,7 @@ async function tryRelayLines(profile: string, key: string, reason?: string): Pro
 }
 
 const SERVER_OFF = 'The MCP server of MZ Plugin Studio is off'
-const PORT_TAKEN = 'Another program has the port'
+const PORT_TAKEN = 'is not held by the process'
 
 // A client that waits longer hangs: the relay itself has nobody to wait for
 const IN_TIME = { timeout: 15_000 }
