@@ -1034,7 +1034,7 @@ Changes apply immediately to the Code tab editor, Generated Code preview, and Di
 The **Diagnostics** section at the bottom of the Editor tab provides:
 
 - **Debug Logging** toggle — enables verbose debug-level logging (default: info level in production, debug in dev mode)
-- **Open Log Folder** button — opens the folder containing `main.log` for easy access when reporting bugs
+- **Open Log Folder** button — opens the folder containing `main.log` for easy access when reporting bugs. The log contains folder names, so check it before you share it
 
 **Log file locations:**
 
@@ -1100,7 +1100,15 @@ What to expect from a connected program:
 - A save you would have to decide about does not happen, for example when the file changed on disk. The program is told to ask you: press **Ctrl+S** on that plugin and answer the app's question.
 - It cannot read a line longer than about 64,000 characters, as in a minified file.
 
+An AI assistant may send what it reads from your plugins to the company that runs it.
+
 Give the key only to a program you trust: a saved plugin is code that your game runs. [SECURITY.md](../SECURITY.md) lists the known limits.
+
+### About Tab
+
+Shows the version of the app, its license and the RPG Maker trademark note. The app collects no data and sends nothing on its own.
+
+**Read Licenses** opens the license of the app and those of all other software in it. Type in the search box to see only the entries that have your words in them. It works without the internet.
 
 ---
 

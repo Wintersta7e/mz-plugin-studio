@@ -9,6 +9,7 @@ export const MCP_COPY = {
     'Lets a program on this computer, such as an AI assistant, work on the plugins you have open here. It uses MCP, the Model Context Protocol. The server is off until you turn it on, and other computers cannot reach it.',
   access:
     'A program that has the access key can read and change your open plugins and save them into the open project. A saved plugin is code that your game runs.',
+  provider: 'An AI assistant may send what it reads from your plugins to the company that runs it.',
   switchLabel: 'MCP server',
   copyConnection: 'Copy Connection',
   newKey: 'New Key',

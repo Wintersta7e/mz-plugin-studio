@@ -793,6 +793,12 @@ Game_System.prototype.onPlayerScoreChanged = function(newValue) {
 
 ---
 
+## Terms for Contributions
+
+By opening a pull request you agree that your contribution is under the MIT License, that template text may be used in generated plugins without conditions, and that you did not copy it from RPG Maker's scripts or another plugin.
+
+---
+
 ## Checklist for New Templates
 
 Before submitting a new template, verify:

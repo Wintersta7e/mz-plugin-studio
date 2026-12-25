@@ -13,6 +13,7 @@ import {
 import { ALL_PARAM_TYPES } from '../../src/shared/types/plugin'
 import { closePromptOptions } from '../../src/main/close-prompt'
 import { CATEGORIES } from '../../src/renderer/src/lib/generator/templates/types'
+import { ABOUT_COPY } from '../../src/renderer/src/lib/about-copy'
 import { MCP_COPY } from '../../src/renderer/src/lib/mcp-copy'
 import { keyedCommands, keyLabel } from '../../src/renderer/src/lib/shortcuts'
 import { TEST_DIRS } from '../helpers/test-directories'
@@ -384,6 +385,43 @@ describe('the published docs describe the MCP server', () => {
 
     expect(files.length).toBeGreaterThan(0)
     expect(promises).toStrictEqual([])
+  })
+})
+
+// A published file wraps its lines where the app has one
+const wordsIn = (file: string): string => read(file).replaceAll(/\s+/g, ' ')
+
+describe('the app and its published docs say the same of the legal side', () => {
+  it.each([
+    ['README.md', [ABOUT_COPY.trademark, ABOUT_COPY.privacy, MCP_COPY.provider]],
+    ['docs/USER_GUIDE.md', [ABOUT_COPY.privacy, MCP_COPY.provider]]
+  ])('%s has the sentences the app shows, word for word', (file, sentences) => {
+    const text = wordsIn(file)
+
+    expect(sentences.filter((sentence) => !text.includes(sentence))).toStrictEqual([])
+  })
+
+  it('the About tab names the copyright holder of the license file and of the exe', () => {
+    const { copyright } = ABOUT_COPY
+
+    expect(read('LICENSE').split(/\r?\n/)).toContain(copyright)
+    expect(read('electron-builder.yml')).toContain(`copyright: '${copyright}'`)
+  })
+
+  it("the guide's section on the About tab names its button", () => {
+    const section = sectionOf('docs/USER_GUIDE.md', `### ${ABOUT_COPY.tab} Tab`)
+
+    expect(section).toContain(`**${ABOUT_COPY.readLicenses}**`)
+  })
+
+  it('both files on contributing state the same terms', () => {
+    const terms = /By opening a pull request you agree [^.]+\./
+    const [inReadme, inGuide] = ['README.md', 'docs/CONTRIBUTING_TEMPLATES.md'].map((file) =>
+      terms.exec(wordsIn(file))?.at(0)
+    )
+
+    expect(inReadme).toContain('MIT License')
+    expect(inGuide).toBe(inReadme)
   })
 })
 

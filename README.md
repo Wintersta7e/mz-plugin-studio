@@ -212,7 +212,7 @@ relay is not signed, so Windows may warn you about it.
 A program that has the key can read and change your open plugins and save them into the open project. A
 saved plugin is code that your game runs, so give the key only to a program you trust. A save makes no known
 conflicting overwrite: if the file in the project is not as the app last read or saved it, nothing is
-written.
+written. An AI assistant may send what it reads from your plugins to the company that runs it.
 
 The server speaks the MCP versions `2025-11-25` and `2025-06-18`. A program that speaks only `2026-07-28`
 cannot connect.
@@ -223,6 +223,7 @@ the limits.
 ## Good to know
 
 - The app runs on Windows (64-bit).
+- The app collects no data and sends nothing on its own.
 - It does not update itself. New versions are on the
   [Releases](https://github.com/Wintersta7e/mz-plugin-studio/releases) page.
 - Plugin files must be saved as UTF-8. The app refuses to open other encodings, because it could not save
@@ -326,6 +327,10 @@ anything bigger than a small fix, please open an issue before you start on a pul
 Run `npm run check` and `npm run check:commits` before you submit. The rules for commit messages are in
 [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md#commit-messages).
 
+By opening a pull request you agree that your contribution is under the MIT License, that template text may
+be used in generated plugins without conditions, and that you did not copy it from RPG Maker's scripts or
+another plugin.
+
 ## Security
 
 Please report security problems privately, as described in [SECURITY.md](./SECURITY.md). Always use the
@@ -335,10 +340,11 @@ latest release: versions before 1.6.1 have a
 ## License
 
 [MIT](./LICENSE). The licenses of the packages the app uses are in
-[THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md).
+[THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md). The app shows both in **Settings**, on the **About**
+tab.
 
-RPG Maker and RPG Maker MZ are trademarks of their respective owners. This project is not affiliated with
-or endorsed by them.
+RPG MAKER is a registered trademark or trademark owned by Gotcha Gotcha Games Inc. MZ Plugin Studio is an
+unofficial tool. It is not made, endorsed or supported by Gotcha Gotcha Games Inc.
 
 Related projects: [mz-interaction-builder](https://github.com/Wintersta7e/mz-interaction-builder) for
 dialogue and [mz-scene-builder](https://github.com/Wintersta7e/mz-scene-builder) for cutscenes.

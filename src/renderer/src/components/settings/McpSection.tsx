@@ -68,6 +68,7 @@ export function McpSection() {
       <div className="space-y-2 text-xs text-muted-foreground">
         <p>{MCP_COPY.about}</p>
         <p>{MCP_COPY.access}</p>
+        <p>{MCP_COPY.provider}</p>
       </div>
       <div className="flex items-center justify-between">
         <Label htmlFor="mcpServer">{MCP_COPY.switchLabel}</Label>
