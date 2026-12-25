@@ -351,6 +351,16 @@ describe('the published docs describe the MCP server', () => {
     expect(Number(stated?.replaceAll(',', ''))).toBe(MCP_MAX_VALUE_CHARS)
   })
 
+  it('the README and the guide say to start the app before the program that connects to it', () => {
+    const start = 'Start the app before the other program'
+    const guide = sectionOf('docs/USER_GUIDE.md', guideHeading)
+    const help = guide.split('If a program does not connect:', 2).at(1)
+
+    expect(sectionOf('README.md', '## MCP server')).toContain(start)
+    expect(help).toContain(start)
+    expect(help).toContain(`**${MCP_COPY.statusBar}**`)
+  })
+
   it('the development guide says how the relay is compiled, and that Linux never does it', () => {
     const section = sectionOf('docs/DEVELOPMENT.md', '### The MCP relay')
 

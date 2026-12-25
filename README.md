@@ -203,6 +203,9 @@ connects through MCP, the Model Context Protocol. The server for it is off until
 2. Click **Copy Connection** and enter what it copied in the other program's MCP settings: the address and
    an access key. Treat the key like a password.
 
+Start the app before the other program. A program that was started first has to reconnect, or be started
+again, once the app is open.
+
 Some programs cannot connect to an address and can only start another program. For those, download
 `mz-plugin-studio-mcp-relay.exe` from the
 [latest release](https://github.com/Wintersta7e/mz-plugin-studio/releases/latest) and put it in the same
