@@ -243,7 +243,8 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
   const { log } = dependencies
   const current: { server?: Server } = {}
   const connections = createConnections()
-  // The reasons are the fixed texts of this folder, so a client cannot fill the log
+  // Each reason once, so a client cannot fill the log, and again after each start and each new key:
+  // the refusals of before then say nothing about the clients of now
   const loggedReasons = new Set<string>()
   const logOnce = (reason: string): void => {
     if (loggedReasons.has(reason)) return
@@ -289,6 +290,7 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
   return {
     listen: async (port) =>
       new Promise((resolve, reject) => {
+        loggedReasons.clear()
         const server = createServer()
         server.once('error', reject)
         server.listen({ port, host: LOOPBACK, exclusive: true }, () => {
@@ -307,6 +309,8 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
         })
       }),
     dropConnections: async () => {
+      // First, as clients with the old key are turned away from now on
+      loggedReasons.clear()
       if (current.server !== undefined) await connections.drop(current.server)
     },
     close: async () => {

@@ -409,6 +409,28 @@ describe('log of the MCP server', () => {
       '[mcp] A request failed: RangeError ERR_OUT_OF_RANGE'
     ])
   })
+
+  it.each([
+    [
+      'is turned on again',
+      async () => {
+        await stopServer()
+        current.port = (await current.server?.listen(0)) ?? 0
+      }
+    ],
+    ['has a new key', async () => current.server?.dropConnections()]
+  ])('repeats a reason once the server %s', async (_name, change) => {
+    expect.assertions(1)
+
+    const keyless = { headers: { Authorization: undefined } }
+    const refusedTwice = Array.from({ length: 2 }, () => keyless)
+    for (const sent of refusedTwice) await send(sent)
+    await change()
+    for (const sent of refusedTwice) await send(sent)
+    const line = '[mcp] Refused a request: The access key is missing or wrong'
+
+    expect(lines).toStrictEqual([line, line])
+  })
 })
 
 describe('protocol of the MCP server', () => {
