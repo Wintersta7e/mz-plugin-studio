@@ -72,8 +72,7 @@ describe('settings file of the MCP server', () => {
     ['a process that is null', `{"enabled":true,"key":"${KEY}","pid":null}`],
     ['a creation time that is 0', JSON.stringify({ enabled: true, key: KEY, pidCreatedAt: 0 })],
     ['half a millisecond', JSON.stringify({ enabled: true, key: KEY, pidCreatedAt: 1.5 })],
-    ['a creation time in words', JSON.stringify({ enabled: true, key: KEY, pidCreatedAt: '9' })],
-    ['a field it does not know', JSON.stringify({ enabled: true, key: KEY, host: '0.0.0.0' })]
+    ['a creation time in words', JSON.stringify({ enabled: true, key: KEY, pidCreatedAt: '9' })]
   ])('refuses %s as a whole', async (_name, text) => {
     expect.hasAssertions()
 
@@ -95,6 +94,17 @@ describe('settings file of the MCP server', () => {
     await expect(readMcpSettings(state.directory)).resolves.toStrictEqual({ kind: 'ok', settings })
     const saved = readFileSync(file(), 'utf8')
     expect(JSON.parse(saved)).toStrictEqual(settings)
+  })
+
+  it('leaves out a field it does not know, such as one of a later version', async () => {
+    expect.hasAssertions()
+
+    const settings = { enabled: true, key: KEY }
+
+    await expect(readAs(JSON.stringify({ ...settings, host: '0.0.0.0' }))).resolves.toStrictEqual({
+      kind: 'ok',
+      settings
+    })
   })
 
   it('makes a new key each time, of the shape it reads', async () => {

@@ -42,7 +42,6 @@ const KEY = /^[0-9a-f]{64}$/
 Readable by the user alone, as the file holds the key
 */
 const PRIVATE_MODE = 0o600
-const FIELDS: ReadonlySet<string> = new Set(['enabled', 'port', 'key', 'pid', 'pidCreatedAt'])
 
 const isPort = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 65_535
@@ -50,8 +49,12 @@ const isPort = (value: unknown): value is number =>
 const isPositiveInteger = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
 
+/**
+The settings in `value`, or undefined when a known field is wrong. An unknown one is left out, not
+refused: a later version may have added it, and a refusal would end in a new key for every client.
+*/
 function checkSettings(value: unknown): McpSettings | undefined {
-  if (!isRecord(value) || Object.keys(value).some((field) => !FIELDS.has(field))) return undefined
+  if (!isRecord(value)) return undefined
   const { enabled, port, key, pid, pidCreatedAt } = value
   if (typeof enabled !== 'boolean' || typeof key !== 'string' || !KEY.test(key)) return undefined
   if (port !== undefined && !isPort(port)) return undefined
