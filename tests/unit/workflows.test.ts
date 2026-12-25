@@ -207,6 +207,21 @@ describe('ci workflow: execution', () => {
 
     expect(fuses).toBeGreaterThan(policy)
   })
+
+  it('package-win compiles the stdio relay before the end-to-end run', () => {
+    const job = jobOf('package-win')
+    const prepare = indexOfRun(job, /^npm run e2e:prepare(?: --.*)?$/)
+    const lines = readFileSync(join(ROOT, 'scripts/e2e-prepare.mjs'), 'utf8').split(/\r?\n/)
+    const start = lines.indexOf('export async function prepare(argv) {')
+    const body = lines.slice(start, lines.indexOf('}', start))
+
+    expect(prepare).toBeGreaterThanOrEqual(0)
+    expect(indexOfRun(job, /^npm run e2e$/)).toBeGreaterThan(prepare)
+    expect(scriptOf('e2e:prepare')).toBe('node scripts/e2e-prepare.mjs')
+    // As a step of its own, whether or not the build before it was reused
+    expect(body).toContain("  const platform = process.platform === 'win32' ? 'win' : 'linux'")
+    expect(body).toContain("  if (platform === 'win') compileRelay()")
+  })
 })
 
 describe('ci workflow: Windows unit job', () => {

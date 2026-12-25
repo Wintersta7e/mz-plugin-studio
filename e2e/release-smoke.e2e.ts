@@ -3,19 +3,27 @@
 // its own launch, built from the helpers below so a later leg replaces one without the rest.
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import type { Page } from '@playwright/test'
+import type { BrowserType, Page } from '@playwright/test'
 import { ClassicLevel } from 'classic-level'
 import { bundledFiles } from '../src/main/app-protocol'
 import { PRODUCTION_CSP } from '../src/main/csp'
 import { copyStorageDirectory, readFileOriginEntries } from '../src/main/storage-reader'
 import { APP_HOST, APP_PAGE_URL, APP_SCHEME, ORIGIN_HANDOVER_KEY } from '../src/shared/app-origin'
-import { MCP_TOOLS, type McpToolName, type McpToolRequest } from '../src/shared/mcp-tools'
+import {
+  MCP_RELAY_FILE,
+  MCP_TOOLS,
+  type McpToolName,
+  type McpToolRequest
+} from '../src/shared/mcp-tools'
 import {
   ADMITTED,
+  LATEST,
   message,
   PING,
   PONG,
@@ -39,10 +47,12 @@ import {
   languageWorkers,
   launchRelease,
   newPlugin,
+  pluginsDirectory,
   previewShows,
   projectTitle,
   readArtifacts,
   runRoot,
+  saveAndWaitForWrite,
   startReleaseAgain,
   tabNames,
   test,
@@ -57,7 +67,11 @@ import {
   callOnce,
   callTool,
   connectClient,
+  connectRelay,
+  relayPath,
+  runRelay,
   settingsFile,
+  statusFor,
   textAt,
   type McpAccess
 } from './fixtures/mcp'
@@ -1222,9 +1236,12 @@ const CLIENT_CODE = Array.from({ length: 900 }, (_, line) => `${CLIENT_REMARK} $
 
 /**
 Has the official client make, edit, read and save a plugin, and checks that the file is what it
-read, window by window. Answers the tools it called, in order.
+read, window by window. Answers that file and the tools it called, in order.
 */
-async function runClientSession(client: Client): Promise<McpToolName[]> {
+async function runClientSession(
+  client: Client,
+  name: string
+): Promise<{ file: string; called: McpToolName[] }> {
   const called: McpToolName[] = []
   const call = async (request: McpToolRequest): Promise<unknown> => {
     called.push(request.tool)
@@ -1235,7 +1252,7 @@ async function runClientSession(client: Client): Promise<McpToolName[]> {
 
   const { tools } = await client.listTools()
   expect(tools.map(({ name }) => name)).toEqual([...MCP_TOOLS])
-  const made = await call({ tool: 'create_plugin', args: { meta: { name: CLIENT_PLUGIN } } })
+  const made = await call({ tool: 'create_plugin', args: { meta: { name } } })
   const tabId = textAt(made, 'tabId')
   const operations = [{ op: 'setCustomCode', code: CLIENT_CODE.join('\n') }] as const
   await call({ tool: 'edit_plugin', args: { tabId, operations: [...operations] } })
@@ -1260,7 +1277,7 @@ async function runClientSession(client: Client): Promise<McpToolName[]> {
   const generated = Buffer.from(read.join(''))
   expect(bytes.equals(generated)).toBe(true)
   expect([...hashes]).toEqual([createHash('sha256').update(bytes).digest('hex')])
-  return called
+  return { file, called }
 }
 
 /**
@@ -1297,38 +1314,56 @@ function expectSilentLog(
   ])
 }
 
-test('release build lets only a client with the key in, on one loopback socket', async ({
-  playwright
-}) => {
-  // As the app leaves it for a user who turned the server on, but for the port, which it then takes
+/**
+Launches the app as it starts for a user who turned the server on, but for the port, which it then
+takes
+*/
+async function launchWithMcp(browsers: BrowserType): Promise<Release> {
   const profile = mkdtempSync(path.join(runRoot(), 'mcp-profile-'))
   const settings = { enabled: true, key: randomBytes(32).toString('hex') }
   writeFileSync(settingsFile(profile), JSON.stringify(settings), { mode: 0o600 })
-  const release = await launchRelease(playwright.chromium, { userDataDir: profile })
+  return launchRelease(browsers, { userDataDir: profile })
+}
+
+async function accessTo({ page, userDataDir }: Release): Promise<McpAccess> {
+  return accessOf(await page.evaluate(async () => globalThis.api.mcp.status()), userDataDir)
+}
+
+/**
+Opens a project, and waits until the page that has it takes tool calls
+*/
+async function openProjectForTools(release: Release, access: McpAccess): Promise<string> {
+  const project = await projectOpenedBefore(release)
+  await openRecentProject(release.page, project)
+  const isRefused = async (): Promise<boolean> => {
+    const { isError } = await callOnce(access, { tool: 'get_studio_state', args: {} })
+    return isError
+  }
+  await expect.poll(isRefused).toBe(false)
+  return project
+}
+
+test('release build lets only a client with the key in, on one loopback socket', async ({
+  playwright
+}) => {
+  const release = await launchWithMcp(playwright.chromium)
   try {
     const { page, cdp, pageErrors } = release
     const targets = await attachPage(cdp)
     const network = await attachNetworkRecorder(cdp, targets)
     const policy = await recordViolations(cdp, targets)
-    const status = await page.evaluate(async () => globalThis.api.mcp.status())
-    const access = accessOf(status, profile)
+    const access = await accessTo(release)
     const only = [`127.0.0.1:${String(access.port)}`]
     expect(await ownListeners(release)).toEqual(only)
 
-    await openRecentProject(page, await projectOpenedBefore(release))
-    const state = { tool: 'get_studio_state', args: {} } as const
-    const isRefused = async (): Promise<boolean> => {
-      const { isError } = await callOnce(access, state)
-      return isError
-    }
-    await expect.poll(isRefused).toBe(false)
+    await openProjectForTools(release, access)
     const reasons = await tryFrontDoor(access)
     await tryProtocol(access)
     const client = await connectClient(access)
     const packed = readPackedFile(appArchive(readArtifacts().release), 'package.json')
     const version = field(JSON.parse(packed.toString('utf8')), 'version')
     expect(client.getServerVersion()).toEqual({ name: 'mz-plugin-studio', version })
-    const called = await runClientSession(client)
+    const { called } = await runClientSession(client, CLIENT_PLUGIN)
     await client.close()
 
     expect(await ownListeners(release)).toEqual(only)
@@ -1345,4 +1380,190 @@ test('release build lets only a client with the key in, on one loopback socket',
   } finally {
     await release.close()
   }
+})
+
+/**
+Without Windows there is no relay to run: what every system can tell is that its source is ready
+for the compiler, which reads a byte beyond ASCII in the code page of its own system, and that no
+compiled one is among the build's files. Answers how many bytes and files it looked at.
+*/
+async function checkRelaySource(): Promise<number> {
+  const { RELAY_SOURCE } = await import('../scripts/compile-relay.mjs')
+  const source = readFileSync(path.join(process.cwd(), RELAY_SOURCE))
+  const odd = source.filter((byte) => byte !== 0x0a && (byte < 0x20 || byte > 0x7e))
+  const built = readdirSync(path.join(process.cwd(), 'dist'), { encoding: 'utf8', recursive: true })
+  const relays = built.filter((file) => path.basename(file) === MCP_RELAY_FILE)
+  process.stdout.write(
+    `relay source: bytes ${String(source.length)}, not ASCII ${String(odd.length)}; ` +
+      `built files ${String(built.length)}, relays ${String(relays.length)}\n`
+  )
+  expect(source.length).toBeGreaterThan(0)
+  expect(odd).toHaveLength(0)
+  expect(built.length).toBeGreaterThan(0)
+  expect(relays).toEqual([])
+  return source.length + built.length
+}
+
+const RELAY_PLUGIN = 'テスト ä'
+
+// What a program writes that knows only stdio, and the id its answer has: none for a message
+// that asks for nothing. An `ID` beside the `id` is another member, whichever comes first.
+const RELAY_LINES: [string, string | number | undefined][] = [
+  [message('initialize', { protocolVersion: LATEST }), 7],
+  ['{"jsonrpc":"2.0","method":"notifications/initialized"}', undefined],
+  ['{"jsonrpc":"2.0","id":"right","ID":"wrong","method":"ping"}', 'right'],
+  ['{"jsonrpc":"2.0","ID":8,"id":9,"method":"ping"}', 9]
+]
+
+/**
+Has a relay take each of those lines and then the end of its input. Every request gets one line
+back: what the server answered or, when there is a `reason` why it was not asked, an error with it.
+Answers how many there were.
+*/
+async function tryRelayLines(profile: string, key: string, reason?: string): Promise<number> {
+  const { code, stdout, stderr } = await runRelay(
+    profile,
+    RELAY_LINES.map(([line]) => line)
+  )
+  // First, and only as a yes or no: the texts would be in the kept trace of a check
+  expect(`${stdout}${stderr}`.includes(key), 'the relay writes the key').toBe(false)
+  expect(code, stderr).toBe(0)
+  const lines = stdout.split('\n')
+  expect(lines.at(-1), 'after the last line').toBe('')
+  const answers = lines.slice(0, -1).map((line): unknown => JSON.parse(line))
+  const outcome =
+    reason === undefined
+      ? { result: {} }
+      : { error: { code: -32_000, message: expect.stringContaining(reason) as unknown } }
+  const ids = RELAY_LINES.flatMap(([, id]) => id ?? [])
+  expect(answers).toMatchObject(ids.map((id) => ({ jsonrpc: '2.0', id, ...outcome })))
+  countCases(`relay lines, ${reason ?? 'the server answers'}:`, answers.length)
+  return answers.length
+}
+
+const SERVER_OFF = 'The MCP server of MZ Plugin Studio is off'
+const PORT_TAKEN = 'Another program has the port'
+
+// A client that waits longer hangs: the relay itself has nobody to wait for
+const IN_TIME = { timeout: 15_000 }
+
+/**
+Another program on the port the settings name, while they still name the process of an app that is
+gone: the relay tells the client so, and does not even connect. Answers how many requests it had.
+*/
+async function tryRelayOnTakenPort(
+  client: Client,
+  profile: string,
+  access: McpAccess
+): Promise<number> {
+  let connections = 0
+  const stranger = createServer((_, response) => response.end())
+  stranger.on('connection', () => {
+    connections += 1
+  })
+  stranger.listen(access.port, '127.0.0.1')
+  await once(stranger, 'listening')
+  try {
+    await expect(client.ping(IN_TIME)).rejects.toThrow(PORT_TAKEN)
+    const refused = await tryRelayLines(profile, access.key, PORT_TAKEN)
+    process.stdout.write(`connections from the relay ${String(connections)}\n`)
+    expect(connections, 'connections from the relay').toBe(0)
+    // The count does see one
+    await statusFor(access.url, WRONG_KEY)
+    expect(connections, 'connections with that of the test').toBe(1)
+    return refused
+  } finally {
+    stranger.close()
+  }
+}
+
+/**
+Checks that a relay at work listens on nothing, nor does any process below it
+*/
+async function expectNoListener(relay: number): Promise<void> {
+  const { processes, unread, sockets } = await listListeningSockets(relay)
+  process.stdout.write(
+    `relay sockets: processes scanned ${String(processes)}, not readable ${String(unread.length)}, ` +
+      `found ${String(sockets.length)}\n`
+  )
+  expect(processes).toBeGreaterThan(0)
+  expect(unread).toEqual([])
+  expect(sockets).toEqual([])
+}
+
+/**
+Has a client save a plugin, then the user the same tab, and checks that this changes no byte
+*/
+async function expectSameSave(client: Client, page: Page, project: string): Promise<void> {
+  const { file } = await runClientSession(client, RELAY_PLUGIN)
+  const saved = readFileSync(file)
+  expect(readdirSync(pluginsDirectory(project))).toContain(`${RELAY_PLUGIN}.js`)
+  expect(await tabNames(page)).toEqual([RELAY_PLUGIN])
+  await page.getByTestId('plugin-tab').click()
+  await saveAndWaitForWrite(page, file)
+  const isSame = saved.equals(readFileSync(file))
+  process.stdout.write(
+    `relay save: bytes ${String(saved.length)}, the same from the app ${String(isSame)}\n`
+  )
+  expect(isSame).toBe(true)
+}
+
+/**
+Takes one relay, and the client that started it, through all that can become of the app: it
+serves, it has a new key, its server is off, and it is gone with another program on its port.
+Answers how many requests got their line meanwhile.
+*/
+async function tryRelay(
+  release: Release,
+  { client, pid }: Awaited<ReturnType<typeof connectRelay>>
+): Promise<number> {
+  const { page, userDataDir: profile } = release
+  const old = await accessTo(release)
+  await expectSameSave(client, page, await openProjectForTools(release, old))
+  const served = await tryRelayLines(profile, old.key)
+  await expectNoListener(pid)
+
+  await page.evaluate(async () => globalThis.api.mcp.configure({ newKey: true }))
+  const access = await accessTo(release)
+  expect(await statusFor(access.url, old.key), 'the old key').toBe(401)
+  const { tools } = await client.listTools({}, IN_TIME)
+  countCases('tools the relay lists with the new key:', tools.length)
+
+  const listening = readFileSync(settingsFile(profile))
+  const written: unknown = JSON.parse(listening.toString('utf8'))
+  expect(field(written, 'pid')).toBe(release.pid)
+  const off = await page.evaluate(async () => globalThis.api.mcp.configure({ enabled: false }))
+  expect(off).toEqual({ state: 'off' })
+  await expect(client.ping(IN_TIME)).rejects.toThrow(SERVER_OFF)
+  const refused = await tryRelayLines(profile, access.key, SERVER_OFF)
+
+  // As an app leaves its settings that is killed while it listens
+  await release.close()
+  writeFileSync(settingsFile(profile), listening)
+  return served + refused + (await tryRelayOnTakenPort(client, profile, access))
+}
+
+async function checkRelay(browsers: BrowserType): Promise<number> {
+  if (relayPath() === undefined) return checkRelaySource()
+  const release = await launchWithMcp(browsers)
+  try {
+    // The server listens once main has answered this
+    await accessTo(release)
+    const relay = await connectRelay(release.userDataDir)
+    try {
+      return await tryRelay(release, relay)
+    } finally {
+      await relay.client.close()
+    }
+  } finally {
+    await release.close()
+  }
+}
+
+test('release build serves a client that knows only stdio, through the relay', async ({
+  playwright
+}) => {
+  // On Windows: the app, a scan of the system and a relay for each set of lines, on a slow machine
+  test.setTimeout(90_000)
+  expect(await checkRelay(playwright.chromium)).toBeGreaterThan(0)
 })

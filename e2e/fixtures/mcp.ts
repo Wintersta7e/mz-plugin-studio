@@ -1,12 +1,19 @@
 // What a flow needs to be a client of the app's MCP server: turning it on, its settings file, the
-// official client, a bare request, and what a call changed on disk. The key stays in this process:
-// what is handed to the page or to main ends up in a kept trace.
+// official client, a bare request, the stdio relay, and what a call changed on disk. The key stays
+// in this process: what is handed to the page or to main ends up in a kept trace.
+import { execFile, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { MCP_SETTINGS_FILE, type McpStatus, type McpToolRequest } from '../../src/shared/mcp-tools'
+import {
+  MCP_RELAY_FILE,
+  MCP_SETTINGS_FILE,
+  type McpStatus,
+  type McpToolRequest
+} from '../../src/shared/mcp-tools'
 import { sendRequest, type Door, type Received } from '../../tests/helpers/mcp-requests'
 import { field, isList, isRecord, queueDialog, type LaunchedApp } from './app'
 
@@ -64,6 +71,77 @@ export async function connectClient({ url, key }: McpAccess): Promise<Client> {
     })
   )
   return client
+}
+
+/**
+The relay `npm run e2e:prepare` compiled; undefined off Windows, where there is none to run.
+Throws when Windows lacks it, as every check of it would then check nothing.
+*/
+export function relayPath(): string | undefined {
+  if (process.platform !== 'win32') return undefined
+  const relay = path.join(process.cwd(), 'dist', MCP_RELAY_FILE)
+  if (!existsSync(relay)) throw new Error(`no ${relay}: run npm run e2e:prepare first`)
+  return relay
+}
+
+/**
+What starts a relay for the app that has this profile
+*/
+function relayCommand(userDataDirectory: string): { command: string; args: string[] } {
+  const command = relayPath()
+  if (command === undefined) throw new Error('the relay runs on Windows only')
+  return { command, args: ['--data-dir', userDataDirectory] }
+}
+
+/**
+Has the official client start a relay and talk to the app through it; closing the client ends it
+*/
+export async function connectRelay(
+  userDataDirectory: string
+): Promise<{ client: Client; pid: number }> {
+  const transport = new StdioClientTransport({
+    ...relayCommand(userDataDirectory),
+    stderr: 'ignore'
+  })
+  const client = new Client({ name: 'e2e', version: '0.0.0' })
+  await client.connect(transport)
+  const { pid } = transport
+  if (typeof pid !== 'number') throw new TypeError('the relay has no process')
+  return { client, pid }
+}
+
+export interface RelayRun {
+  /**
+  The exit code; none when it still ran after a time it never needs, and was then stopped
+  */
+  code: ChildProcess['exitCode']
+  stdout: string
+  stderr: string
+}
+
+const RELAY_RUN_MS = 20_000
+
+/**
+Runs a relay that is given `lines` and then the end of its input
+*/
+export async function runRelay(
+  userDataDirectory: string,
+  lines: readonly string[]
+): Promise<RelayRun> {
+  const { command, args } = relayCommand(userDataDirectory)
+  return new Promise((resolve) => {
+    const child = execFile(
+      command,
+      args,
+      { encoding: 'utf8', timeout: RELAY_RUN_MS, windowsHide: true },
+      (_, stdout, stderr) => {
+        resolve({ code: child.exitCode, stdout, stderr })
+      }
+    )
+    // One that ends early breaks the pipe; what it wrote and its code then say more
+    child.stdin?.on('error', () => undefined)
+    child.stdin?.end(`${lines.join('\n')}\n`)
+  })
 }
 
 /**
