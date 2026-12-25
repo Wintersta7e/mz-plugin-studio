@@ -233,6 +233,19 @@ const OTHER_SOFTWARE = [
       '- Source: https://github.com/babel/babel'
     ],
     text: 'babel-helpers.txt'
+  },
+  {
+    name: 'shadcn/ui (buttons, dialogs, lists, tabs and other controls)',
+    owner: 'class-variance-authority',
+    // Copied into src/renderer/src/components/ui, so no update changes it
+    pins: [],
+    notice: [
+      'Copyright (c) 2023 shadcn. The controls of the app began as copies of this code and were changed since.',
+      '',
+      '- License: MIT',
+      '- Source: https://github.com/shadcn-ui/ui'
+    ],
+    text: 'shadcn-ui.txt'
   }
 ]
 // Subresource-integrity algorithm names and their CycloneDX names

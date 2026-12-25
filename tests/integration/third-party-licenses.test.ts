@@ -39,7 +39,8 @@ const CHECKED = [
   BUILD_CONFIG,
   `${BUILD_TOOL}/package.json`,
   'node_modules/monaco-editor/package.json',
-  'node_modules/dompurify/package.json'
+  'node_modules/dompurify/package.json',
+  'node_modules/class-variance-authority/package.json'
 ]
 // The script always lists these build-time packages, so every fixture installs them
 const ALWAYS = ['tailwindcss', 'tw-animate-css']
@@ -209,7 +210,7 @@ describe('third-party-licenses other software in the download', () => {
     const list = writtenList()
 
     expect(stderr).toBe('')
-    expect(stdout).toContain('\nother software 9\n')
+    expect(stdout).toContain('\nother software 10\n')
     expect(
       [
         'elevate.exe',
@@ -223,6 +224,7 @@ describe('third-party-licenses other software in the download', () => {
         'unRAR license restriction',
         'ZLIB/LIBPNG LICENSE',
         'regenerator*',
+        'Copyright (c) 2023 shadcn',
         'GNU LESSER GENERAL PUBLIC LICENSE\n                       Version 2.1, February 1999'
       ].filter((text) => !list.includes(text))
     ).toStrictEqual([])
