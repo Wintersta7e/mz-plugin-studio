@@ -11,6 +11,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
 
 // No version: the app's own is in package.json, and a second one here would drift from it
 [assembly: AssemblyTitle("MZ Plugin Studio MCP relay")]
@@ -125,7 +126,7 @@ namespace MzPluginStudio.McpRelay
         public void Take(byte[] line)
         {
             if (Array.TrueForAll(line, IsSpace)) return;
-            Dictionary<string, string> message = Json.MembersOf(Utf8.TextOf(line));
+            Dictionary<string, object> message = Json.MembersOf(Utf8.TextOf(line));
             string reason;
             try
             {
@@ -153,9 +154,9 @@ namespace MzPluginStudio.McpRelay
         }
 
         /// <summary>The body of the server's answer, or null when it took the message without one</summary>
-        private byte[] AnswerTo(byte[] line, Dictionary<string, string> message)
+        private byte[] AnswerTo(byte[] line, Dictionary<string, object> message)
         {
-            bool isFirst = message != null && Json.StringOf(Json.At(message, "method")) == "initialize";
+            bool isFirst = message != null && Json.At(message, "method") as string == "initialize";
             HttpWebRequest request = RequestTo(ServerSettings.Read(folder));
             // The client and the server agree on a version in the answer to the first message
             if (version != null && !isFirst) request.Headers["MCP-Protocol-Version"] = version;
@@ -224,7 +225,7 @@ namespace MzPluginStudio.McpRelay
             try
             {
                 string body = Utf8.TextOf(BodyOf(response));
-                reason = Json.StringOf(Json.At(Json.MembersOf(body), "error", "message"));
+                reason = Json.At(Json.MembersOf(body), "error", "message") as string;
             }
             catch (IOException)
             {
@@ -241,23 +242,25 @@ namespace MzPluginStudio.McpRelay
 
         private void KeepVersion(byte[] answer)
         {
-            string agreed = Json.StringOf(
-                Json.At(Json.MembersOf(Utf8.TextOf(answer)), "result", "protocolVersion"));
+            string agreed =
+                Json.At(Json.MembersOf(Utf8.TextOf(answer)), "result", "protocolVersion") as string;
             if (agreed != null && ProtocolVersion.IsMatch(agreed)) version = agreed;
         }
 
-        /// <summary>The id as the client wrote it, or null when it is none that can be answered</summary>
-        private static string IdOf(Dictionary<string, string> message)
+        /// <summary>The id as JSON, or null when it is none that can be answered</summary>
+        private static string IdOf(Dictionary<string, object> message)
         {
-            string id = Json.At(message, "id");
-            bool isUsable = id != null && (id[0] == '"' || id[0] == '-' || char.IsDigit(id[0]));
-            return isUsable ? id : null;
+            object id = Json.At(message, "id");
+            // The reader takes NaN and Infinity for numbers, and JSON has neither
+            bool isNumber = id is int || id is long || id is decimal
+                || (id is double && Math.Abs((double)id) <= double.MaxValue);
+            return id is string || isNumber ? Json.TextOf(id) : null;
         }
 
         private static string ErrorLine(string id, string reason)
         {
             return "{\"jsonrpc\":\"2.0\"," + (id == null ? "" : "\"id\":" + id + ",")
-                + "\"error\":{\"code\":-32000,\"message\":" + Json.Quoted(reason) + "}}";
+                + "\"error\":{\"code\":-32000,\"message\":" + Json.TextOf(reason) + "}}";
         }
 
         private void WriteLine(byte[] body)
@@ -304,12 +307,12 @@ namespace MzPluginStudio.McpRelay
 
         public static ServerSettings Read(string folder)
         {
-            Dictionary<string, string> fields = Json.MembersOf(Utf8.TextOf(BytesOf(folder)));
-            string enabled = Json.At(fields, EnabledField);
-            string key = Json.StringOf(Json.At(fields, KeyField));
-            bool isWhole = (enabled == "true" || enabled == "false") && key != null && AccessKey.IsMatch(key);
+            Dictionary<string, object> fields = Json.MembersOf(Utf8.TextOf(BytesOf(folder)));
+            object enabled = Json.At(fields, EnabledField);
+            string key = Json.At(fields, KeyField) as string;
+            bool isWhole = enabled is bool && key != null && AccessKey.IsMatch(key);
             if (!isWhole) throw new RelayException(Unreadable);
-            if (enabled == "false") throw new RelayException(Off);
+            if (!(bool)enabled) throw new RelayException(Off);
             long port = NumberOf(fields, PortField);
             long pid = NumberOf(fields, PidField);
             if (port > IPEndPoint.MaxPort || pid > uint.MaxValue) throw new RelayException(Unreadable);
@@ -325,13 +328,13 @@ namespace MzPluginStudio.McpRelay
         }
 
         /// <summary>A field's whole number, or 0 when the file does not have the field</summary>
-        private static long NumberOf(Dictionary<string, string> fields, string name)
+        private static long NumberOf(Dictionary<string, object> fields, string name)
         {
-            string text = Json.At(fields, name);
-            long number = 0;
-            bool isRead = text == null
-                || long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out number);
-            if (!isRead) throw new RelayException(Unreadable);
+            object value = Json.At(fields, name);
+            if (value == null) return 0;
+            bool isWhole = value is int || value is long;
+            long number = isWhole ? Convert.ToInt64(value, CultureInfo.InvariantCulture) : -1;
+            if (number < 0) throw new RelayException(Unreadable);
             return number;
         }
 
@@ -495,33 +498,34 @@ namespace MzPluginStudio.McpRelay
     }
 
     /// <summary>
-    /// Reads the members of a JSON object, each value left as the text it was. No reader that
-    /// Windows has keeps both `id` and `ID`. It never calls itself, so no depth of nesting ends
-    /// the program.
+    /// Reads JSON with the reader Windows has. It tells `id` from `ID` and keeps the last of a doubled
+    /// name, as JavaScript does. It is not as strict as the app: it takes some text that is no JSON,
+    /// and refuses an object with a `__type`. The app gets each message as it came and decides.
     /// </summary>
-    internal sealed class Json
+    internal static class Json
     {
-        private static readonly Regex Scalar =
-            new Regex(@"\G(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)");
+        // The reader calls itself for each level: 2000 went well, 3000 ended the program. No tool
+        // needs near as many. Of a message nested deeper only the id is not known here.
+        private const int MostLevels = 500;
 
-        private readonly string text;
-        private int at;
+        private static readonly JavaScriptSerializer Serializer =
+            new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = MostLevels };
 
-        private Json(string text)
-        {
-            this.text = text;
-        }
-
-        /// <summary>
-        /// The object's members, the last of each name as in JavaScript; null when `text` is null
-        /// or not one JSON object
-        /// </summary>
-        public static Dictionary<string, string> MembersOf(string text)
+        /// <summary>The object's members, or null when `text` is null or not one JSON object</summary>
+        public static Dictionary<string, object> MembersOf(string text)
         {
             if (text == null) return null;
             try
             {
-                return new Json(text).ReadObject();
+                return Serializer.DeserializeObject(text) as Dictionary<string, object>;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
             }
             catch (FormatException)
             {
@@ -529,163 +533,21 @@ namespace MzPluginStudio.McpRelay
             }
         }
 
-        /// <summary>The text of the value under these names, one inside the other, or null</summary>
-        public static string At(Dictionary<string, string> members, params string[] names)
+        /// <summary>The value under these names, one inside the other, or null</summary>
+        public static object At(Dictionary<string, object> members, params string[] names)
         {
-            string value = null;
-            for (int depth = 0; depth < names.Length; depth++)
+            object value = members;
+            foreach (string name in names)
             {
-                if (depth > 0) members = MembersOf(value);
-                if (members == null || !members.TryGetValue(names[depth], out value)) return null;
+                var parent = value as Dictionary<string, object>;
+                if (parent == null || !parent.TryGetValue(name, out value)) return null;
             }
             return value;
         }
 
-        /// <summary>The string a value is, or null when it is none</summary>
-        public static string StringOf(string value)
+        public static string TextOf(object value)
         {
-            return value != null && value[0] == '"' ? new Json(value).ReadString() : null;
-        }
-
-        public static string Quoted(string value)
-        {
-            var quoted = new StringBuilder("\"");
-            foreach (char letter in value)
-            {
-                if (letter == '"' || letter == '\\') quoted.Append('\\').Append(letter);
-                else if (letter < ' ') quoted.Append("\\u").Append(((int)letter).ToString("x4", CultureInfo.InvariantCulture));
-                else quoted.Append(letter);
-            }
-            return quoted.Append('"').ToString();
-        }
-
-        private Dictionary<string, string> ReadObject()
-        {
-            var members = new Dictionary<string, string>(StringComparer.Ordinal);
-            Expect('{');
-            if (!TryTake('}'))
-            {
-                do
-                {
-                    string name = ReadName();
-                    SkipSpace();
-                    int start = at;
-                    SkipValue();
-                    members[name] = text.Substring(start, at - start);
-                }
-                while (TryTake(','));
-                Expect('}');
-            }
-            SkipSpace();
-            if (at != text.Length) throw new FormatException();
-            return members;
-        }
-
-        private void SkipValue()
-        {
-            var closers = new Stack<char>();
-            do
-            {
-                // A value starts here
-                if (TryTake('{'))
-                {
-                    closers.Push('}');
-                    if (!TryClose(closers))
-                    {
-                        ReadName();
-                        continue;
-                    }
-                }
-                else if (TryTake('['))
-                {
-                    closers.Push(']');
-                    if (!TryClose(closers)) continue;
-                }
-                else if (at < text.Length && text[at] == '"')
-                {
-                    ReadString();
-                }
-                else
-                {
-                    Match scalar = Scalar.Match(text, at);
-                    if (!scalar.Success) throw new FormatException();
-                    at += scalar.Length;
-                }
-                // It ended, and with it each object and array it was the last value of
-                while (closers.Count > 0 && TryClose(closers))
-                {
-                }
-                if (closers.Count == 0) return;
-                Expect(',');
-                if (closers.Peek() == '}') ReadName();
-            }
-            while (true);
-        }
-
-        private bool TryClose(Stack<char> closers)
-        {
-            if (!TryTake(closers.Peek())) return false;
-            closers.Pop();
-            return true;
-        }
-
-        private string ReadName()
-        {
-            SkipSpace();
-            string name = ReadString();
-            Expect(':');
-            return name;
-        }
-
-        private string ReadString()
-        {
-            var value = new StringBuilder();
-            if (Next() != '"') throw new FormatException();
-            for (char letter = Next(); letter != '"'; letter = Next())
-            {
-                if (letter < ' ') throw new FormatException();
-                value.Append(letter == '\\' ? ReadEscape() : letter);
-            }
-            return value.ToString();
-        }
-
-        private char ReadEscape()
-        {
-            const string Marks = "\"\\/bfnrt";
-            const string Letters = "\"\\/\b\f\n\r\t";
-            char mark = Next();
-            int known = Marks.IndexOf(mark);
-            if (known >= 0) return Letters[known];
-            ushort code = 0;
-            bool isRead = mark == 'u' && at + 4 <= text.Length
-                && ushort.TryParse(text.Substring(at, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out code);
-            if (!isRead) throw new FormatException();
-            at += 4;
-            return (char)code;
-        }
-
-        private char Next()
-        {
-            if (at >= text.Length) throw new FormatException();
-            return text[at++];
-        }
-
-        private void Expect(char mark)
-        {
-            if (!TryTake(mark)) throw new FormatException();
-        }
-
-        private bool TryTake(char mark)
-        {
-            SkipSpace();
-            if (at >= text.Length || text[at] != mark) return false;
-            at++;
-            return true;
-        }
-
-        private void SkipSpace()
-        {
-            while (at < text.Length && " \t\r\n".IndexOf(text[at]) >= 0) at++;
+            return Serializer.Serialize(value);
         }
     }
 }

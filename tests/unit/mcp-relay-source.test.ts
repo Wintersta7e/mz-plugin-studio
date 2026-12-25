@@ -116,6 +116,20 @@ describe('source of the stdio relay', () => {
     expect(source).toMatch(/^[\n\u{20}-\u{7E}]*$/u)
   })
 
+  it('reads JSON to a depth it survives, and makes no object of a type the text names', () => {
+    // Windows' reader ends the program at a depth between 2000 and 3000
+    expect(constants.get('MostLevels')).toBeLessThanOrEqual(1000)
+    expect(code).toContain('RecursionLimit = MostLevels')
+    expect(code.match(/new JavaScriptSerializer\b(?!\s*\{)/g)).toBeNull()
+    expect(code).not.toContain('TypeResolver')
+    // A wrong escape throws the last of these, and one nobody catches ends the program
+    expect(
+      ['ArgumentException', 'InvalidOperationException', 'FormatException'].filter(
+        (name) => !code.includes(`catch (${name})`)
+      )
+    ).toStrictEqual([])
+  })
+
   it('sends what the server asks for, straight to it, and never on to another address', () => {
     expect(constants.get('BodyType')).toBe('application/json; charset=utf-8')
     expect(constants.get('AnswerTypes')).toBe('application/json, text/event-stream')

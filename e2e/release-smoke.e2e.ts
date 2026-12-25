@@ -1522,31 +1522,70 @@ async function checkRelaySource(): Promise<number> {
 
 const RELAY_PLUGIN = 'テスト ä'
 
+const nestedPing = (id: number, levels: number): string =>
+  `{"jsonrpc":"2.0","id":${String(id)},"method":"ping","params":{"a":${'['.repeat(levels)}${']'.repeat(levels)}}}`
+
 // What a program writes that knows only stdio, and the id its answer has: none for a message
 // that asks for nothing. An `ID` beside the `id` is another member, whichever comes first.
 const RELAY_LINES: [string, string | number | undefined][] = [
   [message('initialize', { protocolVersion: LATEST }), 7],
   ['{"jsonrpc":"2.0","method":"notifications/initialized"}', undefined],
   ['{"jsonrpc":"2.0","id":"right","ID":"wrong","method":"ping"}', 'right'],
-  ['{"jsonrpc":"2.0","ID":8,"id":9,"method":"ping"}', 9]
+  ['{"jsonrpc":"2.0","ID":8,"id":9,"method":"ping"}', 9],
+  [String.raw`{"jsonrpc":"2.0","id":"a \"b\"","method":"ping"}`, 'a "b"'],
+  ['{"jsonrpc":"2.0","id":-1,"method":"ping"}', -1],
+  [nestedPing(10, 200), 10]
+]
+
+// What the relay's reader gives up on: an escape that is none, and more levels than it follows
+const UNREADABLE_LINES = [
+  String.raw`{"jsonrpc":"2.0","id":11,"method":"\uZZZZ"}`,
+  nestedPing(12, 100_000)
 ]
 
 /**
-Has a relay take each of those lines and then the end of its input. Every request gets one line
+Has a relay take `lines` and then the end of its input. Gives the messages it wrote.
+*/
+async function relayAnswers(
+  profile: string,
+  key: string,
+  lines: readonly string[]
+): Promise<unknown[]> {
+  const { code, stdout, stderr } = await runRelay(profile, lines)
+  // First, and only as a yes or no: the texts would be in the kept trace of a check
+  expect(`${stdout}${stderr}`.includes(key), 'the relay writes the key').toBe(false)
+  expect(code, stderr).toBe(0)
+  const written = stdout.split('\n')
+  expect(written.at(-1), 'after the last line').toBe('')
+  return written.slice(0, -1).map((line): unknown => JSON.parse(line))
+}
+
+/**
+Has a relay whose server is off take lines it cannot read, then one it can: each of the first gets
+an error without an id, and none ends the relay
+*/
+async function tryUnreadableLines(profile: string, key: string): Promise<number> {
+  const answers = await relayAnswers(profile, key, [...UNREADABLE_LINES, nestedPing(13, 1)])
+  expect(answers.map((answer) => field(answer, 'id'))).toEqual([
+    ...UNREADABLE_LINES.map(() => undefined),
+    13
+  ])
+  const error = { code: -32_000, message: expect.stringContaining(SERVER_OFF) as unknown }
+  expect(answers).toMatchObject(answers.map(() => ({ jsonrpc: '2.0', error })))
+  return answers.length
+}
+
+/**
+Has a relay take each of the lines it can read. Every request gets one line
 back: what the server answered or, when there is a `reason` why it was not asked, an error with it.
 Answers how many there were.
 */
 async function tryRelayLines(profile: string, key: string, reason?: string): Promise<number> {
-  const { code, stdout, stderr } = await runRelay(
+  const answers = await relayAnswers(
     profile,
+    key,
     RELAY_LINES.map(([line]) => line)
   )
-  // First, and only as a yes or no: the texts would be in the kept trace of a check
-  expect(`${stdout}${stderr}`.includes(key), 'the relay writes the key').toBe(false)
-  expect(code, stderr).toBe(0)
-  const lines = stdout.split('\n')
-  expect(lines.at(-1), 'after the last line').toBe('')
-  const answers = lines.slice(0, -1).map((line): unknown => JSON.parse(line))
   const outcome =
     reason === undefined
       ? { result: {} }
@@ -1665,7 +1704,9 @@ async function tryRelay(
   const off = await page.evaluate(async () => globalThis.api.mcp.configure({ enabled: false }))
   expect(off).toEqual({ state: 'off' })
   await expect(client.ping(IN_TIME)).rejects.toThrow(SERVER_OFF)
-  const refused = await tryRelayLines(profile, access.key, SERVER_OFF)
+  const refused =
+    (await tryRelayLines(profile, access.key, SERVER_OFF)) +
+    (await tryUnreadableLines(profile, access.key))
 
   // As an app leaves its settings that ends while it listens
   await release.close()

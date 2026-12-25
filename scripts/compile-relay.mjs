@@ -20,6 +20,7 @@ export const COMPILER_ARGUMENTS = [
   '/optimize+',
   '/target:exe',
   '/reference:System.dll',
+  '/reference:System.Web.Extensions.dll',
   `/out:${path.win32.normalize(RELAY_OUTPUT)}`,
   path.win32.normalize(RELAY_SOURCE)
 ]
