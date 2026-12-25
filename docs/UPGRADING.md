@@ -11,6 +11,22 @@ plugins, settings and layout to a new place. This happens once.
 If you open an old version again later, it shows everything as it was before the upgrade. Changes you make
 in the new version are not copied back.
 
+In the generated code, the constant of a parameter now keeps letters other than A to Z. Older versions
+left them out:
+
+| Parameter | Constant before | Constant now |
+| --------- | --------------- | ------------ |
+| `HP倍率`  | `hP`            | `hP倍率`     |
+| `Größe`   | `grE`           | `größe`      |
+| `速度`    | `unnamed`       | `速度`       |
+
+An open plugin that the new version takes over from the old one still has the old name in its code. If you
+save it with raw mode off, the game then stops at that code with an error such as `hP is not defined`.
+Before you save such a plugin, change the old name to the new one in the **Code** tab. The code preview
+shows the new name in the line that reads the parameter.
+
+A plugin file that you open in the new version needs no change: its code comes with the constants it uses.
+
 ## From 1.7.x or earlier
 
 The app now remembers which project folders you have chosen yourself. The first time you open a project
