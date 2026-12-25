@@ -105,7 +105,7 @@ const BUSY: McpCallAnswer = {
 const CANCELLED: McpCallAnswer = {
   ok: false,
   kind: 'cancelled',
-  message: `The call was cancelled before it ran: ${NOT_RUN} Send it again only if it is wanted after all.`
+  message: `The call was cancelled before it ran: ${NOT_RUN} Send it again only if it is still wanted: the cancel may have come from another program, whose call had the same id.`
 }
 
 function settle(call: Call, answer: McpCallAnswer): void {

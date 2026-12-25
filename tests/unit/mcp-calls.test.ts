@@ -292,7 +292,9 @@ describe('calls of the MCP server that their client cancels', () => {
     const last = queue.submit(callFor('last'), 3)
     queue.cancel(2)
 
-    await expect(dropped).resolves.toStrictEqual(refusal('cancelled', NOT_RUN))
+    await expect(dropped).resolves.toStrictEqual(
+      refusal('cancelled', /not run, so it changed nothing.*may have come from another program/)
+    )
 
     queue.result(lastId(), done('first'))
     queue.result(lastId(), done('last'))

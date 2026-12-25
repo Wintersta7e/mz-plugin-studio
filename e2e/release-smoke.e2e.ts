@@ -1516,6 +1516,9 @@ const RELAY_PLUGIN = 'テスト ä'
 const nestedPing = (id: number, levels: number): string =>
   `{"jsonrpc":"2.0","id":${String(id)},"method":"ping","params":{"a":${'['.repeat(levels)}${']'.repeat(levels)}}}`
 
+// The relay keeps it to itself: the call it names was answered before the relay read on
+const CANCEL = '{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":10}}'
+
 // What a program writes that knows only stdio, and the id its answer has: none for a message
 // that asks for nothing. An `ID` beside the `id` is another member, whichever comes first.
 const RELAY_LINES: [string, string | number | undefined][] = [
@@ -1525,7 +1528,8 @@ const RELAY_LINES: [string, string | number | undefined][] = [
   ['{"jsonrpc":"2.0","ID":8,"id":9,"method":"ping"}', 9],
   [String.raw`{"jsonrpc":"2.0","id":"a \"b\"","method":"ping"}`, 'a "b"'],
   ['{"jsonrpc":"2.0","id":-1,"method":"ping"}', -1],
-  [nestedPing(10, 200), 10]
+  [nestedPing(10, 200), 10],
+  [CANCEL, undefined]
 ]
 
 // What the relay's reader gives up on: an escape that is none, and more levels than it follows
@@ -1535,20 +1539,24 @@ const UNREADABLE_LINES = [
 ]
 
 /**
-Has a relay take `lines` and then the end of its input. Gives the messages it wrote.
+Has a relay take `lines` and then the end of its input. Gives the messages it wrote, and how many
+lines it could not send on: it reports each on its error output.
 */
 async function relayAnswers(
   profile: string,
   key: string,
   lines: readonly string[]
-): Promise<unknown[]> {
+): Promise<{ answers: unknown[]; unsent: number }> {
   const { code, stdout, stderr } = await runRelay(profile, lines)
   // First, and only as a yes or no: the texts would be in the kept trace of a check
   expect(`${stdout}${stderr}`.includes(key), 'the relay writes the key').toBe(false)
   expect(code, stderr).toBe(0)
   const written = stdout.split('\n')
   expect(written.at(-1), 'after the last line').toBe('')
-  return written.slice(0, -1).map((line): unknown => JSON.parse(line))
+  return {
+    answers: written.slice(0, -1).map((line): unknown => JSON.parse(line)),
+    unsent: stderr.split('\n').length - 1
+  }
 }
 
 /**
@@ -1556,7 +1564,7 @@ Has a relay whose server is off take lines it cannot read, then one it can: each
 an error without an id, and none ends the relay
 */
 async function tryUnreadableLines(profile: string, key: string): Promise<number> {
-  const answers = await relayAnswers(profile, key, [...UNREADABLE_LINES, nestedPing(13, 1)])
+  const { answers } = await relayAnswers(profile, key, [...UNREADABLE_LINES, nestedPing(13, 1)])
   expect(answers.map((answer) => field(answer, 'id'))).toEqual([
     ...UNREADABLE_LINES.map(() => undefined),
     13
@@ -1569,10 +1577,11 @@ async function tryUnreadableLines(profile: string, key: string): Promise<number>
 /**
 Has a relay take each of the lines it can read. Every request gets one line
 back: what the server answered or, when there is a `reason` why it was not asked, an error with it.
+A cancel is the only line the relay does not even try to send.
 Answers how many there were.
 */
 async function tryRelayLines(profile: string, key: string, reason?: string): Promise<number> {
-  const answers = await relayAnswers(
+  const { answers, unsent } = await relayAnswers(
     profile,
     key,
     RELAY_LINES.map(([line]) => line)
@@ -1583,6 +1592,8 @@ async function tryRelayLines(profile: string, key: string, reason?: string): Pro
       : { error: { code: -32_000, message: expect.stringContaining(reason) as unknown } }
   const ids = RELAY_LINES.flatMap(([, id]) => id ?? [])
   expect(answers).toMatchObject(ids.map((id) => ({ jsonrpc: '2.0', id, ...outcome })))
+  const sent = RELAY_LINES.filter(([line]) => line !== CANCEL)
+  expect(unsent, 'lines the relay could not send on').toBe(reason === undefined ? 0 : sent.length)
   countCases(`relay lines, ${reason ?? 'the server answers'}:`, answers.length)
   return answers.length
 }

@@ -100,6 +100,7 @@ namespace MzPluginStudio.McpRelay
     internal sealed class Relay
     {
         private const string ServerPath = "/mcp";
+        private const string CancelMethod = "notifications/cancelled";
         private const string BodyType = "application/json; charset=utf-8";
         private const string AnswerTypes = "application/json, text/event-stream";
         // Longer than the app lets a call wait for its turn and then run
@@ -137,6 +138,7 @@ namespace MzPluginStudio.McpRelay
             string reason;
             try
             {
+            if (IsCancel(message)) return;
                 byte[] answer = AnswerTo(line, message);
                 if (answer != null) WriteLine(answer);
                 return;
@@ -159,6 +161,16 @@ namespace MzPluginStudio.McpRelay
         {
             return value == ' ' || value == '\t' || value == '\r';
         }
+        /// <summary>
+        /// Whether a message only cancels a call. One message is sent at a time, so the call it names
+        /// was answered before, and in the app it could only drop another program's call by that id.
+        /// </summary>
+        private static bool IsCancel(Dictionary<string, object> message)
+        {
+            return message != null && !message.ContainsKey("id")
+                && Json.At(message, "method") as string == CancelMethod;
+        }
+
 
         /// <summary>The body of the server's answer, or null when it took the message without one</summary>
         private byte[] AnswerTo(byte[] line, Dictionary<string, object> message)

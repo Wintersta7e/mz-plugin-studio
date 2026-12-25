@@ -160,6 +160,16 @@ describe('texts of the stdio relay', () => {
     expect(check).toBeGreaterThan(0)
     expect(code.indexOf('An MCP client starts this program')).toBeGreaterThan(check)
     expect(code.indexOf('Console.OpenStandardInput()')).toBeGreaterThan(check)
+describe('messages the stdio relay takes', () => {
+  it('keeps a cancel to itself, as the call it names was answered before the relay read on', () => {
+    const check = code.indexOf('if (IsCancel(message)) return;')
+
+    expect(constants.get('CancelMethod')).toBe('notifications/cancelled')
+    expect(check).toBeGreaterThan(0)
+    expect(code.indexOf('AnswerTo(line, message)')).toBeGreaterThan(check)
+  })
+})
+
   })
 
   it('says in every refusal of its own what to do next', () => {
