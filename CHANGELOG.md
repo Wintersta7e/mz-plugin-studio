@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-25
+
+### Highlights
+
+- **AI assistants can work on your plugins.** The new MCP server lets a program on your computer read and change the plugins you have open. It is off until you turn it on, and it needs an access key.
+- **Start from a template.** **New from template** starts a plugin from ready-made code, and a command you insert from a template now shows up in RPG Maker MZ's event editor.
+- **Opened plugins keep all their code.** When you open a plugin made elsewhere, the Code tab shows its whole code, and a save with raw mode off writes all of it. Before, a part of it could be lost, so the game could not run the plugin. A tab still open from an earlier version has the old part only: close it and open the file again. If you saved such a plugin with raw mode off in an earlier version, check that it still works.
+- **Renaming breaks less.** The code of a new plugin reads its name from its file, so its parameters and the commands you add in the Commands tab follow a rename. A command inserted from a template keeps the old plugin name in its code: change it in the Code tab. In events you made before the rename, choose the command again.
+- **The app shows what it can do.** The title bar has menus with every shortcut, everything in the window can be made larger or smaller, and the light theme is easier to read.
+- **Typing stays fast** in large plugins and long parameter lists, and each tab has its own undo history.
+
+**Before you upgrade:** close the old version first. On its first start, the new version copies your open plugins, settings and layout to a new place, once. The [upgrade notes](https://github.com/Wintersta7e/mz-plugin-studio/blob/main/docs/UPGRADING.md) say more.
+
 ### Added
 
 - A double-click on the divider between the editor and the code preview brings back the preview's default width. With the divider focused, Home makes the preview as wide as it can be and End as narrow.
