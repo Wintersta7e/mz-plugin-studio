@@ -223,27 +223,32 @@ describe('calls of the MCP server that are cut short', () => {
     await expect(next).resolves.toStrictEqual(done('next'))
   })
 
-  it('answers every call when the server stops, and still waits for the one that runs', async () => {
+  it('answers every call when the server stops, and waits no more for the one that runs', async () => {
     expect.assertions(5)
 
     const queue = attachedQueue()
     const answers = [queue.submit(callFor('runs')), queue.submit(callFor('waits'))]
     queue.stop()
 
-    await expect(answers[0]).resolves.toStrictEqual(refusal('server-off', UNKNOWN))
-    await expect(answers[1]).resolves.toStrictEqual(refusal('server-off', NOT_RUN))
+    await expect(Promise.all(answers)).resolves.toStrictEqual([
+      refusal('server-off', UNKNOWN),
+      refusal('server-off', NOT_RUN)
+    ])
 
-    // The server is on again, and the page still works on the call from before
+    // The server is on again, and the page may have lost the call from before
     const next = queue.submit(callFor('next'))
 
-    expect(sentTabs()).toStrictEqual(['runs'])
+    expect(sentTabs()).toStrictEqual(['runs', 'next'])
 
-    queue.result(lastId(), done('late'))
+    queue.result(sent[0]?.callId ?? 'none', done('late'))
+    const last = queue.submit(callFor('last'))
 
     expect(sentTabs()).toStrictEqual(['runs', 'next'])
 
     queue.result(lastId(), done('next'))
+    queue.result(lastId(), done('last'))
 
+    await expect(last).resolves.toStrictEqual(done('last'))
     await expect(next).resolves.toStrictEqual(done('next'))
   })
 })

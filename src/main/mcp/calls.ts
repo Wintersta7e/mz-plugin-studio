@@ -38,7 +38,7 @@ export interface CallQueue {
   */
   pageReset(): void
   /**
-  Answers every call, as their clients are about to be cut off
+  Answers every call, as their clients are about to be cut off, and waits for none of them
   */
   stop(): void
 }
@@ -168,6 +168,10 @@ export function createCallQueue({ send, log }: CallQueueDependencies): CallQueue
     },
     stop: () => {
       cutAllShort('server-off')
+      // The page may have lost the one that runs: waiting on for it would hold up every later call,
+      // and nothing the user can do would end that. If it still works on it, its own queue keeps the
+      // next one behind it, and the late result is dropped by its id.
+      delete state.running
     }
   }
 }

@@ -109,6 +109,8 @@ would stop listening when it goes.
 */
 export async function startMcpExecutor(): Promise<void> {
   await savedStateLoaded()
+  // Main sends one call at a time, but once the server was stopped it no longer waits for the one that
+  // ran: this queue is all that keeps the next one from running beside it
   const queue = { last: Promise.resolve() }
   const answerNext = async (earlier: Promise<void>, call: McpToolCall): Promise<void> => {
     await earlier
