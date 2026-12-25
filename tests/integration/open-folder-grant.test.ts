@@ -34,9 +34,6 @@ async function temporaryFolder(prefix: string): Promise<string> {
 }
 
 /**
-The folders kept in `project-roots.json`; none when the file was never written
-*/
-/**
 Fails until the file of dialog folders keeps `folder` as the folder dialog's last choice
 */
 async function lastFolderKept(userData: string, folder: string): Promise<void> {
@@ -51,6 +48,9 @@ async function lastFolderKept(userData: string, folder: string): Promise<void> {
   if (last !== folder) throw new Error(`the folder dialog last kept ${String(last)}`)
 }
 
+/**
+The folders kept in `project-roots.json`; none when the file was never written
+*/
 async function keptRoots(userData: string, file: string): Promise<unknown> {
   try {
     const kept: unknown = JSON.parse(await readFile(path.join(userData, file), 'utf8'))
@@ -82,7 +82,8 @@ async function session(userData: string) {
   const ipc = registerMainHandlers(dialog)
   /**
   Picks `folder` in the folder dialog; what the channel returned, the project folders main now
-  keeps, and whether the project folder it returned is granted
+  keeps, and whether the project folder it returned is granted. Each pick must open the next dialog
+  in another folder than the pick before it, or its write cannot be told from that one's.
   */
   const pick = async (folder: string) => {
     counted.rows += 1
@@ -91,8 +92,15 @@ async function session(userData: string) {
     // The dialog answers before the folder it granted is kept
     await access.projectRootsSaved()
     const roots = rootsOf(await keptRoots(userData, access.PROJECT_ROOTS_FILE))
-    const root: unknown =
-      typeof returned === 'object' && returned !== null ? Reflect.get(returned, 'root') : undefined
+    const field = (name: string): unknown =>
+      typeof returned === 'object' && returned !== null ? Reflect.get(returned, name) : undefined
+    const root = field('root')
+    const beside = root ?? field('picked')
+    if (typeof beside !== 'string') throw new TypeError(`the pick of ${folder} named no folder`)
+    // It answers before it keeps its folder too: let that write end before the folder goes
+    await vi.waitFor(async () => {
+      await lastFolderKept(userData, path.dirname(beside))
+    })
     const isGranted = typeof root === 'string' && (await access.isProjectRootGranted(root))
     if (isGranted) counted.granted += 1
     return { returned, roots, granted: isGranted }
@@ -164,10 +172,6 @@ describe('the folder dialog grants only a project', () => {
       dataOnly: await pick(dataOnly),
       project: await pick(project)
     }
-    // The dialog answers before it keeps its folder: let that write end before the folder goes
-    await vi.waitFor(async () => {
-      await lastFolderKept(userData, path.dirname(project))
-    })
 
     const opened = { returned: { kind: 'project', root: project }, roots: [project], granted: true }
 
