@@ -47,4 +47,7 @@ Known limits, not treated as vulnerabilities:
 - A save through the MCP server makes no known conflicting overwrite. A change that another program makes to the
   file between the app's check and its write is not detected, and is lost. The same is true of a save you make
   in the app.
+- A save writes through a link. If a file in `js/plugins` is a link to a file somewhere else, a save through the
+  MCP server changes that other file, as a save in the app does. A program with the key cannot make such a link,
+  so look for links in a project you downloaded.
 - The app and the relay are not signed, so Windows may warn about them. The README shows how to check a download.

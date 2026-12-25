@@ -375,6 +375,7 @@ describe('the published docs describe the MCP server', () => {
         `**${MCP_COPY.newKey}**`,
         'clipboard',
         'no known conflicting overwrite',
+        'If a file in `js/plugins` is a link',
         'not signed'
       ]
     }
