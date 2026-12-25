@@ -274,6 +274,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/ci-policy.mjs
+            scripts/compile-relay.mjs
             scripts/import-reader.mjs
             package.json
           sparse-checkout-cone-mode: false

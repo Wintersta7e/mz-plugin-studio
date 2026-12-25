@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { COMPILER_ARGUMENTS } from '../../scripts/compile-relay.mjs'
+import { COMPILER_ARGUMENTS, RELAY_OUTPUT } from '../../scripts/compile-relay.mjs'
 import { valueImports } from '../../scripts/import-reader.mjs'
 import {
   indexOfRun,
@@ -749,8 +749,11 @@ describe('release workflow: publishing', () => {
 const attestSteps = (job: Job): Step[] =>
   job.steps.filter((step) => (step.keys.get('uses') ?? '').startsWith('actions/attest-'))
 
+// The stdio relay's name among the release's files, as the compile step writes it
+const RELAY = path.posix.basename(RELAY_OUTPUT)
+
 describe('release workflow: checksums and SBOM', () => {
-  it('the build job hashes the exe and its SBOM and hands exactly those three files on', () => {
+  it('the build job hashes the exe, the stdio relay and the SBOM and hands on exactly those and the sums', () => {
     const job = releaseJob('build')
     const fuses = job.steps.indexOf(stepNamed(job, 'Fuse wire'))
     const sbom = stepNamed(job, 'Software bill of materials')
@@ -768,7 +771,7 @@ describe('release workflow: checksums and SBOM', () => {
     }).toStrictEqual({
       sbom: ['node scripts/third-party-licenses.mjs --sbom dist/sbom.cdx.json'],
       sbomAfterFuses: true,
-      sums: ['sha256sum -- *-portable.exe sbom.cdx.json > SHA256SUMS', 'cat SHA256SUMS'],
+      sums: [`sha256sum -- *-portable.exe ${RELAY} sbom.cdx.json > SHA256SUMS`, 'cat SHA256SUMS'],
       sumsDirectory: 'dist',
       sumsAfterSbom: true,
       uploadAfterSums: true,
@@ -776,6 +779,7 @@ describe('release workflow: checksums and SBOM', () => {
         'name: release-assets',
         'path: |',
         'dist/*-portable.exe',
+        `dist/${RELAY}`,
         'dist/sbom.cdx.json',
         'dist/SHA256SUMS',
         'if-no-files-found: error'
@@ -783,7 +787,7 @@ describe('release workflow: checksums and SBOM', () => {
     })
   })
 
-  it('the release carries the checked exe, its checksums and its SBOM, and nothing else', () => {
+  it('the release carries the checked exe, the checked relay, their checksums and the SBOM, and nothing else', () => {
     const job = releaseJob('publish')
     const download = job.steps.find((step) =>
       (step.keys.get('uses') ?? '').startsWith('actions/download-artifact@')
@@ -796,23 +800,63 @@ describe('release workflow: checksums and SBOM', () => {
       checkId: assets.keys.get('id'),
       verified: assets.run.includes('(cd dist && sha256sum --check --strict SHA256SUMS)'),
       output: assets.run.includes('echo "exe=${ASSET}" >> "$GITHUB_OUTPUT"'),
+      relayOutput: assets.run.includes('echo "relay=${RELAY}" >> "$GITHUB_OUTPUT"'),
       assetsOfRelease: /--notes-file release-notes\.md \\\n(.*)$/v.exec(create)?.at(1),
       assetFromCheck: stepNamed(job, 'Publish release').nested.includes(
         'ASSET: ${{ steps.assets.outputs.exe }}'
+      ),
+      relayFromCheck: stepNamed(job, 'Publish release').nested.includes(
+        'RELAY: ${{ steps.assets.outputs.relay }}'
       )
     }).toStrictEqual({
       download: ['name: release-assets', 'path: dist'],
       checkId: 'assets',
       verified: true,
       output: true,
-      assetsOfRelease: '"$ASSET" dist/SHA256SUMS dist/sbom.cdx.json',
-      assetFromCheck: true
+      relayOutput: true,
+      assetsOfRelease: '"$ASSET" "$RELAY" dist/SHA256SUMS dist/sbom.cdx.json',
+      assetFromCheck: true,
+      relayFromCheck: true
     })
   })
 })
 
+describe('release workflow: the stdio relay', () => {
+  it('the build job compiles the stdio relay before its smoke test and leaves dist/ alone after it', () => {
+    const job = releaseJob('build')
+    const prepare = indexOfRun(job, /^npm run e2e:prepare(?: --.*)?$/)
+    const upload = job.steps.indexOf(stepNamed(job, 'Upload release assets'))
+
+    expect(prepare).toBeGreaterThan(indexOfRun(job, /^npm run package:win$/))
+    // The whole list, so a step that builds or empties dist/ in between has to show up here
+    expect(
+      job.steps
+        .slice(prepare + 1, upload)
+        .map((step) => step.keys.get('name') ?? step.run.join('; '))
+    ).toStrictEqual(['Release build smoke', 'Software bill of materials', 'Checksums'])
+    expect(RELAY_OUTPUT).toBe(`dist/${RELAY}`)
+  })
+
+  it('the publish job fails unless exactly one relay lies beside exactly one exe', () => {
+    const { run } = stepNamed(releaseJob('publish'), 'Check the release assets')
+    const refusal = run.findIndex((line) => line.startsWith('if '))
+
+    expect(run.slice(0, refusal)).toStrictEqual([
+      'VERSION="${GITHUB_REF_NAME#v}"',
+      'ASSET="dist/mz-plugin-studio-${VERSION}-portable.exe"',
+      `RELAY="${RELAY_OUTPUT}"`,
+      `exes="$(find dist -maxdepth 1 -name '*-portable.exe' | wc -l)"`,
+      `relays="$(find dist -maxdepth 1 -name '*relay*' | wc -l)"`
+    ])
+    expect(run.at(refusal)).toBe(
+      'if [ "$exes" -ne 1 ] || [ ! -f "$ASSET" ] || [ "$relays" -ne 1 ] || [ ! -f "$RELAY" ]; then'
+    )
+    expect(run.slice(refusal, run.indexOf('fi', refusal))).toContain('exit 1')
+  })
+})
+
 describe('release workflow: attestations', () => {
-  it('only the publish job attests, the exe and its SBOM, before the release exists', () => {
+  it('only the publish job attests, the exe, the stdio relay and the SBOM, before the release exists', () => {
     const job = releaseJob('publish')
     const [provenance, sbom] = attestSteps(job)
     const create = job.steps.indexOf(stepNamed(job, 'Publish release'))
@@ -839,7 +883,11 @@ describe('release workflow: attestations', () => {
       signingJobs: ['publish'],
       permissions: ['contents: write', 'id-token: write', 'attestations: write'],
       provenance: 'actions/attest-build-provenance',
-      provenanceInputs: ['subject-path: ${{ steps.assets.outputs.exe }}'],
+      provenanceInputs: [
+        'subject-path: |',
+        '${{ steps.assets.outputs.exe }}',
+        '${{ steps.assets.outputs.relay }}'
+      ],
       sbom: 'actions/attest-sbom',
       sbomInputs: [
         'subject-path: ${{ steps.assets.outputs.exe }}',

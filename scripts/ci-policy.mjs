@@ -11,6 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { createRequire, isBuiltin } from 'node:module'
 import path from 'node:path'
 
+import { RELAY_OUTPUT } from './compile-relay.mjs'
 import { valueImports } from './import-reader.mjs'
 
 const NODE_MODULES_BUDGET = 2_097_152
@@ -27,6 +28,8 @@ const ALLOWED_TOP_LEVEL = new Map([
   ['LICENSE', 'file'],
   ['THIRD_PARTY_LICENSES.md', 'file']
 ])
+// The stdio relay ships beside the app, so no file of its name belongs inside, its source included
+const RELAY_NAME = path.posix.parse(RELAY_OUTPUT).name
 const REQUIRED_FILES = ['LICENSE', 'THIRD_PARTY_LICENSES.md']
 
 const SOURCE_ROOTS = ['src/main', 'src/preload', 'src/shared']
@@ -415,6 +418,11 @@ function checkPackage(args) {
     problems.push(`node_modules/ ${nodeModulesBytes} bytes > budget ${NODE_MODULES_BUDGET}`)
   }
   problems.push(...nativeProblems(leaves, natives))
+  for (const { segments } of leaves) {
+    if (segments.at(-1)?.startsWith(`${RELAY_NAME}.`)) {
+      problems.push(`stdio relay inside the app package: ${segments.join('/')}`)
+    }
+  }
   if (rendererFiles === 0) problems.push('no file under out/renderer/')
   if (leaves.length === 0) problems.push('0 entries scanned')
 

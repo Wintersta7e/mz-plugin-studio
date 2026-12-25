@@ -5,10 +5,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { RELAY_OUTPUT, RELAY_SOURCE } from '../../scripts/compile-relay.mjs'
 import { ownImportScanners } from '../helpers/import-scanners'
 import type { ExitStatus } from '../helpers/exit-status'
 
 const SCRIPT = path.resolve('scripts/ci-policy.mjs')
+const RELAY = path.posix.basename(RELAY_OUTPUT)
+const RELAY_CODE = path.posix.basename(RELAY_SOURCE)
 
 // A file the archive lists but keeps beside itself
 class Unpacked {
@@ -283,6 +286,37 @@ describe('ci-policy package: what lies outside the archive', () => {
 
     expect(lines(out)).toContain('renderer files 0')
     expect(lines(out)).toContain('FAIL no file under out/renderer/')
+    expect(status).toBe(1)
+  })
+})
+
+describe('ci-policy package: the stdio relay', () => {
+  afterEach(removeTemporaryDirectories)
+
+  it.each<[string, AsarTree, string]>([
+    [
+      'the compiled relay among the app code',
+      {
+        ...ALLOWED,
+        out: { main: { 'index.js': 1000, [RELAY]: 9 }, renderer: { 'index.html': RENDERER } }
+      },
+      `out/main/${RELAY}`
+    ],
+    [
+      'the compiled relay beside the archive',
+      { ...ALLOWED, resources: { 'icon.png': 200, [RELAY]: new Unpacked(9) } },
+      `resources/${RELAY}`
+    ],
+    [
+      "the relay's source",
+      { ...ALLOWED, resources: { 'icon.png': 200, relay: { [RELAY_CODE]: 9 } } },
+      `resources/relay/${RELAY_CODE}`
+    ]
+  ])('rejects %s', (_name, tree, file) => {
+    const { status, out } = checkAsar(tree)
+
+    expect(lines(out)).toContain(`FAIL stdio relay inside the app package: ${file}`)
+    expect(lines(out)).toContain('ci-policy package: FAILED (1 problems)')
     expect(status).toBe(1)
   })
 })
