@@ -24,6 +24,16 @@ const KEYWORDS: ReadonlySet<string> = new Set(
   } satisfies Record<keyof McpSchema, true>)
 )
 
+/**
+What may stand beside `$ref`: the check goes on with the schema it names, and with nothing else
+*/
+const BESIDE_REFERENCE: ReadonlySet<string> = new Set(['$ref', 'description'])
+
+/**
+What may not stand beside `oneOf`: the check looks into a value by its forms alone
+*/
+const INSIDE_KEYWORDS = ['properties', 'required', 'additionalProperties', 'items'] as const
+
 type Definitions = Readonly<Record<string, McpSchema>>
 
 /**
@@ -48,12 +58,30 @@ function resolved(schema: McpSchema, definitions: Definitions): McpSchema {
 }
 
 /**
-Throws when any part of `schema` has a keyword the check would pass over, or a reference to nothing
+Throws when a keyword of `schema` is one the check would pass over because of another one
+*/
+function assertNothingHidden(schema: McpSchema, definitions: Definitions): void {
+  const { $ref, oneOf } = schema
+  if ($ref !== undefined) {
+    const beside = Object.keys(schema).find((keyword) => !BESIDE_REFERENCE.has(keyword))
+    if (beside !== undefined) throw new Error(`Unsupported schema keyword beside $ref: ${beside}`)
+    if (resolved(schema, definitions).$ref !== undefined) {
+      throw new Error(`Schema reference to another one: ${$ref}`)
+    }
+  }
+  const beside = INSIDE_KEYWORDS.find((keyword) => schema[keyword] !== undefined)
+  if (oneOf !== undefined && beside !== undefined) {
+    throw new Error(`Unsupported schema keyword beside oneOf: ${beside}`)
+  }
+}
+
+/**
+Throws when any part of `schema` asks for something the check would pass over, or refers to nothing
 */
 export function assertSubset(schema: McpSchema, definitions = schema.$defs ?? {}): void {
   const unknown = Object.keys(schema).find((keyword) => !KEYWORDS.has(keyword))
   if (unknown !== undefined) throw new Error(`Unsupported schema keyword: ${unknown}`)
-  resolved(schema, definitions)
+  assertNothingHidden(schema, definitions)
   const { properties = {}, $defs = {}, oneOf = [], items = {}, additionalProperties } = schema
   const inner = [...Object.values(properties), ...Object.values($defs), ...oneOf]
   if (schema.items !== undefined) inner.push(items)

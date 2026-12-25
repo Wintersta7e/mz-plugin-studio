@@ -109,6 +109,16 @@ const KEYWORDS: [string, McpSchema, unknown, unknown, string][] = [
   ]
 ]
 
+/**
+Keywords about what is inside a value, each with a schema that has it
+*/
+const STRUCTURE = {
+  properties: { properties: { b: { type: 'string' } } },
+  required: { required: ['b'] },
+  additionalProperties: { additionalProperties: false },
+  items: { items: { type: 'string' } }
+} as const satisfies Partial<Record<keyof McpSchema, McpSchema>>
+
 const edits = (operation: object): object => ({ tabId: 't', operations: [operation] })
 const wrongType = (value: unknown): unknown => (typeof value === 'string' ? 7 : 'x')
 
@@ -187,6 +197,42 @@ describe('check of a value against a schema', () => {
     expect(checkSchema(inputSchema, edits({ op: 'formatDisk' }))).toBe(
       '/operations/0 has none of the forms it may take'
     )
+  })
+})
+
+describe('guard of the schemas the check reads', () => {
+  it.each<[string, McpSchema, string]>([
+    [
+      'a keyword beside a reference',
+      { $ref: '#/$defs/name', minLength: 3 },
+      'Unsupported schema keyword beside $ref: minLength'
+    ],
+    [
+      'a reference to a reference',
+      { $ref: '#/$defs/alias' },
+      'Schema reference to another one: #/$defs/alias'
+    ],
+    ...(['properties', 'required', 'additionalProperties', 'items'] as const).map(
+      (keyword): [string, McpSchema, string] => [
+        `${keyword} beside oneOf`,
+        { oneOf: [{ type: 'object' }], ...STRUCTURE[keyword] },
+        `Unsupported schema keyword beside oneOf: ${keyword}`
+      ]
+    )
+  ])('refuses %s, as it would pass over a part of the schema', (_name, part, problem) => {
+    expect.assertions(2)
+
+    const $defs: McpSchema['$defs'] = {
+      name: { type: 'string' },
+      alias: { $ref: '#/$defs/name', description: 'Another name' }
+    }
+
+    expect(() => {
+      assertSubset({ properties: { a: part }, $defs })
+    }).toThrow(problem)
+    expect(() => {
+      assertSubset({ properties: { a: { $ref: '#/$defs/name', description: 'Fine' } }, $defs })
+    }).not.toThrow()
   })
 })
 
