@@ -10,6 +10,7 @@ import type {
 import { type AnnotationBlock, findAnnotationBlocks } from '../../shared/annotation-blocks'
 import { COMPACT_PARAM_TAG } from '../../shared/compact-param'
 import { camelCase } from '../../shared/naming'
+import { mapCodeLines } from '../../shared/override-extractor'
 import {
   CUSTOM_CODE_MARKER,
   NO_CUSTOM_CODE,
@@ -339,10 +340,7 @@ function extractCustomCode(codeBody: string, parameters: readonly PluginParamete
 
   const lines = codeBody.split('\n').slice(head.split('\n').length - 1, -1)
   if (lines.at(-1)?.trim() === '') lines.pop()
-  return lines
-    .map((line) => line.replace(/^ {1,4}/, ''))
-    .join('\n')
-    .replace(/\r$/, '')
+  return mapCodeLines(lines.join('\n'), (line) => line.replace(/^ {1,4}/, '')).replace(/\r$/, '')
 }
 
 function parseMeta(content: string, header: string, languages: [string, string][]): ParsedMeta {

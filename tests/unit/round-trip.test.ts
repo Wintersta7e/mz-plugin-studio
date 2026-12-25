@@ -796,6 +796,9 @@ const STUDIO_1_6 = [
 ].join('\n')
 const STUDIO_OWN = '\nif (speed) {\n  ran(speed);\n}\n'
 
+// The command the studio registers for the header, which does nothing yet
+const HEAL_STUB = "PluginManager.registerCommand('Acts', 'heal', () => {});"
+
 // A struct whose name no struct block can have is read as a comment in the code
 const READABLE_ENTRIES = GENERATOR_ENTRIES.filter(({ def }) =>
   def.structs.every(({ name }) => /^\w+$/.test(name))
@@ -842,6 +845,36 @@ describe('opening a file the studio wrote', () => {
     const header = ACTS_HEADER.replace('@param speed', '@param pace')
 
     expect(open(header + STUDIO_1_6, 'Acts.js').customCode).toBe(STUDIO_1_6)
+  })
+
+  it.each([
+    ['a template literal', '  const text = `one\n  two\n\n   \n\tthree`;\n  ran(text);'],
+    [
+      'a string continued with a backslash',
+      "  const text = 'one\\\n  two\\\n   \\\n';\n  ran(text);"
+    ],
+    [
+      'code and a template literal inside one',
+      '  const text = `one\n${[1, 2]\n  .map((n) => `\n  ${n}\n `)\n  .join()}\n  two`;\n  ran(text);'
+    ]
+  ])('leaves the lines inside %s as they are', (_what, own) => {
+    for (const customCode of [own, own.replaceAll('\n', '\r\n')]) {
+      const plugin = { ...open(ACTS_HEADER + STUDIO_1_6, 'Acts.js'), customCode }
+      const saved = generatePlugin(plugin)
+      const again = open(saved, 'Acts.js')
+
+      expect(acts(saved)).toStrictEqual(
+        acts(`${ACTS_HEADER}(() => {\n${customCode}\n})();\n${HEAL_STUB}`)
+      )
+      expect(again.customCode).toBe(customCode)
+      expect(generatePlugin(again)).toBe(saved)
+    }
+  })
+
+  it('keeps the spaces an older version put into a text', () => {
+    const file = STUDIO_1_6.replace('ran(speed);', 'ran(`a\n    b`);')
+
+    expect(ownCode(file)).toBe(STUDIO_OWN.replace('ran(speed);', 'ran(`a\n    b`);'))
   })
 
   it('keeps a command added in raw mode', () => {

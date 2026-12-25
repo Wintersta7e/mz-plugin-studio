@@ -12,6 +12,7 @@ import {
 } from '../../src/main/services/plugin-parser'
 import { ProjectParser } from '../../src/main/services/project-parser'
 import { scanLiterals } from '../../src/shared/override-extractor'
+import { CUSTOM_CODE_MARKER } from '../../src/shared/studio-body'
 import { BOM, LINE_SEPARATOR, NO_BREAK_SPACE } from '../helpers/characters'
 
 const BOUND_MS = 250
@@ -91,6 +92,13 @@ const LEGS: [string, (size: number) => string][] = [
     `studio lines, ${run}`,
     (size) => STUDIO_START + before + piece.repeat(size / piece.length) + after + '\n})();'
   ]),
+  [
+    'texts over several lines below the studio lines',
+    (size) =>
+      `${STUDIO_START}\n${CUSTOM_CODE_MARKER}\n` +
+      '    `\n    ` + "\\\n    ";\n'.repeat(size / 24) +
+      '\n})();'
+  ],
   ['help', (size) => '/*:\n * @help' + '\n '.repeat(size / 2) + '\n */\n'],
   [
     'language help',
@@ -151,7 +159,8 @@ describe('parse time of help text and tag values', () => {
   })
 })
 
-// The parser does not look for literals; an edit of a command's name in the code does
+// The parser looks for literals only in the code of a file the studio wrote; an edit of a
+// command's name looks for them in any code
 describe('scan time of the literals in code', () => {
   it.each(COMMAND_RUNS)('%s ramp stays within the bound', (run, piece) => {
     expect.hasAssertions()

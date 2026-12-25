@@ -14,7 +14,7 @@ import {
 } from './header'
 import { camelCase } from '../../../../shared/naming'
 import { ownNameDeclaration } from './own-name'
-import { stripCommentsOnly } from '../../../../shared/override-extractor'
+import { mapCodeLines, stripCommentsOnly } from '../../../../shared/override-extractor'
 import { CUSTOM_CODE_MARKER, NO_CUSTOM_CODE, isDivider } from '../../../../shared/studio-body'
 
 /**
@@ -144,15 +144,14 @@ function parameterParsingLines(parameters: readonly PluginParameter[]): string[]
 }
 
 /**
-The user's code indented into the IIFE, or a placeholder comment when there is none.
+The user's code indented into the IIFE, its texts over several lines left as they are, or a
+placeholder comment when there is none.
 */
 function customCodeLines(customCode = ''): string[] {
   if (customCode.trim() === '') return [NO_CUSTOM_CODE]
   // Indent the custom code properly — always add 4-space base indent for IIFE nesting
-  const customLines = customCode
-    .split('\n')
-    .map((customLine) => (customLine.trim() === '' ? '' : `    ${customLine}`))
-  return [CUSTOM_CODE_MARKER, ...customLines]
+  const indented = mapCodeLines(customCode, (line) => (line.trim() === '' ? '' : `    ${line}`))
+  return [CUSTOM_CODE_MARKER, indented]
 }
 
 /**

@@ -57,17 +57,17 @@
     // ========== Custom Plugin Code ==========
     function shader(steps) {
       return `#version 300 es
-    precision mediump float;
+precision mediump float;
 
-      void main() {
-    ${steps
-      .map((step) => `    ${step};`)
-      .join('\n')}
-      }`
+  void main() {
+${steps
+  .map((step) => `    ${step};`)
+  .join('\n')}
+  }`
     }
 
     const hint = 'Press OK \
-      to go on, \
-    or Cancel to stay'
+  to go on, \
+or Cancel to stay'
 
 })();

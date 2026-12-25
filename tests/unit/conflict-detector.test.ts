@@ -498,6 +498,21 @@ describe(scanLiterals, () => {
     })
   })
 
+  it('reads a string on over a line that ends with a backslash, whatever the line end', () => {
+    expect({
+      lf: scanLiterals("'a\\\nb' + c"),
+      crlf: scanLiterals("'a\\\r\nb' + c"),
+      unclosed: scanLiterals("'a\\\r\nb\r\n'c'")
+    }).toStrictEqual({
+      lf: [{ kind: 'string', start: 0, end: 6 }],
+      crlf: [{ kind: 'string', start: 0, end: 7 }],
+      unclosed: [
+        { kind: 'string', start: 0, end: 7 },
+        { kind: 'string', start: 8, end: 11 }
+      ]
+    })
+  })
+
   it('reads a slash after an index, an increment or an unmatched parenthesis as division', () => {
     expect({
       index: scanLiterals('a[0] / 2 / b'),

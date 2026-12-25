@@ -81,13 +81,15 @@ interface ScanState {
 }
 
 /**
-Index one past a string literal opened at `start`; a line break ends an unclosed one.
+Index one past a string literal opened at `start`; a line break ends an unclosed one, but not
+one after a backslash, a CRLF included.
 */
 function stringEnd(code: string, start: number): number {
   const quote = code.charAt(start)
   let at = start + 1
   while (at < code.length && code.charAt(at) !== quote && !LINE_BREAK.test(code.charAt(at))) {
-    at += code.charAt(at) === '\\' ? 2 : 1
+    if (code.startsWith('\\\r\n', at)) at += 3
+    else at += code.charAt(at) === '\\' ? 2 : 1
   }
   return Math.min(at + 1, code.length)
 }
@@ -318,6 +320,27 @@ export function scanLiterals(code: string): readonly LiteralRange[] {
     else scanCode(state)
   }
   return state.ranges
+}
+
+/**
+`code` with each line replaced by what `change` makes of it, but for the lines that begin inside a
+template literal or a string: those are text, and what stands at their start is part of it.
+*/
+export function mapCodeLines(code: string, change: (line: string) => string): string {
+  const texts = scanLiterals(code)
+    .filter(({ kind }) => kind === 'template' || kind === 'string')
+    .values()
+  let text = texts.next().value
+  let next = 0
+  return code
+    .split('\n')
+    .map((line) => {
+      const start = next
+      next += line.length + 1
+      while (text !== undefined && text.end <= start) text = texts.next().value
+      return text !== undefined && text.start < start ? line : change(line)
+    })
+    .join('\n')
 }
 
 /**
