@@ -2,7 +2,8 @@
 // tab it names and no other; a list with one operation that cannot be made changes nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { editPlugin } from '../../src/renderer/src/lib/mcp/edit-tools'
-import { generateCommandSkeleton } from '../../src/renderer/src/lib/generator'
+import { generateCommandSkeleton, generatePlugin } from '../../src/renderer/src/lib/generator'
+import { outputOfTab } from '../../src/renderer/src/lib/raw-mode'
 import {
   commitPending,
   startHistoryRecording,
@@ -715,4 +716,38 @@ describe('edit_plugin of a plugin read from a file', () => {
     await expect(isReadOnly(operation, FROM_FILE)).resolves.toBe(true)
     await expect(isReadOnly(operation, {})).resolves.toBe(false)
   })
+})
+
+describe('edit_plugin: a new name of an argument', () => {
+  beforeEach(prepare)
+
+  afterEach(finish)
+
+  it.each([
+    ['on', true],
+    ['off', false]
+  ])(
+    'reaches the header but not where the code reads it, with raw mode %s',
+    async (_, isRawMode) => {
+      expect.assertions(4)
+
+      const customCode =
+        "PluginManager.registerCommand(PLUGIN_NAME, 'run', (args) => walk(Number(args.speed)))"
+      const made = pluginNamed('behind', { customCode })
+      const file = { importedFrom: 'behind.js', rawSource: generatePlugin(made) }
+      usePluginStore.getState().openPlugin(isRawMode ? { ...made, ...file } : made)
+
+      await expect(
+        edit([{ op: 'updateCommandArg', commandId: 'c1', argId: 'a1', changes: { name: 'pace' } }])
+      ).resolves.toMatchObject({ ok: true })
+
+      const tab = behind()
+      const output = tab === undefined ? undefined : outputOfTab(tab)
+      const code = output?.ok === true ? output.code : ''
+
+      expect(code).toContain('@arg pace')
+      expect(code).toContain('args.speed')
+      expect(code).not.toContain('args.pace')
+    }
+  )
 })

@@ -91,7 +91,7 @@ describe('what the MCP tools say of themselves', () => {
     '%s tells that a new name does not reach the code in raw mode',
     (tool) => {
       expect(MCP_TOOL_DESCRIPTORS[tool].description).toMatch(
-        /In raw mode .* new name of a parameter or a command does not reach the code, so one the code uses must keep its name until then\./
+        /In raw mode .* new name of a parameter, a command or an argument does not reach the code, so one the code uses must keep its name until then\./
       )
     }
   )
@@ -104,7 +104,8 @@ describe('what the MCP tools say of themselves', () => {
     [
       'updateParameter',
       /^With raw mode off, a new name also renames .*constant, but not where the custom code uses it\./
-    ]
+    ],
+    ['updateCommandArg', /^A new name does not change where the custom code reads the argument\.$/]
   ])('edit_plugin tells what a new name in %s changes in the code, and when', (op, told) => {
     const { operations } = MCP_TOOL_DESCRIPTORS.edit_plugin.inputSchema.properties
     const form = operations.items?.oneOf?.find(({ properties }) => properties?.['op']?.const === op)

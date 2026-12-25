@@ -610,6 +610,7 @@ const OPERATION_NOTES: Readonly<Record<string, string>> = {
     'With raw mode off, a new name also replaces the old one where the custom code registers the command in the form the studio writes.',
   addCommand:
     "Adds the command to the header only. Its code goes into the custom code: PluginManager.registerCommand(PLUGIN_NAME, 'name', args => { ... })",
+  updateCommandArg: 'A new name does not change where the custom code reads the argument.',
   setCustomCode: `Replaces all of the custom code. ${CODE_PLACE}`,
   replaceCode:
     'Replaces one piece of the custom code: oldText, which the code must have exactly once, with newText. Take oldText from get_plugin, with its indentation; generate_code indents the code further. Line ends need not match.',
@@ -728,7 +729,7 @@ const REPLACES = { readOnlyHint: false, destructiveHint: true, openWorldHint: fa
 What raw mode means for a client, for each tool that gives it a plugin in raw mode or edits one
 */
 const RAW_MODE =
-  'In raw mode an imported plugin keeps its code and its translated texts as the file has them. Its header, parameters, commands and structs can be edited if the file has a main annotation block; its code only after the user has turned raw mode off. A new name of a parameter or a command does not reach the code, so one the code uses must keep its name until then.'
+  'In raw mode an imported plugin keeps its code and its translated texts as the file has them. Its header, parameters, commands and structs can be edited if the file has a main annotation block; its code only after the user has turned raw mode off. A new name of a parameter, a command or an argument does not reach the code, so one the code uses must keep its name until then.'
 
 const NEXT_PAGE =
   'In pages: items has the part of the list from offset on, and total is how long the list is. Call again with nextOffset as offset until an answer has none.'
