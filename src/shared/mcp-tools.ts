@@ -59,14 +59,6 @@ Most characters of JSON the window's answer to a call may have: one value and wh
 export const MCP_MAX_RESULT_CHARS = MCP_MAX_VALUE_CHARS + 2048
 
 /**
-Most characters the answer to a client may have. It holds a value twice, once as an object and once
-as text, where escaping it a second time at most doubles it. A limit the others add up to: nothing
-cuts an answer to it.
-@internal exported for tests
-*/
-export const MCP_MAX_RESPONSE_CHARS = 3 * MCP_MAX_VALUE_CHARS + 4096
-
-/**
 Most calls that wait while another one runs: a client may send a whole batch of them at once
 */
 export const MCP_QUEUE_CAP = 32

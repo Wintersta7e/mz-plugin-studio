@@ -17,7 +17,6 @@ import { lineWindow, pageWithin } from '../../src/renderer/src/lib/mcp/value-cap
 import { usePluginStore, useProjectStore, useUIStore } from '../../src/renderer/src/stores'
 import {
   MCP_INSTRUCTIONS,
-  MCP_MAX_RESPONSE_CHARS,
   MCP_MAX_VALUE_CHARS,
   MCP_PROTOCOL_VERSIONS,
   MCP_TOOL_DESCRIPTORS,
@@ -850,6 +849,12 @@ describe('a tab that is not open', () => {
   )
 })
 
+/**
+Most characters the answer to a client may have. It holds a value twice, once as an object and once
+as text, where escaping it a second time at most doubles it.
+*/
+const MOST_RESPONSE_CHARS = 3 * MCP_MAX_VALUE_CHARS + 4096
+
 describe('the size of an answer', () => {
   beforeEach(prepare)
 
@@ -890,7 +895,7 @@ describe('the size of an answer', () => {
     // The parts are as large as they may be, not merely small
     expect(largest.value).toBeGreaterThan(MCP_MAX_VALUE_CHARS * 0.9)
     expect(largest.value).toBeLessThanOrEqual(MCP_MAX_VALUE_CHARS)
-    expect(largest.response).toBeLessThanOrEqual(MCP_MAX_RESPONSE_CHARS)
+    expect(largest.response).toBeLessThanOrEqual(MOST_RESPONSE_CHARS)
     expect(published).toBeLessThanOrEqual(MCP_MAX_VALUE_CHARS)
   })
 })
