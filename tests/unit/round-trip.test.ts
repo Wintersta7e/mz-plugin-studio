@@ -511,6 +511,45 @@ describe('saving an imported plugin with raw mode off', () => {
       reads: count(out, 'PluginManager.parameters(')
     }).toStrictEqual({ problem: null, reads: 1 })
   })
+
+  it.each([
+    ['is called through .call(this)', '(function () {', '}).call(this);'],
+    ['is called behind a !', '!function () {', '}();'],
+    ['is called inside its bracket', '(function () {', '}());'],
+    ['is given values', '(function ($) {', '})(window);'],
+    ['is async', '(async () => {', '})();'],
+    ['has code after it', '(() => {', '})();\nlast();'],
+    ['has another function after it', '(() => {', '})();\n(() => {\n  last();\n})();']
+  ])('writes each statement once when the function around the code %s', (_what, start, end) => {
+    const file = 'Wrapped.js'
+    const source = [
+      '/*:\n * @target MZ\n * @plugindesc Wrapped\n * @param speed\n * @command heal\n */',
+      start,
+      "  const params = PluginManager.parameters('Wrapped');",
+      "  PluginManager.registerCommand('Wrapped', 'heal', () => { gain(); });",
+      '  after();',
+      end,
+      ''
+    ].join('\n')
+
+    for (const text of [source, source.replaceAll('\n', '\r\n')]) {
+      const out = generatePlugin({ ...open(text, file), importedFrom: file })
+
+      expect({
+        problem: compileCheck(out, file),
+        reads: count(out, 'PluginManager.parameters('),
+        after: count(out, 'after();'),
+        last: count(out, 'last();'),
+        reopened: open(out, file).customCode?.includes('after();')
+      }).toStrictEqual({
+        problem: null,
+        reads: 1,
+        after: 1,
+        last: count(source, 'last();'),
+        reopened: true
+      })
+    }
+  })
 })
 
 // ---- The plugin version ----

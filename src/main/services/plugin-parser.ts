@@ -9,6 +9,7 @@ import type {
 } from '../../shared/types/plugin'
 import { type AnnotationBlock, findAnnotationBlocks } from '../../shared/annotation-blocks'
 import { COMPACT_PARAM_TAG } from '../../shared/compact-param'
+import { stripCommentsAndStrings } from '../../shared/override-extractor'
 
 interface ParsedMeta {
   name: string
@@ -285,41 +286,172 @@ Extract custom code from the code body.
 This attempts to find user-written code after the boilerplate sections
 (parameter parsing and command registration).
 
-Heuristics used:
-1. Unwrap IIFE wrapper if present, so heuristics work on inner content
-2. Look for common markers like "// Custom", "// Plugin code", etc.
-3. Look for code after the last PluginManager.registerCommand block
-4. Look for code after PluginManager.parameters parsing
-5. If no boilerplate detected, return the entire (unwrapped) body
+The function a plugin wraps its code in is taken off, and nothing of it is left behind. Where
+taking it off could change what the code does, because it is given values, has a name or is async,
+or because more code follows it, only the boilerplate is cut out of it.
 
 Found boilerplate with nothing after it gives ''.
 */
 function extractCustomCode(codeBody: string): string {
-  if (!codeBody) return ''
+  // Literals and comments are blanked at the same length, so an index holds in both
+  const bare = stripCommentsAndStrings(codeBody)
+  const first = wrapperAt(codeBody, bare, 0)
+  let wrapper = first
+  if (first?.comesOff !== true) {
+    const from = findBoilerplate(codeBody)?.from ?? -1
+    const around = wrapperAt(codeBody, bare, statementStart(bare, from))
+    wrapper = around && around.open <= from && from < around.close ? around : undefined
+  }
+  if (wrapper === undefined) {
+    // A wrapper whose brackets cannot be paired is known by its first and last characters only
+    const inner = first === undefined ? unwrapIIFE(codeBody) : null
+    return withoutBoilerplate(inner ?? codeBody).trim()
+  }
 
-  // Unwrap IIFE if present - work with inner content to avoid
-  // trailing })(); contaminating extracted code
-  const workingCode = unwrapIIFE(codeBody) ?? codeBody
-
-  const marked = codeFromMarker(workingCode)
-  if (marked !== undefined) return marked
-
-  // Try to find the end of boilerplate sections: the last registerCommand block, else the
-  // parameter parsing section
-  const lastRegisterCommand = workingCode.lastIndexOf('PluginManager.registerCommand')
-  const afterBoilerplate =
-    lastRegisterCommand === -1
-      ? codeAfterParameters(workingCode)
-      : codeAfterCommand(workingCode, lastRegisterCommand)
-
-  // No boilerplate detected - return the entire working content
-  return afterBoilerplate ?? workingCode.trim()
+  const { start, open, close, end, comesOff } = wrapper
+  const inner = codeBody.slice(open, close)
+  const after = codeBody.slice(end).trim()
+  const custom = withoutBoilerplate(inner)
+  if (custom.trim() === '') return after
+  if (comesOff) return `${withoutBoilerplate(dedent(inner)).trim()}\n${after}`.trim()
+  const lineBreak = custom.trimStart() === custom ? '\n' : ''
+  return codeBody.slice(start, open) + lineBreak + custom + codeBody.slice(close)
 }
 
 /**
-The code from the first explicit custom code marker on, undefined without a marker.
+A function called where it is written: the statement runs from `start` to `end`, the function's
+code from `open` to `close`.
 */
-function codeFromMarker(code: string): string | undefined {
+interface Wrapper {
+  start: number
+  open: number
+  close: number
+  end: number
+  /**
+  Whether its code does the same without it: no code follows, and it only holds the code.
+  */
+  comesOff: boolean
+}
+
+// What may stand before a wrapper's function, and each kind of function up to its code
+const BEFORE_FUNCTION = /^(?:(?:[!+~-]|void\b)\s*)?(\(\s*)?/
+const FUNCTION_OPEN = /^(?:async\s+)?function\b[^(){}]*\([^()]*\)\s*\{/
+const ARROW_OPEN = /^(?:async\b\s*)?(?:\([^()]*\)|[\w$]+)\s*=>\s*\{/
+const PLAIN_FUNCTION_OPEN = /^(?:function\s*\(\s*\)|\(\s*\)\s*=>)\s*\{$/
+
+/**
+The wrapper that begins at `from`, such as `(() => {…})()`, `!function () {…}()` or
+`(function () {…}).call(this)`; undefined for any other code and for an empty function. `bare` is
+the code with its literals and comments blanked.
+*/
+function wrapperAt(code: string, bare: string, from: number): Wrapper | undefined {
+  const start = afterSpace(bare, from)
+  const [before = '', bracket] = BEFORE_FUNCTION.exec(bare.slice(start)) ?? []
+  const rest = bare.slice(start + before.length)
+  const [head] = FUNCTION_OPEN.exec(rest) ?? ARROW_OPEN.exec(rest) ?? []
+  if (head === undefined) return undefined
+
+  const open = start + before.length + head.length
+  const close = closeOf(bare, open - 1, '{', '}')
+  const call = close > open ? callAt(bare, close + 1, bracket !== undefined) : undefined
+  if (!call) return undefined
+
+  const given = code.slice(call.values, call.valuesEnd).trim()
+  const isPlain = PLAIN_FUNCTION_OPEN.test(head) && given === (call.isMethod ? 'this' : '')
+  return {
+    start,
+    open,
+    close,
+    end: call.end,
+    comesOff: isPlain && bare.slice(call.end).trim() === ''
+  }
+}
+
+/**
+The call at `from`, right after a function's code: `()`, `.call()` or `.apply()` to the end of its
+statement. A function that stands in a bracket has it closed once, before the call or after it.
+*/
+function callAt(
+  bare: string,
+  from: number,
+  isInBracket: boolean
+): { isMethod: boolean; values: number; valuesEnd: number; end: number } | undefined {
+  const call = /^\s*(\)\s*)?(\.\s*(?:call|apply)\s*)?\(/.exec(bare.slice(from))
+  if (!call) return undefined
+  const values = from + call[0].length
+  const valuesEnd = closeOf(bare, values - 1, '(', ')')
+  const tail = /^\s*(\)\s*)?(?:;|(?=[\w$!~{]|$))/.exec(bare.slice(valuesEnd + 1))
+  if (valuesEnd === -1 || !tail) return undefined
+
+  const closed = [call[1], tail[1]].filter((closer) => closer !== undefined).length
+  return closed === Number(isInBracket)
+    ? { isMethod: call[2] !== undefined, values, valuesEnd, end: valuesEnd + 1 + tail[0].length }
+    : undefined
+}
+
+/**
+The index of the bracket that closes the first one opened from `from` on, -1 without one.
+*/
+function closeOf(bare: string, from: number, opener: string, closer: string): number {
+  let depth = 0
+  for (let index = from; index < bare.length; index++) {
+    const char = bare.charAt(index)
+    if (char === opener) depth++
+    if (char === closer && --depth === 0) return index
+  }
+  return -1
+}
+
+/**
+The index after the last `;` or `}` outside all brackets before `before`, 0 without one.
+*/
+function statementStart(bare: string, before: number): number {
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < before; index++) {
+    const char = bare.charAt(index)
+    if ('([{'.includes(char)) depth++
+    if (')]}'.includes(char)) depth--
+    if (depth === 0 && (char === ';' || char === '}')) start = index + 1
+  }
+  return start
+}
+
+/**
+Where the last boilerplate begins, and where the code after it does.
+*/
+interface Boilerplate {
+  from: number
+  to: number
+}
+
+/**
+The code after its boilerplate, all of it when it has none.
+*/
+function withoutBoilerplate(code: string): string {
+  return code.slice(findBoilerplate(code)?.to ?? 0)
+}
+
+/**
+Heuristics used:
+1. Look for common markers like "// Custom", "// Plugin code", etc.
+2. Look for the last PluginManager.registerCommand block
+3. Look for PluginManager.parameters parsing
+*/
+function findBoilerplate(code: string): Boilerplate | undefined {
+  const marker = findMarker(code)
+  if (marker !== undefined) return { from: marker, to: marker }
+
+  const from = code.lastIndexOf('PluginManager.registerCommand')
+  if (from === -1) return findParameterReads(code)
+  const length = findBlockEnd(code.slice(from))
+  return length === -1 ? undefined : { from, to: from + length }
+}
+
+/**
+The index of the first explicit custom code marker, undefined without a marker.
+*/
+function findMarker(code: string): number | undefined {
   const customMarkers = [
     /\/\/\s*custom\s*(?:plugin\s*)?code/i,
     /\/\/\s*your\s*code\s*here/i,
@@ -331,46 +463,33 @@ function codeFromMarker(code: string): string | undefined {
 
   for (const marker of customMarkers) {
     const match = code.match(marker)
-    if (match?.index !== undefined) {
-      return code.slice(match.index).trim()
-    }
+    if (match?.index !== undefined) return match.index
   }
   return undefined
 }
 
 /**
-The code after the registerCommand block that starts at `start`, '' when nothing follows it;
-undefined when the block has no end.
-*/
-function codeAfterCommand(code: string, start: number): string | undefined {
-  const length = findBlockEnd(code.slice(start))
-  return length === -1 ? undefined : code.slice(start + length).trim()
-}
-
-/**
-The code after the line of the last parameter read, '' when nothing follows it; undefined
-without a parameter read.
+The last parameter read, up to the end of its line; undefined without a parameter read.
 Matches various patterns: params["x"], parameters["x"], PluginManager.parameters(...)
 */
-function codeAfterParameters(code: string): string | undefined {
+function findParameterReads(code: string): Boilerplate | undefined {
   const paramsEndMarkers = [
     /const\s+\w+\s*=\s*(?:params|parameters|param)\[["']/g,
     /PluginManager\.parameters\(/g,
     /PluginManagerEx\.createParameter\(/g
   ]
 
-  let lastParamLine: number | undefined
+  let last: Boilerplate | undefined
   for (const marker of paramsEndMarkers) {
     let match: RegExpExecArray | null
     while ((match = marker.exec(code)) !== null) {
       // A read on the last line ends where the code ends
       const lineEnd = code.indexOf('\n', match.index)
-      const end = lineEnd === -1 ? code.length : lineEnd
-      if (lastParamLine === undefined || end > lastParamLine) lastParamLine = end
+      const to = lineEnd === -1 ? code.length : lineEnd
+      if (last === undefined || to > last.to) last = { from: match.index, to }
     }
   }
-
-  return lastParamLine === undefined ? undefined : code.slice(lastParamLine + 1).trim()
+  return last
 }
 
 /**
@@ -423,11 +542,13 @@ function unwrapIIFE(code: string): string | null {
 
   // Extract inner content between opening { and closing }
   const innerStart = start + iifeOpen[0].length
-  if (innerEnd <= innerStart) return null
+  return innerEnd <= innerStart ? null : dedent(code.slice(innerStart, innerEnd))
+}
 
-  const inner = code.slice(innerStart, innerEnd)
-
-  // Dedent: find the minimum indentation and remove it
+/**
+The code trimmed and without the indentation all its lines share.
+*/
+function dedent(inner: string): string {
   const lines = inner.split('\n')
   let minIndent = Infinity
   for (const line of lines) {

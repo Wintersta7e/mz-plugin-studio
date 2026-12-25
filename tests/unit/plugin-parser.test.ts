@@ -873,6 +873,125 @@ PluginManager.registerCommand('Test', 'DoThing', () => { run() ${end}${block}
   })
 })
 
+const COMMAND = "PluginManager.registerCommand('Test', 'DoThing', () => { run() })"
+const BRACKETS_IN_LITERALS = [
+  "text('})();')",
+  "text(`})(); ${'}'}`)",
+  String.raw`text(/[}\])]\)\(/)`,
+  'text() // })();',
+  '/* }(); */ text()'
+].join('\n')
+
+/**
+The custom code of a file with this code; both results when the kind of line end changes it.
+*/
+function customCodeOf(code: string): string | undefined {
+  const content = `${HEADER}\n${code}\n`
+  const custom = codeOf(content)
+  const fromCrlf = codeOf(content.replaceAll('\n', '\r\n'))?.replaceAll('\r\n', '\n')
+  return fromCrlf === custom ? custom : `LF: ${custom ?? ''}\nCRLF: ${fromCrlf ?? ''}`
+}
+
+describe('pluginParser: the function around the code', () => {
+  const HOLDING_ONLY: [string, string, string][] = [
+    ['(function () {…})()', '(function () {', '})();'],
+    ['(() => {…})() with no semicolon', '(() => {', '})()'],
+    ['(function () {…}())', '(function () {', '}());'],
+    ['!function () {…}()', '!function () {', '}();'],
+    ['+function () {…}()', '+function () {', '}();'],
+    ['void function () {…}()', 'void function () {', '}();'],
+    ['(function () {…}).call(this)', '(function () {', '}).call(this);'],
+    ['(function () {…}).apply(this)', '(function () {', '}).apply(this);'],
+    ['(function () {…}.call(this))', '(function () {', '}.call(this));']
+  ]
+
+  it.each(HOLDING_ONLY)('leaves nothing of %s behind', (_form, open, close) => {
+    const inner = '(() => { inner() })()'
+    const codes: [string, string][] = [
+      [`\n  ${COMMAND};\n  after()\n`, 'after()'],
+      [`${COMMAND};after()`, 'after()'],
+      [`\n  ${COMMAND};\n`, ''],
+      ['\n  after()\n', 'after()'],
+      [`\n  if (a) {\n    ${COMMAND};\n  }\n  after()\n`, 'after()'],
+      [`\n  ${COMMAND};\n${BRACKETS_IN_LITERALS}\n`, BRACKETS_IN_LITERALS],
+      [`\n  ${COMMAND};\n  ${inner}\n`, inner]
+    ]
+
+    expect(codes.map(([code]) => customCodeOf(open + code + close))).toStrictEqual(
+      codes.map(([, custom]) => custom)
+    )
+  })
+
+  it.each([
+    ['is given values', '(function ($, ns) {', '})($, window.Ns || (window.Ns = {}));'],
+    ['is given another this', '(function () {', '}).call(Test);'],
+    ['has a name', '(function main() {', '})();'],
+    ['is an async arrow function', '(async () => {', '})();'],
+    ['is an async function', '(async function () {', '})();'],
+    ['is an arrow function with one name', '(ns => {', '})(Test);']
+  ])('keeps the function whole when it %s', (_what, open, close) => {
+    expect(customCodeOf(`${open}\n  ${COMMAND};\n  after()\n${close}`)).toBe(
+      `${open}\n  after()\n${close}`
+    )
+    expect(customCodeOf(`${open}\n  // Custom code\n  after()\n${close}`)).toBe(
+      `${open}\n// Custom code\n  after()\n${close}`
+    )
+    expect(customCodeOf(`${open}\n  ${COMMAND};\n${close}`)).toBe('')
+    expect(customCodeOf(`${open}\n  after()\n${close}`)).toBe(`${open}\n  after()\n${close}`)
+  })
+})
+
+describe('pluginParser: code beside the function around the code', () => {
+  it('keeps the code after the function, and the function when both hold code', () => {
+    expect(customCodeOf(`(() => {\n  ${COMMAND};\n})();\nlast()`)).toBe('last()')
+    expect(customCodeOf(`(() => {\n  ${COMMAND};\n})()\nlast()`)).toBe('last()')
+    expect(customCodeOf(`(() => {\n  ${COMMAND};\n  after()\n})();\nlast()`)).toBe(
+      '(() => {\n  after()\n})();\nlast()'
+    )
+    expect(customCodeOf(`(() => {\n  ${COMMAND};\n  after()\n})(); // The end`)).toBe(
+      'after()\n// The end'
+    )
+  })
+
+  it('reads two functions one after the other apart', () => {
+    const second = '!function () {\n  second()\n}();'
+
+    expect(customCodeOf(`(() => {\n  ${COMMAND};\n})();\n${second}`)).toBe(second)
+    expect(customCodeOf(`(() => {\n  ${COMMAND};\n  after()\n})();\n${second}`)).toBe(
+      `(() => {\n  after()\n})();\n${second}`
+    )
+    expect(
+      customCodeOf(`(() => {\n  first()\n})();\n(() => {\n  ${COMMAND};\n  after()\n})();`)
+    ).toBe('after()')
+    expect(customCodeOf('(() => {\n  first()\n})();\n(() => {\n  last()\n})();')).toBe(
+      '(() => {\n  first()\n})();\n(() => {\n  last()\n})();'
+    )
+  })
+
+  it.each([
+    ['a statement', 'var Test = {};'],
+    ['a function', 'function test() { run() }'],
+    ["'use strict'", "'use strict';"]
+  ])('leaves nothing of the function behind after %s', (_what, before) => {
+    expect(customCodeOf(`${before}\n(() => {\n  ${COMMAND};\n  after()\n})();`)).toBe('after()')
+  })
+
+  it.each([
+    ['another call of its result', '(() => {\n  first()\n})()();'],
+    ['a value that is used', '(() => {\n  first()\n})() || last();'],
+    ['a function that is not called', '(() => {\n  first()\n});'],
+    ['a call that is not closed', '(() => {\n  first()\n})('],
+    ['a bracket that is not closed', '(function () {\n  first()\n}();'],
+    ['an empty function', '(() => {})();']
+  ])('keeps the code as it is with %s', (_what, code) => {
+    expect(customCodeOf(code)).toBe(code)
+  })
+
+  it('takes the function off code whose own brackets do not pair up', () => {
+    expect(customCodeOf('(() => {\n  if (a) {\n    after()\n})();')).toBe('if (a) {\n  after()')
+  })
+})
+
 describe('pluginParser: real-world plugin', () => {
   it('parses a full-featured plugin header', () => {
     const content = `/*:
