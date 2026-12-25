@@ -189,6 +189,22 @@ export function listAt(value: unknown, ...keys: string[]): unknown[] {
 }
 
 /**
+Every template list_templates gives, page after page
+*/
+export async function listedTemplates(
+  call: (request: McpToolRequest) => Promise<unknown>
+): Promise<unknown[]> {
+  const listed: unknown[] = []
+  let offset: unknown = 0
+  while (typeof offset === 'number') {
+    const value = await call({ tool: 'list_templates', args: { offset } })
+    listed.push(...listAt(value, 'templates', 'items'))
+    offset = field(field(value, 'templates'), 'nextOffset')
+  }
+  return listed
+}
+
+/**
 Sends one message on a connection of its own, as one that is kept may be cut off meanwhile;
 rejects when nothing listens
 */

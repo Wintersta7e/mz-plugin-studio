@@ -10,7 +10,14 @@ import { parse } from 'acorn'
 import type { Browser, BrowserType, Page } from '@playwright/test'
 import { SENTINEL } from '../../tests/helpers/hostile'
 import { OBSERVED } from '../../tests/helpers/mz-conformance'
-import { runRoot, test as base } from '../fixtures/app'
+import {
+  expect,
+  openProject,
+  projectTitle,
+  runRoot,
+  test as base,
+  type LaunchedApp
+} from '../fixtures/app'
 import {
   compareManifests,
   copyProject,
@@ -505,5 +512,23 @@ export const test = base.extend<object, { mz: MzHarness; nwjs: MzHarness }>({
     { scope: 'worker', timeout: 300_000 }
   ]
 })
+
+/**
+Opens the project's copy in the app; a failure names no title, which is the project's own.
+*/
+export async function openCopy({ app, page }: LaunchedApp, copy: string): Promise<void> {
+  await openProject(app, page, copy, { expectLoaded: false })
+  const title = projectTitle(copy)
+  const status = page.getByTestId('status-project')
+  await expect
+    .poll(
+      async () => {
+        const text = await status.textContent()
+        return text?.includes(title) === true
+      },
+      { message: 'the copy opens in the app' }
+    )
+    .toBe(true)
+}
 
 export { expect } from '../fixtures/app'

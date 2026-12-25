@@ -173,7 +173,7 @@ export const authoredDirectory = (): string => path.join(runRoot(), 'mz-authored
 /**
 A plugin the app saved, judged as a generated one is, under the name it was saved by.
 */
-function authoredCase(file: string): MzCase {
+export function authoredCase(file: string): MzCase {
   const stem = stemOf(path.basename(file))
   return judgedCase('authored', `authored:${stem}`, stem, readFileSync(file, 'utf8'))
 }

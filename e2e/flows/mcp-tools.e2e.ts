@@ -45,6 +45,7 @@ import {
   connectClient,
   enableMcp,
   listAt,
+  listedTemplates,
   projectManifest,
   readSettingsFile,
   settingsFile,
@@ -137,20 +138,6 @@ async function checkedCalls(
     used.add(request.tool)
     return value
   }
-}
-
-/**
-Every template list_templates gives, page after page
-*/
-async function listedTemplates(call: Call): Promise<unknown[]> {
-  const listed: unknown[] = []
-  let offset: unknown = 0
-  while (typeof offset === 'number') {
-    const value = await call({ tool: 'list_templates', args: { offset } })
-    listed.push(...listAt(value, 'templates', 'items'))
-    offset = field(field(value, 'templates'), 'nextOffset')
-  }
-  return listed
 }
 
 // What the count of each kind is measured against

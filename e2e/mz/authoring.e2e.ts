@@ -16,9 +16,9 @@ import {
   type TemplateField
 } from '../../src/renderer/src/lib/generator/templates/index'
 import { templateValues } from '../../tests/helpers/mz-conformance'
-import { newPlugin, openProject, pluginsDirectory, projectTitle, save } from '../fixtures/app'
+import { newPlugin, pluginsDirectory, save } from '../fixtures/app'
 import { authoredCases, authoredDirectory } from './cases'
-import { expect, test } from './fixtures'
+import { expect, openCopy, test } from './fixtures'
 
 /**
 The template the test inserts for `category`: its first whose name, searched for, matches no
@@ -117,23 +117,12 @@ const pluginNameOf = (category: TemplateCategory): string =>
 test.describe('authoring through the app', () => {
   test('saves one plugin per template category into the copy', async ({ mz, twin }) => {
     test.setTimeout(300_000)
-    const { app, page } = twin
+    const { page } = twin
     const kept = authoredDirectory()
     rmSync(kept, { recursive: true, force: true })
     mkdirSync(kept, { recursive: true })
 
-    await openProject(app, page, mz.copy, { expectLoaded: false })
-    const title = projectTitle(mz.copy)
-    const status = page.getByTestId('status-project')
-    await expect
-      .poll(
-        async () => {
-          const text = await status.textContent()
-          return text?.includes(title) === true
-        },
-        { message: 'the copy opens in the app' }
-      )
-      .toBe(true)
+    await openCopy(twin, mz.copy)
 
     for (const { id: category } of CATEGORIES) {
       const template = searchedTemplate(category)
