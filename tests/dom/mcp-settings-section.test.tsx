@@ -47,7 +47,7 @@ async function open(status: McpStatus): Promise<ReturnType<typeof userEvent.setu
   render(<SettingsDialog open initialTab="mcp" onOpenChange={vi.fn<(isOpen: boolean) => void>()} />)
   await act(flush)
 
-  expect(region()).toHaveTextContent(mcpStatusText(status).replace('\n', ' '))
+  expect(region()).toHaveTextContent(mcpStatusText(status).replaceAll('\n', ' '))
   return userEvent.setup()
 }
 
