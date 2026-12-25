@@ -28,7 +28,14 @@ const heldAfter = (sought: string, ends: readonly number[], held: number, char: 
 }
 
 /**
+Whether `offset` is between the two halves of one character
+*/
+const isInCharacter = (text: string, offset: number): boolean =>
+  (text.codePointAt(offset - 1) ?? 0) > 0xff_ff
+
+/**
 How many places of `code` have `sought`, those that overlap included, and where the last one ends.
+None begins or ends within a character.
 Reads each text once: to compare them at every place takes hours for long ones that repeat.
 */
 const placesOf = (code: string, sought: string): { matches: number; end: number } => {
@@ -43,7 +50,10 @@ const placesOf = (code: string, sought: string): { matches: number; end: number 
   let end = 0
   for (let index = 0; index < code.length; index += 1) {
     held = heldAfter(sought, ends, held, code.charAt(index))
-    if (held !== sought.length) continue
+    const start = index + 1 - sought.length
+    if (held !== sought.length || isInCharacter(code, start) || isInCharacter(code, index + 1)) {
+      continue
+    }
     matches += 1
     end = index + 1
   }
@@ -51,9 +61,33 @@ const placesOf = (code: string, sought: string): { matches: number; end: number 
 }
 
 /**
+The lines of a text, each with its line end
+*/
+const linesOf = (text: string): string[] => text.split(/(?<=\n)/)
+
+/**
+`newText` in place of `replaced`. A line both have, at the same place from the start or from the end,
+stays as it was; any other gets the line end `end`.
+*/
+function withLineEnds(newText: string, replaced: string, end: string): string {
+  const before = linesOf(replaced)
+  const after = linesOf(withLf(newText))
+  const isKept = (line: string, from: number): boolean => withLf(before[from] ?? '') === line
+  const firstNew = after.findIndex((line, index) => !isKept(line, index))
+  const shift = before.length - after.length
+  return after
+    .map((line, index) => {
+      const from = firstNew === -1 || index < firstNew ? index : index + shift
+      return isKept(line, from) ? before[from] : line.replaceAll('\n', () => end)
+    })
+    .join('')
+}
+
+/**
 How many times the code has `oldText`, places that overlap included, and the code with `newText` in
-its place if that is once. Texts are compared whatever their line ends; the new one gets those of the
-text it replaces, or of the code when that is within a line.
+its place if that is once. Texts are compared whatever their line ends. A line that stays the same
+keeps its own; a new one gets the first there is in the text replaced or after it, else the last
+one before it.
 */
 export function replacedCode(
   code: string,
@@ -65,8 +99,8 @@ export function replacedCode(
   if (matches !== 1) return { matches, code }
   const start = offsetIn(code, endWithLf - sought.length)
   const end = offsetIn(code, endWithLf)
-  const replaced = code.slice(start, end)
-  const isCrlf = (replaced.includes('\n') ? replaced : code).includes('\r\n')
-  const inserted = isCrlf ? withLf(newText).replaceAll('\n', '\r\n') : withLf(newText)
-  return { matches, code: code.slice(0, start) + inserted + code.slice(end) }
+  const before = code.slice(0, start)
+  const [lineEnd] = /\r?\n/.exec(code.slice(start)) ?? /\r?\n(?=[^\n]*$)/.exec(before) ?? ['\n']
+  const inserted = withLineEnds(newText, code.slice(start, end), lineEnd)
+  return { matches, code: before + inserted + code.slice(end) }
 }

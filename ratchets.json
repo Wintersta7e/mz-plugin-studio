@@ -59,7 +59,7 @@
         "src/renderer/src/lib/generator/class-registry.ts": 100,
         "src/renderer/src/lib/generator/naming.ts": 100,
         "src/renderer/src/lib/generator/own-name.ts": 100,
-        "src/renderer/src/lib/generator/custom-code.ts": 9,
+        "src/renderer/src/lib/generator/custom-code.ts": 11,
         "src/renderer/src/lib/generator/rename-command.ts": 2,
         "src/renderer/src/lib/generator/template-registry-loader.ts": 0,
         "src/renderer/src/lib/generator/templates/index.ts": 100,
