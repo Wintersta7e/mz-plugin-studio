@@ -121,12 +121,28 @@ async function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
 const configure = async (change: unknown): Promise<unknown> => invoke('mcp:configure', change)
 
 /**
+The address in an answer of main, or an empty text when it has none
+*/
+const urlOf = (answer: unknown): string =>
+  typeof answer === 'object' && answer !== null && 'url' in answer ? String(answer.url) : ''
+
+/**
 The server's address as main answers it, or an empty text while there is none
 */
 async function address(): Promise<string> {
   await invoke('mcp:status')
   const { url = '' } = await running().status()
   return url
+}
+
+/**
+The address and the key as a user gets them, from the text Copy Connection puts on the clipboard
+*/
+async function copyConnection(): Promise<{ url: string; key: string }> {
+  await invoke('mcp:copy-connection')
+  const text = writeClipboard.mock.lastCall?.[0] ?? ''
+  const [, url = '', key = ''] = /^URL: (.+)\nAuthorization: Bearer (.+)\n$/.exec(text) ?? []
+  return { url, key }
 }
 
 /**
@@ -266,7 +282,11 @@ describe('turning the MCP server on', () => {
     expect(key).toMatch(/^[0-9a-f]{64}$/)
     expect(status).toStrictEqual(listening(url))
     await expect(invoke('mcp:status')).resolves.toStrictEqual(status)
-    await expect(pingStatus(url, key)).resolves.toBe(200)
+
+    const copied = await copyConnection()
+    const ping = await pingStatus(copied.url, copied.key)
+
+    expect({ ...copied, ping }).toStrictEqual({ url, key, ping: 200 })
   })
 
   it('asks again after it was turned off, and keeps the port and the key', async () => {
@@ -325,9 +345,11 @@ describe('turning the MCP server on: what gets in the way', () => {
     expect(answers).toMatchObject([{ state: 'listening' }, { state: 'off' }])
 
     const { enabled, port } = saved()
+    const url = urlOf(answers[0])
 
     expect(enabled).toBe(false)
-    await expect(isAnswered(`http://127.0.0.1:${String(port)}/mcp`)).resolves.toBe(false)
+    expect(url).toBe(`http://127.0.0.1:${String(port)}/mcp`)
+    await expect(isAnswered(url)).resolves.toBe(false)
   })
 
   it('stays off, says why and leaves no server behind when the choice cannot be saved', async () => {
@@ -400,7 +422,7 @@ describe('changing the MCP server while it is on', () => {
   afterEach(finish)
 
   it('takes a new key: the old one and its connections are gone, the address stays', async () => {
-    expect.assertions(4)
+    expect.assertions(5)
 
     await prepare({ enabled: true, key: KEY })
     seen.keys.add(KEY)
@@ -414,14 +436,18 @@ describe('changing the MCP server while it is on', () => {
     const { key } = saved()
 
     expect({ wasOpen, isOldKey: key === KEY }).toStrictEqual({ wasOpen: true, isOldKey: false })
-    await expect(Promise.all([pingStatus(url, KEY), pingStatus(url, key)])).resolves.toStrictEqual([
-      401, 200
-    ])
+
+    const copied = await copyConnection()
+
+    expect(copied).toStrictEqual({ url, key })
+    await expect(
+      Promise.all([pingStatus(url, KEY), pingStatus(url, copied.key)])
+    ).resolves.toStrictEqual([401, 200])
     expect(showMessageBox).not.toHaveBeenCalled()
   })
 
   it('takes a new port when its own is taken', async () => {
-    expect.assertions(4)
+    expect.assertions(5)
 
     const port = await takenPort()
     await prepare({ enabled: true, port, key: KEY })
@@ -442,9 +468,11 @@ describe('changing the MCP server while it is on', () => {
 
     // Whoever holds the old port was sent the old key by every program that still calls there
     const url = await address()
+    const copied = await copyConnection()
 
+    expect(copied).toStrictEqual({ url, key: settings.key })
     await expect(
-      Promise.all([pingStatus(url, KEY), pingStatus(url, settings.key)])
+      Promise.all([pingStatus(url, KEY), pingStatus(url, copied.key)])
     ).resolves.toStrictEqual([401, 200])
   })
 

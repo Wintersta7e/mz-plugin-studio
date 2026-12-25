@@ -46,11 +46,18 @@ export function readSettingsFile(userDataDirectory: string): McpSettingsFile {
 }
 
 /**
-How a client reaches the server that has the state `status`
+How a client reaches the server that has the state `status`: at the address the app gives out,
+which has to be the port that the settings file keeps
 */
 export function accessOf({ url, state }: McpStatus, userDataDirectory: string): McpAccess {
   if (url === undefined) throw new Error(`the MCP server does not listen: ${state}`)
-  const { port, key } = readSettingsFile(userDataDirectory)
+  const port = Number(new URL(url).port)
+  const { port: savedPort, key } = readSettingsFile(userDataDirectory)
+  if (savedPort !== port) {
+    throw new Error(
+      `${MCP_SETTINGS_FILE} has port ${String(savedPort)}, the server ${String(port)}`
+    )
+  }
   return { url, port, key }
 }
 
