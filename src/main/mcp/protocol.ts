@@ -166,11 +166,18 @@ async function answerRequest(
     status: 200,
     body: errorBody(code, reason, id)
   })
+  // What the client asked for is its own text, so the log gets the reason alone
+  const unknown = (code: number, reason: string): MessageAnswer => ({
+    ...failure(code, reason),
+    refusal: reason
+  })
   switch (method) {
     case 'initialize': {
-      const { protocolVersion } = params
+      const { protocolVersion: asked } = params
+      const protocolVersion = isSupported(asked) ? asked : DEFAULT_VERSION
+      dependencies.log.info(`[mcp] Connected, protocol ${protocolVersion}`)
       return result({
-        protocolVersion: isSupported(protocolVersion) ? protocolVersion : DEFAULT_VERSION,
+        protocolVersion,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'mz-plugin-studio', version: dependencies.appVersion }
       })
@@ -183,9 +190,10 @@ async function answerRequest(
     }
     case 'tools/call': {
       const tool = toolNamed(params['name'])
-      if (tool === undefined) return failure(INVALID_PARAMS, 'Unknown tool')
+      if (tool === undefined) return unknown(INVALID_PARAMS, 'Unknown tool')
       const args = params['arguments'] ?? {}
       if (!isRecord(args)) {
+        dependencies.log.info(`[mcp] ${tool}: invalid-arguments`)
         return failure(INVALID_PARAMS, badArguments(tool, 'arguments must be an object'))
       }
       const answer = await answerCall(id, { tool, args }, dependencies)
@@ -193,7 +201,7 @@ async function answerRequest(
       return result(callResult(answer))
     }
     default: {
-      return failure(METHOD_NOT_FOUND, 'Method not found')
+      return unknown(METHOD_NOT_FOUND, 'Method not found')
     }
   }
 }

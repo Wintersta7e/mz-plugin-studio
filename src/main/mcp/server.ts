@@ -243,8 +243,8 @@ export function createMcpServer(dependencies: McpServerDependencies): McpServer 
   const { log } = dependencies
   const current: { server?: Server } = {}
   const connections = createConnections()
-  // Each reason once, so a client cannot fill the log, and again after each start and each new key:
-  // the refusals of before then say nothing about the clients of now
+  // The reasons are the fixed texts of this folder, and each is logged once, so a client cannot fill
+  // the log. A start and a new key begin again: whom they turn away is what the log is read for.
   const loggedReasons = new Set<string>()
   const logOnce = (reason: string): void => {
     if (loggedReasons.has(reason)) return

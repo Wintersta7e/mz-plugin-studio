@@ -17,6 +17,7 @@ import {
 } from '../../src/shared/mcp-tools'
 import {
   ADMITTED,
+  LATEST,
   message,
   PING,
   PONG,
@@ -196,7 +197,8 @@ describe('front door of the MCP server: what it says', () => {
 
     expect(lines).toStrictEqual([
       '[mcp] Refused a request: The access key is missing or wrong',
-      '[mcp] save_plugin: not-ready'
+      '[mcp] save_plugin: not-ready',
+      '[mcp] Refused a request: Unknown tool'
     ])
     expect(lines.join('\n')).not.toMatch(/a1a1|c3c3|my-/)
   })
@@ -380,6 +382,32 @@ describe('log of the MCP server', () => {
   beforeEach(startServer)
 
   afterEach(stopRawClients)
+
+  it.each([
+    ['a client that starts', startWith('2025-06-18'), 'Connected, protocol 2025-06-18'],
+    [
+      'a client that starts with another version',
+      startWith('my-version'),
+      `Connected, protocol ${LATEST}`
+    ],
+    ['an unknown method', { body: message('my/method') }, 'Refused a request: Method not found'],
+    [
+      'an unknown tool',
+      { body: message('tools/call', { name: 'my-tool' }) },
+      'Refused a request: Unknown tool'
+    ],
+    [
+      'arguments that are no object',
+      { body: message('tools/call', { name: 'get_plugin', arguments: ['my-tab'] }) },
+      'get_plugin: invalid-arguments'
+    ]
+  ])('has one line about %s, in its own words', async (_name, sent, line) => {
+    expect.assertions(1)
+
+    await send(sent)
+
+    expect(lines).toStrictEqual([`[mcp] ${line}`])
+  })
 
   it('names each failure by its kind, also after a client that went away', async () => {
     expect.assertions(5)

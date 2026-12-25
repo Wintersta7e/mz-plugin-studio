@@ -1294,6 +1294,22 @@ async function tryFrontDoor(door: McpAccess): Promise<unknown[]> {
 }
 
 /**
+What the app's log says of a client that agreed on a protocol version with it
+*/
+const connected = (version: string): string => `[mcp] Connected, protocol ${version}`
+
+/**
+What the app's log says of the messages below: the reasons of its refusals, and its other lines
+*/
+const PROTOCOL_LOG = {
+  reasons: ['Method not found', 'Unknown tool'],
+  lines: [
+    ...STARTED_WITH.map(([, answered]) => connected(answered)),
+    '[mcp] get_plugin: invalid-arguments'
+  ]
+}
+
+/**
 Sends the messages an official client never would, and those it starts with
 */
 async function tryProtocol(door: McpAccess): Promise<void> {
@@ -1374,13 +1390,13 @@ async function runClientSession(
 }
 
 /**
-Checks what the app's log says of its MCP server: each reason of a refusal once, each call by its
-tool, and nothing a client sent
+Checks what the app's log says of its MCP server: each reason of a refusal once, `others` for the
+rest, and nothing a client sent
 */
 function expectSilentLog(
   { userDataDir }: Release,
   { port, key }: McpAccess,
-  { reasons, called }: { reasons: unknown[]; called: McpToolName[] }
+  { reasons, others }: { reasons: unknown[]; others: string[] }
 ): void {
   const log = readFileSync(path.join(userDataDir, 'logs', 'main.log'), 'utf8')
   const secrets = {
@@ -1403,7 +1419,7 @@ function expectSilentLog(
   const waiting = new Set(['not-ready', 'ok'].map((kind) => `[mcp] get_studio_state: ${kind}`))
   expect(lines.filter((line) => !line.startsWith(refusal) && !waiting.has(line))).toEqual([
     `[mcp] Listening on 127.0.0.1:${String(port)}`,
-    ...called.map((tool) => `[mcp] ${tool}: ok`)
+    ...others
   ])
 }
 
@@ -1469,7 +1485,14 @@ test('release build lets only a client with the key in, on one loopback socket',
     expect(await policy.violations(page)).toEqual([])
     expect(policy.refused).toEqual([])
     expect(pageErrors).toEqual([])
-    expectSilentLog(release, access, { reasons, called })
+    expectSilentLog(release, access, {
+      reasons: [...reasons, ...PROTOCOL_LOG.reasons],
+      others: [
+        ...PROTOCOL_LOG.lines,
+        connected(LATEST),
+        ...called.map((tool) => `[mcp] ${tool}: ok`)
+      ]
+    })
   } finally {
     await release.close()
   }
