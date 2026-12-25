@@ -34,7 +34,9 @@ describe('toastContainer and the focus of the window', () => {
     await waitFor(() => {
       expect(screen.queryByText('About a file')).not.toBeInTheDocument()
     })
-
-    expect(ofWindowFocus(removed)).toStrictEqual(ofWindowFocus(added))
+    // React lets go of the window just after the toast has left the page, not in the same step
+    await waitFor(() => {
+      expect(ofWindowFocus(removed)).toStrictEqual(ofWindowFocus(added))
+    })
   })
 })
