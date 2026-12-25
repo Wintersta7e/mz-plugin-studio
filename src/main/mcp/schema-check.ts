@@ -202,15 +202,40 @@ function fieldProblem(
 }
 
 /**
+The fields a form gives one fixed value, each with that value
+*/
+const constantsOf = ({ properties = {} }: McpSchema): [string, string][] =>
+  Object.entries(properties).flatMap(([name, { const: only }]) =>
+    only === undefined ? [] : [[name, only]]
+  )
+
+/**
 Whether every field a form gives one fixed value has that value: the form the client meant
 */
-function isMeant({ properties = {} }: McpSchema, value: unknown): boolean {
-  const fixed = Object.entries(properties).filter(([, field]) => field.const !== undefined)
-  return (
-    isRecord(value) &&
-    fixed.length > 0 &&
-    fixed.every(([name, field]) => value[name] === field.const)
-  )
+function isMeant(form: McpSchema, value: unknown): boolean {
+  const fixed = constantsOf(form)
+  return isRecord(value) && fixed.length > 0 && fixed.every(([name, only]) => value[name] === only)
+}
+
+const EITHER = new Intl.ListFormat('en-GB', { type: 'disjunction' })
+
+/**
+What a value that has none of `forms` should have been, as far as the forms can be told in short:
+by their types when they say nothing else, or by the one field that names each
+*/
+function formsProblem(forms: readonly McpSchema[], value: unknown, place: Place): string {
+  const types = forms
+    .filter((form) => Object.keys(form).length === 1)
+    .flatMap(({ type }) => (type === undefined ? [] : TYPES[type].name))
+  if (types.length === forms.length) return problemAt(place, `must be ${EITHER.format(types)}`)
+  const constants = forms.flatMap((form) => constantsOf(form))
+  const [name, ...others] = new Set(constants.map(([field]) => field))
+  if (name === undefined || others.length > 0 || constants.length !== forms.length) {
+    return problemAt(place, 'has none of the forms it may take')
+  }
+  if (!isRecord(value)) return problemAt(place, `must be ${TYPES.object.name}`)
+  const names = constants.map(([, only]) => only)
+  return problemAt(inside(place, name), `must be one of ${names.join(', ')}`)
 }
 
 function formProblem(
@@ -219,9 +244,11 @@ function formProblem(
   place: Place
 ): string | undefined {
   const problems = forms.map((form) => problemIn(form, value, place))
-  if (problems.filter((problem) => problem === undefined).length === 1) return undefined
+  const fitting = problems.filter((problem) => problem === undefined).length
+  if (fitting === 1) return undefined
+  if (fitting > 1) return problemAt(place, 'has more than one of the forms it may take')
   const meant = forms.findIndex((form) => isMeant(form, value))
-  return problems[meant] ?? problemAt(place, 'has none of the forms it may take')
+  return problems[meant] ?? formsProblem(forms, value, place)
 }
 
 function problemIn(schema: McpSchema, value: unknown, place: Place): string | undefined {

@@ -269,7 +269,7 @@ test('runs every tool and every edit, writes only on a save, and keeps its key t
   expect(listed.map((template) => field(template, 'id'))).toEqual(templates)
   const { tools } = await client.listTools()
   const editTool = tools.find(({ name }) => name === 'edit_plugin')
-  const operations = listAt(editTool?.inputSchema, '$defs', 'operation', 'oneOf')
+  const operations = listAt(editTool?.inputSchema, 'properties', 'operations', 'items', 'oneOf')
   await useEveryTool(
     call,
     operations.map((operation) => textAt(operation, 'properties', 'op', 'const'))

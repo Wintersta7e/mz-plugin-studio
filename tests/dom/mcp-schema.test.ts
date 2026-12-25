@@ -18,6 +18,7 @@ import {
 import { checkSavedParameter } from '../../src/renderer/src/lib/param-io'
 import type { PluginEditOperation } from '../../src/renderer/src/stores/plugin-edits'
 import { checkCommand, checkStruct } from '../../src/renderer/src/stores/plugin-store'
+import { shrunkSchema } from '../helpers/shrunk-schema'
 
 const PARAMETER: Required<PluginParameter> = {
   id: 'p1',
@@ -49,6 +50,12 @@ const COMMAND: Required<PluginCommand> = {
 const STRUCT: Required<PluginStruct> = { id: 's1', name: 'Pace', parameters: [PARAMETER] }
 
 const definitions = MCP_TOOL_DESCRIPTORS.edit_plugin.inputSchema.$defs ?? {}
+/**
+The form each operation of an edit has
+*/
+const operations =
+  MCP_TOOL_DESCRIPTORS.edit_plugin.inputSchema.properties.operations.items?.oneOf ?? []
+const operationName = ({ properties }: McpSchema): string => properties?.['op']?.const ?? ''
 const fieldsOf = (schema: McpSchema | undefined): string[] =>
   Object.keys(schema?.properties ?? {}).toSorted((a, b) => a.localeCompare(b))
 
@@ -135,10 +142,44 @@ describe('schemas of the MCP tools', () => {
   it('requires each operation to name itself, and no two share a name', () => {
     expect.assertions(2)
 
-    const operations = definitions['operation']?.oneOf ?? []
-    const names = operations.map(({ properties }) => properties?.['op']?.const)
+    const names = operations.map((operation) => operationName(operation))
 
     expect(operations.filter(({ required }) => required?.includes('op') !== true)).toStrictEqual([])
     expect(new Set(names).size).toBe(20)
+  })
+})
+
+describe('schemas of the MCP tools, in a client that shortens them', () => {
+  it('still name every operation of an edit', () => {
+    expect.assertions(4)
+
+    const { text, passes } = shrunkSchema(MCP_TOOL_DESCRIPTORS.edit_plugin.inputSchema)
+    const lost = operations
+      .map((operation) => operationName(operation))
+      .filter((name) => !text.includes(`"enum":["${name}"]`))
+    process.stdout.write(`edit_plugin shortened to ${String(text.length)} characters\n`)
+
+    // Were it short enough as it is, this would show nothing
+    expect(passes).toBeGreaterThan(0)
+    expect(operations.length).toBeGreaterThan(0)
+    expect(lost).toStrictEqual([])
+    expect(text).toContain('"parameterId"')
+  })
+
+  it.each(MCP_TOOLS.filter((tool) => tool !== 'edit_plugin'))('leave %s as it is', (tool) => {
+    expect(shrunkSchema(MCP_TOOL_DESCRIPTORS[tool].inputSchema).passes).toBe(0)
+  })
+
+  it('are not all that says what an edit can do: the description lists it too', () => {
+    expect.assertions(2)
+
+    const { description } = MCP_TOOL_DESCRIPTORS.edit_plugin
+    const listed = operations.map((operation) => {
+      const fields = Object.keys(operation.properties ?? {}).filter((field) => field !== 'op')
+      return `${operationName(operation)} (${fields.join(', ')})`
+    })
+
+    expect(listed.length).toBeGreaterThan(0)
+    expect(listed.filter((entry) => !description.includes(entry))).toStrictEqual([])
   })
 })

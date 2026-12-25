@@ -477,7 +477,8 @@ describe('edit_plugin of a plugin read from a file', () => {
   it('refuses in raw mode exactly what the editor keeps read-only', async () => {
     expect.assertions(4)
 
-    const published = MCP_TOOL_DESCRIPTORS.edit_plugin.inputSchema.$defs?.['operation']?.oneOf ?? []
+    const { operations: list } = MCP_TOOL_DESCRIPTORS.edit_plugin.inputSchema.properties
+    const published = list.items?.oneOf ?? []
     const names = published.map(({ properties }) => properties?.['op']?.const)
     const rows = Object.values(RAW_MODE_KEEPS)
     const operations = rows.map(([operation]) => operation)

@@ -66,6 +66,13 @@ const KEYWORDS: [string, McpSchema, unknown, unknown, string][] = [
     { oneOf: [{ type: 'string' }, { type: 'number' }] },
     1,
     true,
+    'arguments must be a string or a number'
+  ],
+  [
+    'oneOf, told apart by nothing a client can be told',
+    { oneOf: [{ required: ['a'] }, { required: ['b'] }] },
+    { a: 1 },
+    {},
     'arguments has none of the forms it may take'
   ],
   [
@@ -73,7 +80,7 @@ const KEYWORDS: [string, McpSchema, unknown, unknown, string][] = [
     { oneOf: [{ type: 'number' }, { type: 'integer' }] },
     1.5,
     1,
-    'arguments has none of the forms it may take'
+    'arguments has more than one of the forms it may take'
   ],
   [
     'oneOf, the form a const names',
@@ -195,9 +202,33 @@ describe('check of a value against a schema', () => {
     expect(checkSchema(inputSchema, edits({ op: 'removeCommand' }))).toBe(
       '/operations/0/commandId is required'
     )
-    expect(checkSchema(inputSchema, edits({ op: 'formatDisk' }))).toBe(
-      '/operations/0 has none of the forms it may take'
+    expect(checkSchema(inputSchema, edits({ op: 'formatDisk' }))).toMatch(
+      /^\/operations\/0\/op must be one of updateMeta, .*, setCustomCode, /
     )
+  })
+
+  it.each<[string, unknown, RegExp]>([
+    ['no name', { commandId: 'c' }, /^\/operations\/0\/op must be one of updateMeta, /],
+    ['no fields at all', 'removeCommand', /^\/operations\/0 must be an object$/]
+  ])('tells a client what an operation with %s should have been', (_name, operation, problem) => {
+    expect.hasAssertions()
+
+    const { inputSchema } = MCP_TOOL_DESCRIPTORS.edit_plugin
+
+    expect(checkSchema(inputSchema, { tabId: 't', operations: [operation] })).toMatch(problem)
+  })
+
+  it.each([[['a', 'b']], [{ x: 1 }]])('names the types a default of %j can have', (value) => {
+    expect.assertions(2)
+
+    const { inputSchema } = MCP_TOOL_DESCRIPTORS.edit_plugin
+    const parameter = { name: 'a', text: 'A', desc: '', type: 'array', default: value }
+    const { description } = inputSchema.$defs?.['parameter']?.properties?.['default'] ?? {}
+
+    expect(checkSchema(inputSchema, edits({ op: 'addParameter', parameter }))).toBe(
+      '/operations/0/parameter/default must be a string, a number or a boolean'
+    )
+    expect(description).toMatch(/array or struct.*JSON text/)
   })
 })
 

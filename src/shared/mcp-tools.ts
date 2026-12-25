@@ -396,7 +396,10 @@ const parameterFields: McpObjectSchema<Changes<PluginParameter>>['properties'] =
   text: { type: 'string', description: 'The name RPG Maker MZ shows' },
   desc: text,
   type: paramType,
-  default: { oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }] },
+  default: {
+    description: 'For type array or struct: its value as JSON text',
+    oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }]
+  },
   min: { type: 'number' },
   max: { type: 'number' },
   decimals: { type: 'number' },
@@ -581,16 +584,28 @@ const SCHEMA_DEFS = {
       })
     },
     {}
-  ),
-  operation: {
-    oneOf: Object.entries<McpObjectSchema<unknown>>(OPERATION_FIELDS).map(([op, fields]) => ({
-      ...(Object.hasOwn(OPERATION_NOTES, op) && { description: OPERATION_NOTES[op] }),
-      ...fields,
-      properties: { op: { const: op }, ...fields.properties },
-      required: ['op', ...fields.required]
-    }))
-  }
+  )
 } as const satisfies Record<string, McpSchema>
+
+/**
+One operation of an edit. Each form is written where it is used: a client that shortens a long
+schema drops the shared definitions first, and the names of the operations with them.
+*/
+const OPERATION: McpSchema = {
+  oneOf: Object.entries<McpObjectSchema<unknown>>(OPERATION_FIELDS).map(([op, fields]) => ({
+    ...(Object.hasOwn(OPERATION_NOTES, op) && { description: OPERATION_NOTES[op] }),
+    ...fields,
+    properties: { op: { const: op }, ...fields.properties },
+    required: ['op', ...fields.required]
+  }))
+}
+
+/**
+Every operation with its fields, for a client that shows its model no more than the description
+*/
+const OPERATION_LIST = Object.entries<McpObjectSchema<unknown>>(OPERATION_FIELDS)
+  .map(([op, { properties }]) => `${op} (${Object.keys(properties).join(', ')})`)
+  .join(', ')
 
 interface McpToolDescriptor<Args> {
   readonly description: string
@@ -692,12 +707,12 @@ export const MCP_TOOL_DESCRIPTORS: {
     annotations: EDITS
   },
   edit_plugin: {
-    description: `Applies a list of at most ${String(MAX_OPERATIONS)} operations to an open plugin, in their order, as one step the user can undo: all of them, or none. createdIds has the id of each item added, in the order of the list; createdIdsLeftOut is how many more there are than fit into the answer. Nothing is written until save_plugin.`,
+    description: `Applies a list of at most ${String(MAX_OPERATIONS)} operations to an open plugin, in their order, as one step the user can undo: all of them, or none. createdIds has the id of each item added, in the order of the list; createdIdsLeftOut is how many more there are than fit into the answer. Nothing is written until save_plugin. Each operation is an object with its name in op and these fields beside it: ${OPERATION_LIST}. A parameter, a command or a struct has the fields get_plugin shows of one, and changes only those to change.`,
     inputSchema: {
       ...objectOf<McpToolArgs['edit_plugin']>(
         {
           tabId,
-          operations: { ...listOf({ $ref: '#/$defs/operation' }), maxItems: MAX_OPERATIONS }
+          operations: { ...listOf(OPERATION), maxItems: MAX_OPERATIONS }
         },
         { tabId: true, operations: true }
       ),
