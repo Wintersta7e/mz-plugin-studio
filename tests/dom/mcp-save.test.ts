@@ -427,7 +427,7 @@ describe('save_plugin: a file main cannot write', () => {
     const lines = generatePlugin(tabOf(id)).split('\n')
     const line = lines.findIndex((text) => text.includes(code)) + 1
     const next = new RegExp(
-      `at line ${String(line)} of the new code.*edit_plugin.*save_plugin again`
+      `at line ${String(line)} of the new code.*generate_code.*get_plugin.*edit_plugin.*save_plugin again`
     )
     const result = await refusedSave(id)
 

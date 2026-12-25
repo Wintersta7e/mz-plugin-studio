@@ -60,7 +60,7 @@ const NOT_SAVED: Readonly<Record<NotSavedKind, readonly [reason: string, next: s
   ],
   'would-break': [
     'the file compiles now, and would not with the code of this plugin',
-    `Call generate_code for the lines there, correct the fault with edit_plugin, then ${AGAIN}`
+    `Call generate_code for the lines there and get_plugin for the code edit_plugin can change, correct the fault with edit_plugin, then ${AGAIN}`
   ]
 }
 
