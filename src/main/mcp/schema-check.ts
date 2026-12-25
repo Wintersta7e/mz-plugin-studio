@@ -41,6 +41,13 @@ Longest part of a field's name an answer repeats; the name is the client's and c
 */
 const MAX_NAME = 100
 
+/**
+Most lists and objects inside each other a value may have, the outermost one included. No tool needs
+near as many, and past about a thousand a call never reaches the window's page, which then never
+answers it.
+*/
+const MAX_DEPTH = 32
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -151,6 +158,20 @@ function firstProblem(
   return undefined
 }
 
+/**
+The first part of `value` that is a list or object below `levels` others. It looks no deeper than
+that, so no value is too deep for it.
+*/
+function depthProblem(value: unknown, place: Place, levels: number): string | undefined {
+  if (!isRecord(value) && !isList(value)) return undefined
+  return levels === 0
+    ? problemAt(
+        place,
+        `is nested deeper than ${String(MAX_DEPTH)} levels, the most a call may have`
+      )
+    : firstProblem(value, (name, part) => depthProblem(part, inside(place, name), levels - 1))
+}
+
 function fieldProblem(
   schema: McpSchema,
   value: Record<string, unknown>,
@@ -205,8 +226,10 @@ function problemIn(schema: McpSchema, value: unknown, place: Place): string | un
 
 /**
 The first thing in `value` that `schema` does not allow, named by its JSON Pointer; undefined when
-there is none. `schema` is one `assertSubset` let through.
+there is none. A value nested too deep is not allowed even where `schema` says nothing of what is
+inside. `schema` is one `assertSubset` let through.
 */
 export function checkSchema(schema: McpSchema, value: unknown): string | undefined {
-  return problemIn(schema, value, { pointer: '', definitions: schema.$defs ?? {} })
+  const place: Place = { pointer: '', definitions: schema.$defs ?? {} }
+  return depthProblem(value, place, MAX_DEPTH) ?? problemIn(schema, value, place)
 }

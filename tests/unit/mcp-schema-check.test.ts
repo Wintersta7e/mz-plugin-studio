@@ -200,6 +200,39 @@ describe('check of a value against a schema', () => {
   })
 })
 
+/**
+Lists in lists: `depth` of them, read from text as a call's arguments are
+*/
+const nested = (depth: number): unknown => JSON.parse('['.repeat(depth) + ']'.repeat(depth))
+
+describe('check of how deep a value is nested', () => {
+  it('lets 32 levels through, and refuses one more by its place', () => {
+    expect.assertions(3)
+
+    expect(checkSchema({}, nested(32))).toBeUndefined()
+    expect(checkSchema({}, nested(33))).toBe(
+      `${'/0'.repeat(32)} is nested deeper than 32 levels, the most a call may have`
+    )
+    expect(checkSchema({ type: 'object' }, { a: nested(32) })).toBe(
+      `/a${'/0'.repeat(31)} is nested deeper than 32 levels, the most a call may have`
+    )
+  })
+
+  it.each([33, 1100, 200_000])(
+    'refuses a template value %i levels deep, of which the schema says nothing',
+    (depth) => {
+      expect.assertions(1)
+
+      const { inputSchema } = MCP_TOOL_DESCRIPTORS.edit_plugin
+      const operation = { op: 'insertTemplate', templateId: 'x', values: { v: nested(depth) } }
+
+      expect(checkSchema(inputSchema, edits(operation))).toMatch(
+        /^\/operations\/0\/values\/v(?:\/0)+ is nested deeper than 32 levels/
+      )
+    }
+  )
+})
+
 describe('guard of the schemas the check reads', () => {
   it.each<[string, McpSchema, string]>([
     [
