@@ -79,20 +79,24 @@ export function getStudioState(): ToolAnswer<'get_studio_state'> {
 }
 
 /**
-The ids and names of one list of the open project
+The ids and names of one list of the open project, or of those whose name has the text searched for
 */
 export function getProjectData({
   kind,
+  search,
   offset = 0
 }: McpToolArgs['get_project_data']): ToolAnswer<'get_project_data'> {
   const { project } = useProjectStore.getState()
   if (project === null) return noProject('get_project_data')
-  const list = project[kind].map(({ id, name }) => ({ id, name }))
-  const entries = pageWithin(list, offset, roomBeside({ kind, entries: 0 }))
+  const all = project[kind].map(({ id, name }) => ({ id, name }))
+  const sought = search?.toLowerCase() ?? ''
+  const list = all.filter(({ name }) => name.toLowerCase().includes(sought))
+  const searched = search !== undefined && { searched: all.length }
+  const entries = pageWithin(list, offset, roomBeside({ kind, entries: 0, ...searched }))
   const next = list[offset]
   return next !== undefined && isStuck(entries)
     ? entryTooLarge(next.id, entries)
-    : { ok: true, value: { kind, entries } }
+    : { ok: true, value: { kind, entries, ...searched } }
 }
 
 /**

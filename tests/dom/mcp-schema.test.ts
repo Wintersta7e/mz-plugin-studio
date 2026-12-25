@@ -222,7 +222,14 @@ const ANSWER_FIELDS: {
     active: true,
     tabsLeftOut: true
   },
-  get_project_data: { kind: true, entries: true, id: true, name: true, ...PAGE },
+  get_project_data: {
+    kind: true,
+    entries: true,
+    id: true,
+    name: true,
+    searched: true,
+    ...PAGE
+  },
   list_project_plugins: { files: true, ...PAGE },
   get_plugin: {
     plugin: true,

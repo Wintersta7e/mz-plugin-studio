@@ -247,7 +247,7 @@ The arguments of every tool
 */
 export interface McpToolArgs {
   get_studio_state: NoArguments
-  get_project_data: { kind: ProjectDataKind; offset?: number }
+  get_project_data: { kind: ProjectDataKind; search?: string; offset?: number }
   list_project_plugins: { offset?: number }
   get_plugin: { tabId: string; page?: ListPage; text?: TextWindow }
   list_templates: { templateId?: string; offset?: number }
@@ -341,7 +341,11 @@ export interface McpToolValues {
     tabs: McpTab[]
     tabsLeftOut?: number
   }
-  get_project_data: { kind: ProjectDataKind; entries: McpPage<{ id: number; name: string }> }
+  get_project_data: {
+    kind: ProjectDataKind
+    entries: McpPage<{ id: number; name: string }>
+    searched?: number
+  }
   list_project_plugins: { files: McpPage<string> }
   get_plugin: { plugin: McpPlugin; text?: McpLineWindow }
   list_templates: { templates: McpPage<McpTemplateSummary> } | { template: McpTemplate }
@@ -742,9 +746,16 @@ export const MCP_TOOL_DESCRIPTORS: {
   },
   get_project_data: {
     title: 'Read project data',
-    description: `One list of the open project, such as its switches or its actors: kind says which, and entries has the id and the name of each. ${IN_PAGES}`,
+    description: `One list of the open project, such as its switches or its actors: kind says which, and entries has the id and the name of each. With search only those whose name contains that text, in upper or lower case: total then counts these, so 0 means that no name has it, and searched is how many entries were looked through. ${IN_PAGES} Keep search the same from page to page.`,
     inputSchema: objectOf(
-      { kind: { type: 'string', enum: Object.keys(PROJECT_DATA_KINDS) }, offset },
+      {
+        kind: { type: 'string', enum: Object.keys(PROJECT_DATA_KINDS) },
+        search: {
+          type: 'string',
+          description: 'A part of the name to look for, in upper or lower case; no pattern'
+        },
+        offset
+      },
       { kind: true }
     ),
     annotations: READS

@@ -858,6 +858,76 @@ describe('get_project_data', () => {
   })
 })
 
+const switchesFound = (search: string, offset = 0): McpPage<{ id: number; name: string }> =>
+  valueOf(getProjectData({ kind: 'switches', search, offset })).entries
+
+describe('get_project_data with a text to search for', () => {
+  beforeEach(prepare)
+
+  it('gives only the entries whose name has the text searched for, in any case', () => {
+    expect.assertions(2)
+
+    const switches = times(2000, (index) => ({ id: index + 1, name: `Door ${String(index)}` }))
+    const named = { id: 2001, name: '街のÉcole DOOR 1999b' }
+    useProjectStore.setState({ project: { ...sampleProject(), switches: [...switches, named] } })
+
+    expect(switchesFound('door 1999')).toStrictEqual({
+      total: 2,
+      offset: 0,
+      items: [{ id: 2000, name: 'Door 1999' }, named]
+    })
+    expect(switchesFound('街のéCOLE')).toStrictEqual({ total: 1, offset: 0, items: [named] })
+  })
+
+  it('takes the text searched for as it is, not as a pattern, and an empty one as none', () => {
+    expect.assertions(2)
+
+    const switches = [
+      { id: 1, name: 'a.b' },
+      { id: 2, name: 'axb' }
+    ]
+    useProjectStore.setState({ project: { ...sampleProject(), switches } })
+
+    expect(switchesFound('A.B').items).toStrictEqual([switches[0]])
+    expect(switchesFound('').items).toStrictEqual(switches)
+  })
+
+  it('gives many matches from page to page, counted among themselves', async () => {
+    expect.assertions(2)
+
+    const switches = times(6000, (index) => ({
+      id: index + 1,
+      name: `${index % 2 === 0 ? 'Door' : 'Gate'} ${String(index)}`
+    }))
+    useProjectStore.setState({ project: { ...sampleProject(), switches } })
+    const first = switchesFound('gate')
+
+    expect(first).toMatchObject({ total: 3000, nextOffset: first.items.length })
+    await expect(walk((offset) => switchesFound('gate', offset))).resolves.toStrictEqual(
+      switches.filter(({ name }) => name.startsWith('Gate'))
+    )
+  })
+
+  it('says that no name has the text, and not that the list is empty', () => {
+    expect.assertions(2)
+
+    const switches = [{ id: 1, name: 'Door' }]
+    useProjectStore.setState({ project: { ...sampleProject(), switches } })
+    const none = { total: 0, offset: 0, items: [] }
+
+    expect(valueOf(getProjectData({ kind: 'switches', search: 'gate' }))).toStrictEqual({
+      kind: 'switches',
+      entries: none,
+      searched: 1
+    })
+    expect(valueOf(getProjectData({ kind: 'actors', search: 'gate' }))).toStrictEqual({
+      kind: 'actors',
+      entries: none,
+      searched: 0
+    })
+  })
+})
+
 describe('list_project_plugins', () => {
   beforeEach(prepare)
 
