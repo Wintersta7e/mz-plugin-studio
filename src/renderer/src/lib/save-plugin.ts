@@ -422,7 +422,6 @@ type TabSaveOutcome =
 /**
 Writes one open tab into the project at `projectPath` without asking: a save that needs an answer
 is refused. The caller records what was written and reports it; an error of the write is thrown.
-@internal exported for tests
 */
 export async function saveTabToProject(
   tabId: string,

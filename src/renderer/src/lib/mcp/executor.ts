@@ -26,15 +26,11 @@ import {
   validateOpenPlugin
 } from './read-tools'
 import { failed } from './refusals'
+import { savePluginTool } from './save-tool'
 
 type Executor<T extends McpToolName> = (
   args: McpToolArgs[T]
 ) => McpToolResult | Promise<McpToolResult>
-
-const notYet = (tool: McpToolName) => (): McpToolResult =>
-  failed(
-    `This version of the studio cannot run ${tool} yet. Do not call it again; ask the user to do that step in the studio.`
-  )
 
 /**
 What each tool does
@@ -51,7 +47,7 @@ export const MCP_EXECUTORS: { [T in McpToolName]: Executor<T> } = {
   create_plugin: createPlugin,
   open_project_plugin: openProjectPlugin,
   edit_plugin: editPlugin,
-  save_plugin: notYet('save_plugin')
+  save_plugin: savePluginTool
 }
 
 async function resultOf<T extends McpToolName>(

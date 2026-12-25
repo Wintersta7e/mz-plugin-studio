@@ -20,7 +20,8 @@ import {
   MCP_TOOL_DESCRIPTORS,
   type McpToolArgs,
   type McpToolCall,
-  type McpToolName
+  type McpToolName,
+  type McpToolResult
 } from '../../src/shared/mcp-tools'
 import { createEmptyPlugin, type PluginDefinition } from '../../src/shared/types/plugin'
 import { createFakeApi, sampleProject } from '../helpers/fake-api'
@@ -71,9 +72,11 @@ const namedPlugin = (name: string, fields: Partial<PluginDefinition> = {}): Plug
 /**
 Runs a tool with its sample arguments
 */
-const runSample = async (tool: McpToolName): Promise<unknown> => {
-  const run = async <T extends McpToolName>(name: T, args: McpToolArgs[T]): Promise<unknown> =>
-    MCP_EXECUTORS[name](args)
+const runSample = async (tool: McpToolName): Promise<McpToolResult> => {
+  const run = async <T extends McpToolName>(
+    name: T,
+    args: McpToolArgs[T]
+  ): Promise<McpToolResult> => MCP_EXECUTORS[name](args)
   return run(tool, SAMPLE_ARGUMENTS[tool])
 }
 
@@ -88,19 +91,6 @@ async function started(): Promise<(sent: McpToolCall) => void> {
   if (listener === undefined) throw new Error('nothing listens for calls')
   return listener
 }
-
-const WORKING_TOOLS = new Set<McpToolName>([
-  'get_studio_state',
-  'get_project_data',
-  'list_project_plugins',
-  'get_plugin',
-  'list_templates',
-  'generate_code',
-  'validate_plugin',
-  'create_plugin',
-  'open_project_plugin',
-  'edit_plugin'
-])
 
 describe('tools of the MCP server in the window', () => {
   beforeEach(prepare)
@@ -126,23 +116,28 @@ describe('tools of the MCP server in the window', () => {
     const allowed = new Set(['plugin.save', 'plugin.load', 'plugin.list'])
 
     expect(askedChannels(api).filter((channel) => !allowed.has(channel))).toStrictEqual([])
-    expect(askedChannels(api)).toStrictEqual(expect.arrayContaining(['plugin.list', 'plugin.load']))
+    expect(askedChannels(api)).toStrictEqual(expect.arrayContaining([...allowed]))
   })
 
-  it.each(MCP_TOOLS.filter((tool) => !WORKING_TOOLS.has(tool)))(
-    'say that %s cannot run yet, and not to call it again',
-    async (tool) => {
-      expect.assertions(1)
+  it('all do what they are for: none is left that cannot run', async () => {
+    expect.hasAssertions()
 
-      await expect(runSample(tool)).resolves.toStrictEqual({
-        ok: false,
-        kind: 'failed',
-        message: expect.stringMatching(
-          new RegExp(`cannot run ${tool} yet.*Do not call it`)
-        ) as unknown
-      })
+    const { api } = useProjectFile()
+    vi.mocked(api.plugin.save).mockResolvedValue({
+      success: true,
+      path: `${FOLDER}/Sample_Tab.js`,
+      sha256: 'a1'
+    })
+    openSampleTab()
+    const refused: McpToolName[] = []
+    for (const tool of MCP_TOOLS) {
+      const result = await runSample(tool)
+      if (!result.ok) refused.push(tool)
     }
-  )
+
+    expect(refused).toStrictEqual([])
+    expect(api.plugin.save).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('get_studio_state', () => {
@@ -291,25 +286,24 @@ describe('tools that only read', () => {
 
   afterEach(finish)
 
-  it.each(
-    MCP_TOOLS.filter(
-      (tool) => WORKING_TOOLS.has(tool) && MCP_TOOL_DESCRIPTORS[tool].annotations.readOnlyHint
-    )
-  )('leave every store as it was: %s', async (tool) => {
-    expect.assertions(2)
+  it.each(MCP_TOOLS.filter((tool) => MCP_TOOL_DESCRIPTORS[tool].annotations.readOnlyHint))(
+    'leave every store as it was: %s',
+    async (tool) => {
+      expect.assertions(2)
 
-    openSampleTab()
-    useProjectStore.setState({ project: sampleProject() })
-    atWork()
-    const before = STORES.map((store) => store.getState())
+      openSampleTab()
+      useProjectStore.setState({ project: sampleProject() })
+      atWork()
+      const before = STORES.map((store) => store.getState())
 
-    await expect(runSample(tool)).resolves.toMatchObject({ ok: true })
+      await expect(runSample(tool)).resolves.toMatchObject({ ok: true })
 
-    // A store that was not written to still holds the very same state
-    expect(STORES.map((store, index) => store.getState() === before[index])).toStrictEqual(
-      STORES.map(() => true)
-    )
-  })
+      // A store that was not written to still holds the very same state
+      expect(STORES.map((store, index) => store.getState() === before[index])).toStrictEqual(
+        STORES.map(() => true)
+      )
+    }
+  )
 })
 
 describe('create_plugin', () => {

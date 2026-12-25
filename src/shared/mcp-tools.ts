@@ -14,7 +14,7 @@ import {
   type SelectOption
 } from './types/plugin'
 import type { MZProject } from './types/mz'
-import { OUTPUT_REFUSALS } from './save-refusal'
+import { NOT_SAVED_KINDS } from './save-refusal'
 
 /**
 The protocol versions the server speaks; the first answers a client that asks for another
@@ -99,7 +99,8 @@ export const RENDERER_REFUSAL_KINDS = [
   'no-such-tab',
   'unknown-template',
   'invalid-template-values',
-  ...OUTPUT_REFUSALS
+  'no-plugin-name',
+  ...NOT_SAVED_KINDS
 ] as const
 
 type RendererRefusalKind = (typeof RENDERER_REFUSAL_KINDS)[number]
@@ -688,7 +689,7 @@ export const MCP_TOOL_DESCRIPTORS: {
   },
   save_plugin: {
     description:
-      "Writes an open plugin into the open project's js/plugins folder. Refused when the file there is not the one the tab last read or saved.",
+      "Writes an open plugin into the open project's js/plugins folder, the user's unsaved changes to it included. Refused when the file there is not as the tab last read or saved it, and when the user has to agree first. syntaxWarning: why the file it wrote does not compile. parseError and engineResidual: as in generate_code. dirtyAfter: the user changed the plugin during the save, and those changes are not in the file.",
     inputSchema: objectOf({ tabId }, { tabId: true }),
     annotations: WRITES
   }
