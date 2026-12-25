@@ -38,7 +38,7 @@ import { SAMPLE_ARGUMENTS } from '../helpers/mcp-samples'
 import { unstubGlobals } from './support/load-persisted'
 import { resetStores } from './support/reset-stores'
 
-const MOST_LINES = 400
+const MOST_LINES = 2000
 
 type PluginValue = Extract<ReturnType<typeof getPlugin>, { ok: true }>['value']
 type CodeValue = Extract<Awaited<ReturnType<typeof generateCode>>, { ok: true }>['value']
@@ -620,6 +620,22 @@ describe('generate_code', () => {
     })
 
     await expect(readCode(plugin.id)).resolves.toBe(code)
+  })
+
+  it('gives a thousand short lines in one answer', async () => {
+    expect.assertions(3)
+
+    const { properties } = MCP_TOOL_DESCRIPTORS.generate_code.inputSchema
+    const customCode = times(1000, (index) => `const step${String(index)} = ${String(index)}`)
+    const { id: tabId } = opened({ customCode: customCode.join('\n') })
+    const { lineCount, window } = await askCode({
+      tabId,
+      window: { fromLine: 1, lineCount: MOST_LINES }
+    })
+
+    expect(properties.window.properties?.['lineCount']?.maximum).toBe(MOST_LINES)
+    expect(window).not.toHaveProperty('nextLine')
+    expect(window?.lineCount).toBe(lineCount)
   })
 
   it('gives the text of a file read in raw mode as it is', async () => {

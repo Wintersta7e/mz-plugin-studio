@@ -73,7 +73,7 @@ export const MCP_CALL_TIMEOUT_MS = 30_000
 /**
 Most lines of a text one call may ask for
 */
-const MAX_WINDOW_LINES = 400
+const MAX_WINDOW_LINES = 2000
 
 /**
 Most operations one edit may have. They run in one go, and the window stands still meanwhile.
