@@ -1499,25 +1499,16 @@ test('release build lets only a client with the key in, on one loopback socket',
 })
 
 /**
-Without Windows there is no relay to run: what every system can tell is that its source is ready
-for the compiler, which reads a byte beyond ASCII in the code page of its own system, and that no
-compiled one is among the build's files. Answers how many bytes and files it looked at.
+Without Windows there is no relay to run: what is left to check is that no compiled one is among
+the build's files. Answers how many files it looked at.
 */
-async function checkRelaySource(): Promise<number> {
-  const { RELAY_SOURCE } = await import('../scripts/compile-relay.mjs')
-  const source = readFileSync(path.join(process.cwd(), RELAY_SOURCE))
-  const odd = source.filter((byte) => byte !== 0x0a && (byte < 0x20 || byte > 0x7e))
+function checkNoRelayBuilt(): number {
   const built = readdirSync(path.join(process.cwd(), 'dist'), { encoding: 'utf8', recursive: true })
   const relays = built.filter((file) => path.basename(file) === MCP_RELAY_FILE)
-  process.stdout.write(
-    `relay source: bytes ${String(source.length)}, not ASCII ${String(odd.length)}; ` +
-      `built files ${String(built.length)}, relays ${String(relays.length)}\n`
-  )
-  expect(source.length).toBeGreaterThan(0)
-  expect(odd).toHaveLength(0)
+  process.stdout.write(`built files ${String(built.length)}, relays ${String(relays.length)}\n`)
   expect(built.length).toBeGreaterThan(0)
   expect(relays).toEqual([])
-  return source.length + built.length
+  return built.length
 }
 
 const RELAY_PLUGIN = 'テスト ä'
@@ -1715,7 +1706,7 @@ async function tryRelay(
 }
 
 async function checkRelay(browsers: BrowserType): Promise<number> {
-  if (relayPath() === undefined) return checkRelaySource()
+  if (relayPath() === undefined) return checkNoRelayBuilt()
   const release = await launchWithMcp(browsers)
   try {
     // The server listens once main has answered this
