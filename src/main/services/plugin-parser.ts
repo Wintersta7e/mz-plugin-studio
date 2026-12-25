@@ -12,10 +12,17 @@ import { COMPACT_PARAM_TAG } from '../../shared/compact-param'
 import { camelCase } from '../../shared/naming'
 import { mapCodeLines } from '../../shared/override-extractor'
 import {
+  ARGUMENTS_COMMENT,
+  BODY_END,
+  BODY_START,
+  COMMANDS_COMMENT,
+  COMMAND_TODO,
   CUSTOM_CODE_MARKER,
   NO_CUSTOM_CODE,
   OWN_NAME_READER,
-  isDivider
+  PARAMETERS_COMMENT,
+  isDivider,
+  parametersLine
 } from '../../shared/studio-body'
 
 interface ParsedMeta {
@@ -305,19 +312,23 @@ function readLine(indent: number, source: string): string {
   return String.raw`${' '.repeat(indent)}const [^\s=]+ = (?:${values.join('|')});\n`
 }
 
-const NAME_READER = OWN_NAME_READER.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`)
+/**
+A pattern that matches exactly `text`
+*/
+const exactly = (text: string): string => text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`)
+
 const STUDIO_HEAD = new RegExp(
   [
-    String.raw`^\(\(\) => \{\n    'use strict';\n\n`,
-    String.raw`    const PLUGIN_NAME = (?:${TEXT}|${NAME_READER}${TEXT}\));\n\n`,
-    '(?:    // Parse plugin parameters\n',
-    String.raw`    const params = PluginManager\.parameters\(PLUGIN_NAME\);\n\n`,
+    String.raw`^${exactly(BODY_START)}\n\n`,
+    String.raw`    const PLUGIN_NAME = (?:${TEXT}|${exactly(OWN_NAME_READER)}${TEXT}\));\n\n`,
+    String.raw`(?:${PARAMETERS_COMMENT}\n`,
+    String.raw`${exactly(parametersLine('params', 'PLUGIN_NAME'))}\n\n`,
     String.raw`((?:${readLine(4, 'params')})*)\n)?`,
-    '(?:    // Register plugin commands\n(?:',
+    String.raw`(?:${COMMANDS_COMMENT}\n(?:`,
     String.raw`\n    PluginManager\.registerCommand\(PLUGIN_NAME, ${TEXT}, function\(args\) \{\n`,
     `(?:${readLine(8, 'args')})*`,
-    String.raw`\n        // TODO: Implement command logic\n`,
-    String.raw`(?:        // Parsed args available as: .*\n)?    \}\);\n)+\n)?`,
+    String.raw`\n${COMMAND_TODO}\n`,
+    String.raw`(?:${ARGUMENTS_COMMENT}.*\n)?    \}\);\n)+\n)?`,
     String.raw`(?:${CUSTOM_CODE_MARKER}|${NO_CUSTOM_CODE})\n`
   ].join('')
 )
@@ -330,7 +341,7 @@ while they declare the constants the header's parameters give.
 function extractCustomCode(codeBody: string, parameters: readonly PluginParameter[]): string {
   const text = codeBody.replaceAll('\r\n', '\n')
   const [head, reads = ''] = STUDIO_HEAD.exec(text) ?? []
-  if (head === undefined || !text.endsWith('\n})();')) return codeBody
+  if (head === undefined || !text.endsWith(`\n${BODY_END}`)) return codeBody
 
   const read = new Set(reads.matchAll(/const (\S+)/g).map((match) => match[1]))
   const written = new Set(

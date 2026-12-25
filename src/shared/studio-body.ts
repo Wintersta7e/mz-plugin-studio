@@ -4,6 +4,36 @@ generator writes them, the parser finds the user's own code by them
 */
 
 /**
+The first lines of a plugin's code, and its last
+*/
+export const BODY_START = "(() => {\n    'use strict';"
+export const BODY_END = '})();'
+
+/**
+What stands before the constants the parameters are read into
+*/
+export const PARAMETERS_COMMENT = '    // Parse plugin parameters'
+
+/**
+The line declaring `constant` as the parameters of the plugin `name` stands for
+*/
+export const parametersLine = (constant: string, name: string): string =>
+  `    const ${constant} = PluginManager.parameters(${name});`
+
+/**
+The lines around the constants raw mode adds for new parameters
+*/
+export const ADDED_PARAMETERS = '    // --- New parameters (added by MZ Plugin Studio) ---'
+export const ADDED_PARAMETERS_END = '    // --- End new parameters ---'
+
+/**
+What stands before the commands, and in each one below its arguments
+*/
+export const COMMANDS_COMMENT = '    // Register plugin commands'
+export const COMMAND_TODO = '        // TODO: Implement command logic'
+export const ARGUMENTS_COMMENT = '        // Parsed args available as: '
+
+/**
 What stands before the plugin's code, on the first line below the studio's own
 */
 export const CUSTOM_CODE_MARKER = '    // ========== Custom Plugin Code =========='

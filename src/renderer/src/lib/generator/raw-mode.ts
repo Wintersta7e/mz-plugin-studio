@@ -14,7 +14,12 @@ import {
   type Program
 } from './parse'
 import { findAnnotationBlocks, type AnnotationBlock } from '../../../../shared/annotation-blocks'
-import { isDivider } from '../../../../shared/studio-body'
+import {
+  ADDED_PARAMETERS,
+  ADDED_PARAMETERS_END,
+  isDivider,
+  parametersLine
+} from '../../../../shared/studio-body'
 
 /**
 Whether raw mode can rewrite the file's main annotation block (/*: or /*:en).
@@ -541,15 +546,15 @@ function parameterEdits(
       added.isNameInBody = place.bodyEnd !== undefined
     }
     variable = freeName(place, 'params')
-    lines.push(`    const ${variable} = PluginManager.parameters(${name});`)
+    lines.push(parametersLine(variable, name))
   }
-  lines.push(`    // --- New parameters (added by MZ Plugin Studio) ---`)
+  lines.push(ADDED_PARAMETERS)
   for (const param of newParams) {
     const accessor = `${variable}[${quotedAnnotationName(param.name)}]`
     const constant = freeName(place, camelCase(param.name))
     lines.push(`    const ${constant} = ${generateAccessorParser(accessor, param)};`)
   }
-  lines.push(`    // --- End new parameters ---`)
+  lines.push(ADDED_PARAMETERS_END)
   return [{ start: at, end: at, text: `\n${scopedLines(place, lines)}\n` }]
 }
 

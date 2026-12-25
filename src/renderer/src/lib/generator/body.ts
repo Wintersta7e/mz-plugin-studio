@@ -15,7 +15,18 @@ import {
 import { camelCase } from '../../../../shared/naming'
 import { ownNameDeclaration } from './own-name'
 import { mapCodeLines, stripCommentsOnly } from '../../../../shared/override-extractor'
-import { CUSTOM_CODE_MARKER, NO_CUSTOM_CODE, isDivider } from '../../../../shared/studio-body'
+import {
+  ARGUMENTS_COMMENT,
+  BODY_END,
+  BODY_START,
+  COMMANDS_COMMENT,
+  COMMAND_TODO,
+  CUSTOM_CODE_MARKER,
+  NO_CUSTOM_CODE,
+  PARAMETERS_COMMENT,
+  isDivider,
+  parametersLine
+} from '../../../../shared/studio-body'
 
 /**
 A parameter, argument or command name as the single-quoted string generated code reads it by:
@@ -81,7 +92,7 @@ Always regenerates template sections (param parsing, command registration)
 and appends preserved custom code.
 */
 function generateBody(plugin: PluginDefinition): string {
-  const lines: string[] = ['(() => {', `    'use strict';`, '']
+  const lines: string[] = [BODY_START, '']
 
   // Plugin name constant
   const pluginName = plugin.meta.name || 'NewPlugin'
@@ -104,7 +115,7 @@ function generateBody(plugin: PluginDefinition): string {
   )
 
   if (commandsToGenerate.length > 0) {
-    lines.push('    // Register plugin commands')
+    lines.push(COMMANDS_COMMENT)
 
     for (const command of commandsToGenerate) {
       lines.push('', ...registrationLines(command, 'PLUGIN_NAME'))
@@ -117,7 +128,7 @@ function generateBody(plugin: PluginDefinition): string {
   lines.push(...customCodeLines(plugin.customCode))
   lines.push('')
 
-  lines.push('})();')
+  lines.push(BODY_END)
 
   return lines.join('\n')
 }
@@ -128,8 +139,8 @@ The body's parameter parsing: the parameters read once, then one constant per pa
 function parameterParsingLines(parameters: readonly PluginParameter[]): string[] {
   const lines: string[] = []
   if (parameters.length > 0) {
-    lines.push('    // Parse plugin parameters')
-    lines.push('    const params = PluginManager.parameters(PLUGIN_NAME);')
+    lines.push(PARAMETERS_COMMENT)
+    lines.push(parametersLine('params', 'PLUGIN_NAME'))
     lines.push('')
 
     for (const param of parameters) {
@@ -169,9 +180,9 @@ export function registrationLines(command: PluginCommand, name: string): string[
     lines.push(`        const ${constant} = ${generateArgParser(arg)};`)
   }
   lines.push('')
-  lines.push('        // TODO: Implement command logic')
+  lines.push(COMMAND_TODO)
   if (command.args.length > 0) {
-    lines.push(`        // Parsed args available as: ${constants.join(', ')}`)
+    lines.push(`${ARGUMENTS_COMMENT}${constants.join(', ')}`)
   }
   lines.push('    });')
   return lines
