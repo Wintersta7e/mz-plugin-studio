@@ -16,6 +16,7 @@ import {
 import { lineWindow, pageWithin } from '../../src/renderer/src/lib/mcp/value-cap'
 import { usePluginStore, useProjectStore, useUIStore } from '../../src/renderer/src/stores'
 import {
+  MCP_INSTRUCTIONS,
   MCP_MAX_RESPONSE_CHARS,
   MCP_MAX_VALUE_CHARS,
   MCP_PROTOCOL_VERSIONS,
@@ -502,6 +503,45 @@ describe('get_plugin: what no answer can hold', () => {
     const { id: tabId } = opened({ meta: { ...meta, description: HUGE } })
 
     expect(getPlugin({ tabId })).toStrictEqual(tooLarge(/header.*Ask the user/))
+  })
+})
+
+/**
+The description the published schema gives setCustomCode
+*/
+const codeNote = (): string => {
+  const { operations } = MCP_TOOL_DESCRIPTORS.edit_plugin.inputSchema.properties
+  const forms = operations.items?.oneOf ?? []
+  return (
+    forms.find(({ properties }) => properties?.['op']?.const === 'setCustomCode')?.description ?? ''
+  )
+}
+
+describe('generate_code: what comes before the custom code', () => {
+  beforeEach(prepare)
+
+  it.each([
+    ['the note of setCustomCode', codeNote],
+    ['the instructions of the server', (): string => MCP_INSTRUCTIONS]
+  ])('is declared there as %s say, and need not be again', async (_, told) => {
+    expect.assertions(3)
+
+    const { id: tabId } = opened({
+      parameters: [parameter(0, { name: 'move-speed' })],
+      customCode: '// mine'
+    })
+    const names = told()
+      .matchAll(/\bconst (\w+)/g)
+      .map(([, name]) => name)
+      .toArray()
+    const code = await readCode(tabId)
+    const before = code.slice(0, code.indexOf('// mine'))
+
+    expect(names).toStrictEqual(['PLUGIN_NAME', 'params', 'moveSpeed'])
+    expect(names.filter((name) => !before.includes(`    const ${String(name)} = `))).toStrictEqual(
+      []
+    )
+    expect(before).toContain('(() => {')
   })
 })
 

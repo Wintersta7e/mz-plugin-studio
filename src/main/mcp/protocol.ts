@@ -2,6 +2,7 @@
 // holds nothing between two messages.
 import { isUtf8 } from 'node:buffer'
 import {
+  MCP_INSTRUCTIONS,
   MCP_PROTOCOL_VERSIONS,
   MCP_TOOLS,
   MCP_TOOL_DESCRIPTORS,
@@ -179,7 +180,8 @@ async function answerRequest(
       return result({
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'mz-plugin-studio', version: dependencies.appVersion }
+        serverInfo: { name: 'mz-plugin-studio', version: dependencies.appVersion },
+        instructions: MCP_INSTRUCTIONS
       })
     }
     case 'ping': {

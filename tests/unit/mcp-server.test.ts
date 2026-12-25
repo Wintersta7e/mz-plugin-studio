@@ -10,6 +10,7 @@ import {
   type McpServerDependencies
 } from '../../src/main/mcp/server'
 import {
+  MCP_INSTRUCTIONS,
   MCP_MAX_REQUEST_BYTES,
   MCP_QUEUE_CAP,
   MCP_TOOLS,
@@ -484,7 +485,8 @@ describe('protocol of the MCP server', () => {
       result: {
         protocolVersion: answered,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'mz-plugin-studio', version: '1.2.3' }
+        serverInfo: { name: 'mz-plugin-studio', version: '1.2.3' },
+        instructions: MCP_INSTRUCTIONS
       }
     })
   })
@@ -597,7 +599,7 @@ describe('protocol of the MCP server: calls', () => {
   )
 
   it('talks to the official client', async () => {
-    expect.assertions(3)
+    expect.assertions(4)
 
     const client = await officialClient()
     const { tools } = await client.listTools()
@@ -605,6 +607,7 @@ describe('protocol of the MCP server: calls', () => {
     await client.close()
 
     expect(client.getServerVersion()).toStrictEqual({ name: 'mz-plugin-studio', version: '1.2.3' })
+    expect(client.getInstructions()).toBe(MCP_INSTRUCTIONS)
     expect(tools.map(({ name }) => name)).toStrictEqual([...MCP_TOOLS])
     expect(result).toStrictEqual({
       content: [{ type: 'text', text: JSON.stringify(NOT_READY) }],

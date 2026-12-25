@@ -12,7 +12,9 @@ import type {
   McpStatus
 } from '../../src/shared/ipc-types'
 import {
+  MCP_INSTRUCTIONS,
   MCP_TOOL_DESCRIPTORS,
+  MCP_TOOLS,
   type McpToolCall,
   type McpToolResult,
   type RENDERER_REFUSAL_KINDS
@@ -85,5 +87,32 @@ describe('what the MCP tools say of themselves', () => {
     expect(MCP_TOOL_DESCRIPTORS.get_plugin.description).toMatch(
       /custom code of an imported plugin can be only a part.*generate_code has the whole file/
     )
+  })
+})
+
+describe('what the MCP server says when a client connects', () => {
+  it('is short, and says what the server is for', () => {
+    expect.assertions(2)
+
+    process.stdout.write(`instructions ${String(MCP_INSTRUCTIONS.length)} characters\n`)
+
+    expect(MCP_INSTRUCTIONS.length).toBeLessThanOrEqual(1000)
+    expect(MCP_INSTRUCTIONS).toMatch(/^[^.]*plugins for RPG Maker MZ/)
+  })
+
+  it('names tools there are, in the order of the work', () => {
+    const named = MCP_INSTRUCTIONS.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? []
+    const tools = new Set<string>(MCP_TOOLS)
+
+    expect(named.filter((name) => tools.has(name))).toStrictEqual(named)
+    expect([...new Set(named)]).toStrictEqual([
+      'get_studio_state',
+      'open_project_plugin',
+      'create_plugin',
+      'get_plugin',
+      'edit_plugin',
+      'generate_code',
+      'save_plugin'
+    ])
   })
 })

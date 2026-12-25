@@ -523,6 +523,12 @@ const OPERATION_FIELDS: {
 }
 
 /**
+Where the custom code of a plugin runs, which its text alone does not show
+*/
+const CODE_PLACE =
+  "Custom code runs inside the plugin's own function, after const PLUGIN_NAME, const params and one constant per parameter (const moveSpeed for move-speed). Do not declare these again, and add no header."
+
+/**
 What a client could not tell from an operation's name and fields
 */
 const OPERATION_NOTES: Readonly<Record<string, string>> = {
@@ -530,7 +536,7 @@ const OPERATION_NOTES: Readonly<Record<string, string>> = {
     'A new name also replaces the old one where the custom code registers the command in the form the studio writes.',
   addCommand:
     "Adds the command to the header only. Its code goes into the custom code: PluginManager.registerCommand(PLUGIN_NAME, 'name', args => { ... })",
-  setCustomCode: 'Replaces all of the custom code.',
+  setCustomCode: `Replaces all of the custom code. ${CODE_PLACE}`,
   insertTemplate:
     'Adds the code of a template below the custom code. When that code registers a plugin command, the command is added to the header too, with its id in createdIds, unless the plugin has one of that name.'
 } satisfies Partial<Record<McpEditName, string>>
@@ -607,6 +613,18 @@ Every operation with its fields, for a client that shows its model no more than 
 const OPERATION_LIST = Object.entries<McpObjectSchema<unknown>>(OPERATION_FIELDS)
   .map(([op, { properties }]) => `${op} (${Object.keys(properties).join(', ')})`)
   .join(', ')
+
+/**
+What a client is told when it connects. Some show their model only this and the names of the tools
+until it looks for one, so it says what the server is for and in which order the tools are used.
+*/
+export const MCP_INSTRUCTIONS = `Edits JavaScript plugins for RPG Maker MZ in MZ Plugin Studio, a desktop app. Use it for the plugins of the project open there instead of editing their files: the user can undo each edit, and a save is refused if the file changed meanwhile.
+
+Order of work: get_studio_state; open_project_plugin or create_plugin; get_plugin; edit_plugin; generate_code to check the file a save would write; save_plugin. Only save_plugin writes a file.
+
+${CODE_PLACE}
+
+An imported plugin opens in raw mode: its code cannot be edited until the user turns that off. edit_plugin says more.`
 
 interface McpToolDescriptor<Args> {
   readonly description: string
