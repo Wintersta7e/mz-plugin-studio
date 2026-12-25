@@ -523,6 +523,7 @@ describe('protocol of the MCP server', () => {
     const tools = MCP_TOOLS.map((name): unknown =>
       expect.objectContaining({
         name,
+        title: expect.stringMatching(/./) as unknown,
         inputSchema: expect.objectContaining({ type: 'object' }) as unknown,
         annotations: expect.objectContaining({ openWorldHint: false }) as unknown
       })

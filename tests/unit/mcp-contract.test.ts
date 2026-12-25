@@ -90,6 +90,17 @@ describe('what the MCP tools say of themselves', () => {
   })
 })
 
+describe('what a client shows a person of the MCP tools', () => {
+  it('is a title of its own for each, and never the name in the protocol', () => {
+    expect.assertions(2)
+
+    const titles = MCP_TOOLS.map((tool) => MCP_TOOL_DESCRIPTORS[tool].title)
+
+    expect(titles.filter((title) => !/^[A-Z][a-z]+(?: [a-z]+)+$/.test(title))).toStrictEqual([])
+    expect(new Set(titles).size).toBe(MCP_TOOLS.length)
+  })
+})
+
 describe('what the hints of the MCP tools let a client do without asking', () => {
   it('edit_plugin takes away and replaces, so it is no tool that only adds', () => {
     expect.assertions(2)

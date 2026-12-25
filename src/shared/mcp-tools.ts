@@ -627,6 +627,10 @@ ${CODE_PLACE}
 An imported plugin opens in raw mode: its code cannot be edited until the user turns that off. edit_plugin says more.`
 
 interface McpToolDescriptor<Args> {
+  /**
+  What a client shows a person in place of the name
+  */
+  readonly title: string
   readonly description: string
   readonly inputSchema: McpObjectSchema<Args>
   readonly annotations: {
@@ -660,11 +664,13 @@ export const MCP_TOOL_DESCRIPTORS: {
   readonly [T in McpToolName]: McpToolDescriptor<McpToolArgs[T]>
 } = {
   get_studio_state: {
+    title: 'Get the studio state',
     description: `The project that is open and every open plugin, with the tabId other tools take. tabsLeftOut is how many more are open than fit into the answer. rawMode: the plugin is in raw mode. ${RAW_MODE}`,
     inputSchema: objectOf({}, {}),
     annotations: READS
   },
   get_project_data: {
+    title: 'Read project data',
     description: `The ids and names of one list of the open project, such as its switches or its actors. ${IN_PAGES}`,
     inputSchema: objectOf(
       { kind: { type: 'string', enum: Object.keys(PROJECT_DATA_KINDS) }, offset },
@@ -673,11 +679,13 @@ export const MCP_TOOL_DESCRIPTORS: {
     annotations: READS
   },
   list_project_plugins: {
+    title: 'List project plugins',
     description: `The plugin files in the open project's js/plugins folder. ${IN_PAGES}`,
     inputSchema: objectOf({ offset }, {}),
     annotations: READS
   },
   get_plugin: {
+    title: 'Read a plugin',
     description:
       'An open plugin: its header, the first of its parameters, commands and structs, and the size of its help and custom code. For the rest of a list ask for page with its nextOffset; for the lines of the help or the custom code ask for text, and go on from nextLine: all lines in a row are the whole text. The custom code of an imported plugin can be only a part of its code: generate_code has the whole file while raw mode is on. An answer to page or text leaves the lists not asked for empty. An edit between two calls can repeat or miss an entry or a line.',
     inputSchema: objectOf(
@@ -701,11 +709,13 @@ export const MCP_TOOL_DESCRIPTORS: {
     annotations: READS
   },
   list_templates: {
+    title: 'List code templates',
     description: `The code templates edit_plugin inserts with insertTemplate, and the fields each one takes: a required field must have a value, one with options takes only the value of an option, and one with dependsOn counts only while that other field has the value named. ${NEXT_PAGE}`,
     inputSchema: objectOf({ offset }, {}),
     annotations: READS
   },
   generate_code: {
+    title: 'Preview the plugin file',
     description:
       'The plugin file a save would write: its size, its SHA-256 and the lines that window asks for; go on from nextLine, and start again if sha256 changed. needsConfirmation: save_plugin is refused until the user has saved this plugin in the studio. parseError: why RPG Maker MZ cannot run the file. engineResidual: syntax in it that the engine of RPG Maker MZ lacks.',
     inputSchema: objectOf(
@@ -715,12 +725,14 @@ export const MCP_TOOL_DESCRIPTORS: {
     annotations: READS
   },
   validate_plugin: {
+    title: 'Validate a plugin',
     description:
       'The errors and warnings the studio finds in the header, parameters, commands and structs of an open plugin; errorsLeftOut and warningsLeftOut are how many more there are than fit into the answer. Whether its code can run is in the parseError of generate_code.',
     inputSchema: objectOf({ tabId }, { tabId: true }),
     annotations: READS
   },
   create_plugin: {
+    title: 'Create a plugin',
     description: 'Opens a new plugin in a background tab. Nothing is written until save_plugin.',
     inputSchema: {
       ...objectOf<McpToolArgs['create_plugin']>({ meta: { $ref: '#/$defs/metaChanges' } }, {}),
@@ -729,11 +741,13 @@ export const MCP_TOOL_DESCRIPTORS: {
     annotations: ADDS
   },
   open_project_plugin: {
+    title: 'Open a project plugin',
     description: `Opens a file of the open project's js/plugins folder in a background tab, or finds the tab that has it. It opens in raw mode. ${RAW_MODE}`,
     inputSchema: objectOf({ filename: nonEmptyText }, { filename: true }),
     annotations: ADDS
   },
   edit_plugin: {
+    title: 'Edit a plugin',
     description: `Applies a list of at most ${String(MAX_OPERATIONS)} operations to an open plugin, in their order, as one step the user can undo: all of them, or none. createdIds has the id of each item added, in the order of the list; createdIdsLeftOut is how many more there are than fit into the answer. Nothing is written until save_plugin. Each operation is an object with its name in op and these fields beside it: ${OPERATION_LIST}. A parameter, a command or a struct has the fields get_plugin shows of one, and changes only those to change. ${RAW_MODE}`,
     inputSchema: {
       ...objectOf<McpToolArgs['edit_plugin']>(
@@ -748,6 +762,7 @@ export const MCP_TOOL_DESCRIPTORS: {
     annotations: REPLACES
   },
   save_plugin: {
+    title: 'Save a plugin',
     description:
       "Writes an open plugin into the open project's js/plugins folder, the user's unsaved changes to it included. Refused when the file there is not as the tab last read or saved it, and when the user has to agree first. syntaxWarning: why the file it wrote does not compile. parseError and engineResidual: as in generate_code. dirtyAfter: the user changed the plugin during the save, and those changes are not in the file.",
     inputSchema: objectOf({ tabId }, { tabId: true }),
