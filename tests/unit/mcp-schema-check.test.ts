@@ -55,6 +55,7 @@ const KEYWORDS: [string, McpSchema, unknown, unknown, string][] = [
     '/ja must be a string'
   ],
   ['items', { items: { type: 'string' } }, ['a'], ['a', 1], '/1 must be a string'],
+  ['maxItems', { maxItems: 2 }, [1, 2], [1, 2, 3], 'arguments must have at most 2 items'],
   ['enum', { enum: ['a', 'b'] }, 'b', 'c', 'arguments must be one of a, b'],
   ['const', { const: 'a' }, 'a', 'b', 'arguments must be a'],
   ['minimum', { minimum: 1 }, 1, 0, 'arguments must be at least 1'],
@@ -204,6 +205,24 @@ describe('check of a value against a schema', () => {
 Lists in lists: `depth` of them, read from text as a call's arguments are
 */
 const nested = (depth: number): unknown => JSON.parse('['.repeat(depth) + ']'.repeat(depth))
+
+const removals = (length: number): unknown[] =>
+  Array.from({ length }, () => ({ op: 'removeCommand', commandId: 'c' }))
+
+describe('check of how long a list of edits is', () => {
+  it('takes as many as the description of the tool says, and refuses one more', () => {
+    expect.assertions(3)
+
+    const { description, inputSchema } = MCP_TOOL_DESCRIPTORS.edit_plugin
+    const most = Number(/at most (\d+) operations/.exec(description)?.[1])
+
+    expect(most).toBe(500)
+    expect(checkSchema(inputSchema, { tabId: 't', operations: removals(most) })).toBeUndefined()
+    expect(checkSchema(inputSchema, { tabId: 't', operations: removals(most + 1) })).toBe(
+      '/operations must have at most 500 items'
+    )
+  })
+})
 
 describe('check of how deep a value is nested', () => {
   it('lets 32 levels through, and refuses one more by its place', () => {

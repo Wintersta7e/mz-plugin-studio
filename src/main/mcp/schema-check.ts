@@ -13,6 +13,7 @@ const KEYWORDS: ReadonlySet<string> = new Set(
     required: true,
     additionalProperties: true,
     items: true,
+    maxItems: true,
     enum: true,
     const: true,
     minimum: true,
@@ -110,22 +111,33 @@ const TYPES: Record<
 }
 
 /**
+What is wrong with the size of a number, a text or a list
+*/
+function sizeProblem(schema: McpSchema, value: unknown): string | undefined {
+  const { minimum = -Infinity, maximum = Infinity, minLength = 0, maxItems = Infinity } = schema
+  if (typeof value === 'number') {
+    if (value < minimum) return `must be at least ${String(minimum)}`
+    if (value > maximum) return `must be at most ${String(maximum)}`
+  }
+  if (typeof value === 'string' && value.length < minLength) {
+    return `must be at least ${String(minLength)} characters long`
+  }
+  return isList(value) && value.length > maxItems
+    ? `must have at most ${String(maxItems)} items`
+    : undefined
+}
+
+/**
 What is wrong with a value itself, whatever it holds
 */
 function valueProblem(schema: McpSchema, value: unknown): string | undefined {
-  const { type, enum: allowed, const: only, minimum, maximum, minLength } = schema
+  const { type, enum: allowed, const: only } = schema
   if (type !== undefined && !TYPES[type].test(value)) return `must be ${TYPES[type].name}`
   if (allowed?.some((item) => item === value) === false) {
     return `must be one of ${allowed.join(', ')}`
   }
   if (only !== undefined && value !== only) return `must be ${only}`
-  if (typeof value === 'number') {
-    if (minimum !== undefined && value < minimum) return `must be at least ${String(minimum)}`
-    if (maximum !== undefined && value > maximum) return `must be at most ${String(maximum)}`
-  }
-  return typeof value === 'string' && minLength !== undefined && value.length < minLength
-    ? `must be at least ${String(minLength)} characters long`
-    : undefined
+  return sizeProblem(schema, value)
 }
 
 /**

@@ -82,6 +82,11 @@ Most lines of a text one call may ask for
 const MAX_WINDOW_LINES = 400
 
 /**
+Most operations one edit may have. They run in one go, and the window stands still meanwhile.
+*/
+const MAX_OPERATIONS = 500
+
+/**
 What the server is doing. `url` is there while it listens; `error` says why it could not, or, beside
 any other state, why the change asked for was not made. Beside `off` it is a text of its own, as a
 server that was to be turned off is off even when that could not be saved.
@@ -324,6 +329,7 @@ export interface McpSchema {
   */
   readonly additionalProperties?: false | McpSchema
   readonly items?: McpSchema
+  readonly maxItems?: number
   readonly enum?: readonly string[]
   readonly const?: string
   readonly minimum?: number
@@ -686,11 +692,13 @@ export const MCP_TOOL_DESCRIPTORS: {
     annotations: EDITS
   },
   edit_plugin: {
-    description:
-      'Applies a list of operations to an open plugin, in their order, as one step the user can undo: all of them, or none. createdIds has the id of each item added, in the order of the list; createdIdsLeftOut is how many more there are than fit into the answer. Nothing is written until save_plugin.',
+    description: `Applies a list of at most ${String(MAX_OPERATIONS)} operations to an open plugin, in their order, as one step the user can undo: all of them, or none. createdIds has the id of each item added, in the order of the list; createdIdsLeftOut is how many more there are than fit into the answer. Nothing is written until save_plugin.`,
     inputSchema: {
       ...objectOf<McpToolArgs['edit_plugin']>(
-        { tabId, operations: listOf({ $ref: '#/$defs/operation' }) },
+        {
+          tabId,
+          operations: { ...listOf({ $ref: '#/$defs/operation' }), maxItems: MAX_OPERATIONS }
+        },
         { tabId: true, operations: true }
       ),
       $defs: SCHEMA_DEFS
